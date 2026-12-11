@@ -2,7 +2,6 @@ import { Ionicons } from '@expo/vector-icons';
 import { useNavigation } from '@react-navigation/native';
 import { NativeStackNavigationProp } from '@react-navigation/native-stack';
 import { Image } from 'expo-image';
-import { LinearGradient } from 'expo-linear-gradient';
 import React, { useCallback, useEffect, useState } from 'react';
 import { KeyboardAvoidingView, Platform, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
@@ -44,9 +43,9 @@ export function LoginScreen() {
       <KeyboardAvoidingView behavior={Platform.OS === 'ios' ? 'padding' : undefined} style={{ flex: 1 }}>
         <ScrollView contentContainerStyle={styles.body} keyboardShouldPersistTaps="handled" showsVerticalScrollIndicator={false}>
           <FadeIn>
-            <LinearGradient colors={['#5a97ff', '#1d4ed8']} style={styles.logo}>
+            <View style={styles.logo}>
               <Text style={styles.logoText}>E</Text>
-            </LinearGradient>
+            </View>
             <Text style={styles.title}>欢迎回到 Echox</Text>
             <Text style={styles.subtitle}>发现好源码，也把你的作品分享出去</Text>
           </FadeIn>

@@ -2,7 +2,6 @@ import { Ionicons } from '@expo/vector-icons';
 import { RouteProp, useNavigation, useRoute } from '@react-navigation/native';
 import { NativeStackNavigationProp } from '@react-navigation/native-stack';
 import { Image } from 'expo-image';
-import { LinearGradient } from 'expo-linear-gradient';
 import React, { useCallback, useEffect, useState } from 'react';
 import {
   ActivityIndicator,
@@ -355,10 +354,10 @@ export function SourceDetailScreen() {
           </View>
         </Press>
         <Press onPress={download} style={{ flex: 1 }}>
-          <LinearGradient colors={['#4a8dff', '#2563eb']} start={{ x: 0, y: 0 }} end={{ x: 1, y: 0 }} style={styles.downloadBtn}>
+          <View style={styles.downloadBtn}>
             <Ionicons name="cloud-download-outline" size={18} color={colors.white} />
             <Text style={styles.downloadText}>立即下载源码</Text>
-          </LinearGradient>
+          </View>
         </Press>
       </View>
 
@@ -607,6 +606,7 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
     gap: 8,
+    backgroundColor: colors.blueDark,
   },
   downloadText: { color: colors.white, fontSize: 15, fontWeight: '800' },
 

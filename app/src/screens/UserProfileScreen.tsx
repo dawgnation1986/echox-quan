@@ -1,7 +1,6 @@
 import { Ionicons } from '@expo/vector-icons';
 import { useFocusEffect, useNavigation } from '@react-navigation/native';
 import { NativeStackNavigationProp, NativeStackScreenProps } from '@react-navigation/native-stack';
-import { LinearGradient } from 'expo-linear-gradient';
 import React, { useCallback, useState } from 'react';
 import { RefreshControl, ScrollView, StyleSheet, Text, useWindowDimensions, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
@@ -77,60 +76,51 @@ export function UserProfileScreen({ route }: Props) {
               await load();
               setRefreshing(false);
             }}
-            tintColor={colors.white}
+            tintColor={colors.muted}
             colors={[colors.blueDark]}
           />
         }
       >
-        <LinearGradient
-          colors={['#1e3a8a', '#2563eb', '#3b82f6']}
-          start={{ x: 0, y: 0 }}
-          end={{ x: 1, y: 1 }}
-          style={[styles.hero, { paddingTop: insets.top + 8 }]}
-        >
-          <View style={styles.heroCircleA} />
-          <View style={styles.heroCircleB} />
+        <View style={[styles.hero, { paddingTop: insets.top + 8 }]}>
           <View style={styles.heroNav}>
             <Press onPress={() => navigation.goBack()} hitSlop={10}>
-              <View style={styles.navBtn}>
-                <Ionicons name="chevron-back" size={20} color={colors.white} />
-              </View>
+              <Ionicons name="chevron-back" size={22} color={colors.ink} />
             </Press>
             <Text style={styles.navTitle}>个人主页</Text>
-            <View style={{ width: 38 }} />
+            <View style={{ width: 22 }} />
           </View>
 
           {profile ? (
             <View style={styles.heroBody}>
-              <Avatar uri={profile.avatar} name={profile.nickname} size={78} ring />
-              <View style={styles.nameRow}>
-                <Text style={styles.nickname} numberOfLines={1}>
-                  {profile.nickname}
+              <Avatar uri={profile.avatar} name={profile.nickname} size={64} />
+              <View style={{ flex: 1 }}>
+                <View style={styles.nameRow}>
+                  <Text style={styles.nickname} numberOfLines={1}>
+                    {profile.nickname}
+                  </Text>
+                  {profile.vip_level > 0 ? (
+                    <View style={styles.vipChip}>
+                      <Text style={styles.vipText}>{profile.vip_label}</Text>
+                    </View>
+                  ) : null}
+                </View>
+                <Text style={styles.uid} numberOfLines={1}>
+                  ID {profile.id} · @{profile.username}
                 </Text>
-                {profile.vip_level > 0 ? (
-                  <LinearGradient colors={['#fbbf24', '#f97316']} style={styles.vipChip}>
-                    <Text style={styles.vipText}>{profile.vip_label}</Text>
-                  </LinearGradient>
+                <Text style={styles.bio} numberOfLines={3}>
+                  {profile.bio || '这个人很酷，还没有写简介'}
+                </Text>
+                {isMe ? (
+                  <Press onPress={() => navigation.navigate('EditProfile')} style={{ marginTop: 10 }}>
+                    <View style={styles.editBtn}>
+                      <Text style={styles.editText}>编辑资料</Text>
+                    </View>
+                  </Press>
                 ) : null}
               </View>
-              <Text style={styles.uid} numberOfLines={1}>
-                ID {profile.id} · @{profile.username}
-              </Text>
-              <Text style={styles.bio} numberOfLines={3}>
-                {profile.bio || '这个人很酷，还没有写简介'}
-              </Text>
-
-              {isMe ? (
-                <Press onPress={() => navigation.navigate('EditProfile')} style={{ marginTop: 16 }}>
-                  <View style={styles.editBtn}>
-                    <Ionicons name="create-outline" size={14} color={colors.blueDeep} />
-                    <Text style={styles.editText}>编辑资料</Text>
-                  </View>
-                </Press>
-              ) : null}
             </View>
           ) : null}
-        </LinearGradient>
+        </View>
 
         {loading ? <Loader text="加载中" /> : null}
 
@@ -165,7 +155,7 @@ export function UserProfileScreen({ route }: Props) {
               </View>
             </FadeIn>
 
-            <View style={{ paddingHorizontal: 20 }}>
+            <View style={{ paddingHorizontal: 16 }}>
               {sources.length === 0 ? (
                 <View style={styles.emptyBox}>
                   <Ionicons name="cube-outline" size={22} color={colors.faint} />
@@ -196,100 +186,75 @@ const styles = StyleSheet.create({
   root: { flex: 1, backgroundColor: colors.bg },
 
   hero: {
-    paddingHorizontal: 20,
-    paddingBottom: 46,
-    borderBottomLeftRadius: 30,
-    borderBottomRightRadius: 30,
-    overflow: 'hidden',
-  },
-  heroCircleA: {
-    position: 'absolute',
-    width: 210,
-    height: 210,
-    borderRadius: 110,
-    backgroundColor: 'rgba(255,255,255,0.08)',
-    top: -70,
-    right: -50,
-  },
-  heroCircleB: {
-    position: 'absolute',
-    width: 130,
-    height: 130,
-    borderRadius: 70,
-    backgroundColor: 'rgba(255,255,255,0.06)',
-    bottom: -50,
-    left: 30,
-  },
-  heroNav: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' },
-  navBtn: {
-    width: 38,
-    height: 38,
-    borderRadius: 19,
-    backgroundColor: 'rgba(255,255,255,0.18)',
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  navTitle: { fontSize: 15, fontWeight: '700', color: colors.white },
-  heroEmpty: { textAlign: 'center', color: 'rgba(255,255,255,0.85)', fontSize: 13 },
-
-  heroBody: { alignItems: 'center', marginTop: 10 },
-  nameRow: { flexDirection: 'row', alignItems: 'center', gap: 8, marginTop: 14, maxWidth: '90%' },
-  nickname: { fontSize: 20, fontWeight: '800', color: colors.white, letterSpacing: -0.2, maxWidth: 200 },
-  vipChip: { paddingHorizontal: 7, paddingVertical: 2.5, borderRadius: radius.pill },
-  vipText: { fontSize: 9.5, fontWeight: '800', color: colors.white },
-  uid: { fontSize: 11.5, color: 'rgba(255,255,255,0.7)', marginTop: 6, fontWeight: '600' },
-  bio: { fontSize: 12, color: 'rgba(255,255,255,0.82)', marginTop: 10, lineHeight: 18, textAlign: 'center' },
-  editBtn: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 5,
-    backgroundColor: colors.white,
     paddingHorizontal: 16,
-    paddingVertical: 9,
-    borderRadius: radius.pill,
+    paddingBottom: 18,
+    backgroundColor: colors.card,
+    borderBottomWidth: StyleSheet.hairlineWidth,
+    borderBottomColor: colors.line,
   },
-  editText: { fontSize: 12, fontWeight: '800', color: colors.blueDeep },
+  heroNav: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', height: 40 },
+  navTitle: { fontSize: 15, fontWeight: '600', color: colors.ink },
+
+  heroBody: { flexDirection: 'row', alignItems: 'flex-start', gap: 13, marginTop: 8 },
+  nameRow: { flexDirection: 'row', alignItems: 'center', gap: 6 },
+  nickname: { fontSize: 18, fontWeight: '700', color: colors.ink, letterSpacing: -0.2 },
+  vipChip: { backgroundColor: '#fef3c7', paddingHorizontal: 6, paddingVertical: 2, borderRadius: 3 },
+  vipText: { fontSize: 9.5, fontWeight: '600', color: '#b45309' },
+  uid: { fontSize: 11, color: colors.faint, marginTop: 4 },
+  bio: { fontSize: 11.5, color: colors.muted, marginTop: 6, lineHeight: 16 },
+  editBtn: {
+    alignSelf: 'flex-start',
+    backgroundColor: colors.card,
+    paddingHorizontal: 12,
+    paddingVertical: 6,
+    borderRadius: 8,
+    borderWidth: StyleSheet.hairlineWidth,
+    borderColor: colors.line,
+  },
+  editText: { fontSize: 11.5, fontWeight: '600', color: colors.blueDark },
 
   statCard: {
     flexDirection: 'row',
-    marginHorizontal: 20,
-    marginTop: -28,
-    backgroundColor: 'rgba(255,255,255,0.96)',
-    borderRadius: radius.xl,
-    paddingVertical: 16,
-    borderWidth: 1,
-    borderColor: 'rgba(255,255,255,0.9)',
+    marginHorizontal: 16,
+    marginTop: 12,
+    backgroundColor: colors.card,
+    borderRadius: radius.lg,
+    paddingVertical: 14,
+    borderWidth: StyleSheet.hairlineWidth,
+    borderColor: colors.line,
   },
   statItem: { flex: 1, alignItems: 'center', gap: 4 },
-  statValue: { fontSize: 17, fontWeight: '800', color: colors.ink },
-  statLabel: { fontSize: 10.5, color: colors.faint, fontWeight: '600' },
+  statValue: { fontSize: 16.5, fontWeight: '700', color: colors.ink },
+  statLabel: { fontSize: 10.5, color: colors.faint },
   statDivider: {
     position: 'absolute',
     right: 0,
     top: 4,
     bottom: 4,
     width: StyleSheet.hairlineWidth,
-    backgroundColor: 'rgba(226,232,240,0.9)',
+    backgroundColor: colors.line,
   },
 
   sectionHead: {
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
-    paddingHorizontal: 20,
-    marginTop: 26,
-    marginBottom: 14,
+    paddingHorizontal: 16,
+    marginTop: 22,
+    marginBottom: 12,
   },
-  sectionTitle: { fontSize: 17, fontWeight: '800', color: colors.ink },
-  sectionCount: { fontSize: 11.5, color: colors.faint, fontWeight: '600' },
+  sectionTitle: { fontSize: 16.5, fontWeight: '700', color: colors.ink },
+  sectionCount: { fontSize: 11, color: colors.faint },
 
-  grid: { flexDirection: 'row', flexWrap: 'wrap', gap: 14 },
+  grid: { flexDirection: 'row', flexWrap: 'wrap', gap: 12 },
   emptyBox: {
     alignItems: 'center',
     gap: 8,
-    paddingVertical: 40,
-    backgroundColor: 'rgba(255,255,255,0.9)',
-    borderRadius: radius.xl,
+    paddingVertical: 36,
+    backgroundColor: colors.card,
+    borderRadius: radius.lg,
+    borderWidth: StyleSheet.hairlineWidth,
+    borderColor: colors.line,
   },
   emptyText: { fontSize: 12, color: colors.faint },
 });

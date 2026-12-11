@@ -1,7 +1,6 @@
 import { Ionicons } from '@expo/vector-icons';
-import { NativeStackNavigationProp } from '@react-navigation/native-stack';
 import { useNavigation } from '@react-navigation/native';
-import { LinearGradient } from 'expo-linear-gradient';
+import { NativeStackNavigationProp } from '@react-navigation/native-stack';
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   RefreshControl,
@@ -14,11 +13,11 @@ import {
 } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
-import { Api, ApiError, SourceItem } from '../api';
+import { Api, ApiError, SourceItem, apiBase } from '../api';
 import { useAuth } from '../auth';
 import { RootStackParamList } from '../navigation';
-import { colors, radius, shadow } from '../theme';
-import { Backdrop, Empty, FadeIn, Glass, Loader, Press, SourceCard, useToast } from '../ui';
+import { colors, radius } from '../theme';
+import { Backdrop, Btn, Empty, Loader, Press, SourceCard } from '../ui';
 import { formatCount, greeting } from '../utils';
 
 type Nav = NativeStackNavigationProp<RootStackParamList>;
@@ -31,18 +30,17 @@ const filters = [
   { key: 'life', label: '生活', type: 'life', sort: 'new' },
 ];
 
-const shortcuts: { key: string; label: string; icon: keyof typeof Ionicons.glyphMap; color: string; bg: string }[] = [
-  { key: 'rank', label: '排行榜', icon: 'trophy-outline', color: '#d97706', bg: '#fff7e6' },
-  { key: 'shop', label: '牛币商城', icon: 'gift-outline', color: '#db2777', bg: '#fdf2f8' },
-  { key: 'notes', label: '备忘录', icon: 'document-text-outline', color: '#2563eb', bg: '#eff6ff' },
-  { key: 'websites', label: '我的网站', icon: 'globe-outline', color: '#0d9488', bg: '#ecfdf5' },
-  { key: 'chat', label: '加入群聊', icon: 'chatbubbles-outline', color: '#7c3aed', bg: '#f5f3ff' },
+const shortcuts: { key: string; label: string; icon: keyof typeof Ionicons.glyphMap }[] = [
+  { key: 'rank', label: '排行榜', icon: 'trophy-outline' },
+  { key: 'shop', label: '牛币商城', icon: 'gift-outline' },
+  { key: 'notes', label: '备忘录', icon: 'document-text-outline' },
+  { key: 'websites', label: '我的网站', icon: 'globe-outline' },
+  { key: 'chat', label: '加入群聊', icon: 'chatbubbles-outline' },
 ];
 
 export function HomeScreen() {
   const insets = useSafeAreaInsets();
   const navigation = useNavigation<Nav>();
-  const toast = useToast();
   const { user } = useAuth();
   const { width } = useWindowDimensions();
 
@@ -55,10 +53,11 @@ export function HomeScreen() {
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
   const [loadingMore, setLoadingMore] = useState(false);
+  const [error, setError] = useState('');
   const [overview, setOverview] = useState({ sources: 0, users: 0, downloads: 0, today: 0 });
   const [announcement, setAnnouncement] = useState<{ title: string; content: string } | null>(null);
 
-  const cardWidth = useMemo(() => (width - 40 - 14) / 2, [width]);
+  const cardWidth = useMemo(() => (width - 32 - 12) / 2, [width]);
   const current = filters.find((item) => item.key === filter) || filters[0];
   const loadingRef = useRef(false);
 
@@ -73,7 +72,7 @@ export function HomeScreen() {
       });
       setAnnouncement(announcementData.list[0] || null);
     } catch {
-      // 首页装饰信息失败不打扰用户
+      // 顶部装饰信息失败不阻塞列表
     }
   }, []);
 
@@ -81,6 +80,7 @@ export function HomeScreen() {
     async (targetPage: number, reset: boolean) => {
       if (loadingRef.current && !reset) return;
       loadingRef.current = true;
+      if (reset) setError('');
       try {
         const data = await Api.sources({
           page: targetPage,
@@ -92,16 +92,18 @@ export function HomeScreen() {
         setList((prev) => (reset ? data.list : [...prev, ...data.list]));
         setPage(targetPage);
         setHasMore(data.has_more);
-      } catch (error) {
-        const message = error instanceof ApiError ? error.message : '加载失败，请稍后再试';
-        toast.show(message);
+      } catch (err) {
+        const message = err instanceof ApiError ? err.message : '网络异常，请稍后再试';
+        if (reset) {
+          setError(`${message}\n接口地址：${apiBase()}`);
+        }
       } finally {
         loadingRef.current = false;
         setLoading(false);
         setLoadingMore(false);
       }
     },
-    [current.sort, current.type, searching, toast],
+    [current.sort, current.type, searching],
   );
 
   useEffect(() => {
@@ -123,7 +125,7 @@ export function HomeScreen() {
   }, [loadPage, loadHead]);
 
   const onEndReached = () => {
-    if (!hasMore || loading || loadingMore) return;
+    if (!hasMore || loading || loadingMore || error) return;
     setLoadingMore(true);
     loadPage(page + 1, false);
   };
@@ -142,14 +144,17 @@ export function HomeScreen() {
     return navigation.navigate('Chat');
   };
 
+  const hasStats = overview.sources > 0 || overview.users > 0;
+
   return (
     <View style={styles.root}>
       <Backdrop />
       <ScrollView
-        contentContainerStyle={{ paddingTop: insets.top + 10, paddingBottom: 128 }}
+        contentContainerStyle={{ paddingTop: insets.top + 10, paddingBottom: 112 }}
         showsVerticalScrollIndicator={false}
+        keyboardShouldPersistTaps="handled"
         refreshControl={
-          <RefreshControl refreshing={refreshing} onRefresh={onRefresh} tintColor={colors.blueDark} colors={[colors.blueDark]} />
+          <RefreshControl refreshing={refreshing} onRefresh={onRefresh} tintColor={colors.muted} />
         }
         onScroll={({ nativeEvent }) => {
           const { layoutMeasurement, contentOffset, contentSize } = nativeEvent;
@@ -159,154 +164,134 @@ export function HomeScreen() {
         }}
         scrollEventThrottle={120}
       >
-        {/* 品牌栏 */}
-        <FadeIn>
-          <View style={styles.brandRow}>
-            <LinearGradient colors={['#5a97ff', '#1d4ed8']} style={styles.logo}>
-              <Text style={styles.logoText}>E</Text>
-            </LinearGradient>
-            <View style={{ flex: 1 }}>
-              <Text style={styles.brandName}>Echox 源码社区</Text>
-              <Text style={styles.brandSub}>{user ? `${greeting()}，${user.nickname}` : '发现好源码 · 一起造点东西'}</Text>
-            </View>
-            <Press onPress={() => (user ? navigation.navigate('Settings') : navigation.navigate('Login'))} hitSlop={10}>
-              <View style={styles.roundBtn}>
-                <Ionicons name="notifications-outline" size={19} color={colors.ink} />
-                <View style={styles.dot} />
-              </View>
-            </Press>
+        {/* 顶栏 */}
+        <View style={styles.header}>
+          <View style={styles.logo}>
+            <Text style={styles.logoText}>E</Text>
           </View>
-        </FadeIn>
+          <View style={{ flex: 1 }}>
+            <Text style={styles.brandName}>Echox 源码社区</Text>
+            <Text style={styles.brandSub} numberOfLines={1}>
+              {user ? `${greeting()}，${user.nickname}` : '发现好源码 · 一起造点东西'}
+            </Text>
+          </View>
+          <Press onPress={() => (user ? navigation.navigate('Settings') : navigation.navigate('Login'))} hitSlop={10}>
+            <View style={styles.headerIcon}>
+              <Ionicons name="notifications-outline" size={21} color={colors.ink} />
+              <View style={styles.dot} />
+            </View>
+          </Press>
+        </View>
 
         {/* 搜索 */}
-        <FadeIn delay={60}>
-          <Glass style={styles.searchBar} intensity={30}>
-            <Ionicons name="search" size={18} color={colors.faint} />
-            <TextInput
-              value={keyword}
-              onChangeText={setKeyword}
-              placeholder="搜索源码、组件、包名"
-              placeholderTextColor={colors.faint}
-              style={styles.searchInput}
-              returnKeyType="search"
-              onSubmitEditing={() => setSearching(keyword.trim())}
-            />
-            {keyword ? (
-              <Press
-                onPress={() => {
-                  setKeyword('');
-                  setSearching('');
-                }}
-                hitSlop={8}
-              >
-                <Ionicons name="close-circle" size={17} color={colors.faint} />
-              </Press>
-            ) : null}
-            <Press onPress={() => setSearching(keyword.trim())} hitSlop={8}>
-              <View style={styles.searchGo}>
-                <Ionicons name="arrow-forward" size={15} color={colors.white} />
-              </View>
+        <View style={styles.searchBar}>
+          <Ionicons name="search-outline" size={17} color={colors.faint} />
+          <TextInput
+            value={keyword}
+            onChangeText={setKeyword}
+            placeholder="搜索源码、组件、包名"
+            placeholderTextColor={colors.faint}
+            style={styles.searchInput}
+            returnKeyType="search"
+            onSubmitEditing={() => setSearching(keyword.trim())}
+          />
+          {keyword ? (
+            <Press
+              onPress={() => {
+                setKeyword('');
+                setSearching('');
+              }}
+              hitSlop={8}
+            >
+              <Ionicons name="close-circle" size={16} color={colors.faint} />
             </Press>
-          </Glass>
-        </FadeIn>
+          ) : null}
+          <Press onPress={() => setSearching(keyword.trim())} hitSlop={8}>
+            <Text style={styles.searchAction}>搜索</Text>
+          </Press>
+        </View>
 
         {/* 分类 */}
         <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.filterRow}>
-          {filters.map((item) => (
-            <Press key={item.key} onPress={() => setFilter(item.key)} hitSlop={4}>
-              <View style={[styles.pill, filter === item.key && styles.pillActive]}>
-                <Text style={[styles.pillText, filter === item.key && styles.pillTextActive]}>{item.label}</Text>
-              </View>
-            </Press>
-          ))}
+          {filters.map((item) => {
+            const active = filter === item.key;
+            return (
+              <Press key={item.key} onPress={() => setFilter(item.key)} hitSlop={6}>
+                <View style={styles.filterItem}>
+                  <Text style={[styles.filterText, active && styles.filterTextActive]}>{item.label}</Text>
+                  <View style={[styles.filterLine, active && styles.filterLineActive]} />
+                </View>
+              </Press>
+            );
+          })}
         </ScrollView>
 
-        {/* 横幅 */}
-        <FadeIn delay={120}>
-          <LinearGradient
-            colors={['#2563eb', '#3b82f6', '#38bdf8']}
-            start={{ x: 0, y: 0 }}
-            end={{ x: 1, y: 1 }}
-            style={[styles.hero, shadow.float]}
-          >
-            <View style={styles.heroCircleA} />
-            <View style={styles.heroCircleB} />
-            <View style={styles.heroTag}>
-              <Ionicons name="megaphone-outline" size={12} color={colors.blueDeep} />
-              <Text style={styles.heroTagText}>社区公告</Text>
-            </View>
-            <Text style={styles.heroTitle} numberOfLines={1}>
-              {announcement?.title || 'Echox 源码社区'}
+        {/* 公告 */}
+        {announcement ? (
+          <View style={styles.notice}>
+            <Ionicons name="megaphone-outline" size={15} color={colors.blueDark} />
+            <Text style={styles.noticeLabel}>公告</Text>
+            <Text style={styles.noticeText} numberOfLines={1}>
+              {announcement.title}
             </Text>
-            <Text style={styles.heroDesc} numberOfLines={2}>
-              {announcement?.content || '在这里发布你的作品，遇见认真写代码的人。'}
-            </Text>
-            <View style={styles.heroStats}>
-              <View style={styles.heroStat}>
-                <Text style={styles.heroStatValue}>{formatCount(overview.sources)}</Text>
-                <Text style={styles.heroStatLabel}>源码</Text>
-              </View>
-              <View style={styles.heroDivider} />
-              <View style={styles.heroStat}>
-                <Text style={styles.heroStatValue}>{formatCount(overview.users)}</Text>
-                <Text style={styles.heroStatLabel}>开发者</Text>
-              </View>
-              <View style={styles.heroDivider} />
-              <View style={styles.heroStat}>
-                <Text style={styles.heroStatValue}>{formatCount(overview.downloads)}</Text>
-                <Text style={styles.heroStatLabel}>下载</Text>
-              </View>
-              <Press onPress={() => navigation.navigate('Rank')} hitSlop={6} style={{ marginLeft: 'auto' }}>
-                <View style={styles.heroLink}>
-                  <Text style={styles.heroLinkText}>排行榜</Text>
-                  <Ionicons name="chevron-forward" size={12} color={colors.white} />
-                </View>
-              </Press>
-            </View>
-          </LinearGradient>
-        </FadeIn>
+            <Ionicons name="chevron-forward" size={13} color={colors.faint} />
+          </View>
+        ) : null}
+
+        {/* 统计 */}
+        {hasStats ? (
+          <Text style={styles.statLine}>
+            {formatCount(overview.sources)} 份源码 · {formatCount(overview.users)} 位开发者 ·{' '}
+            {formatCount(overview.downloads)} 次下载
+          </Text>
+        ) : null}
 
         {/* 快捷入口 */}
-        <FadeIn delay={180}>
-          <View style={styles.shortcuts}>
-            {shortcuts.map((item) => (
-              <Press key={item.key} onPress={() => openShortcut(item.key)} style={styles.shortcut}>
-                <View style={[styles.shortcutIcon, { backgroundColor: item.bg }]}>
-                  <Ionicons name={item.icon} size={21} color={item.color} />
-                </View>
-                <Text style={styles.shortcutLabel}>{item.label}</Text>
-              </Press>
-            ))}
-          </View>
-        </FadeIn>
+        <View style={styles.shortcuts}>
+          {shortcuts.map((item) => (
+            <Press key={item.key} onPress={() => openShortcut(item.key)} style={styles.shortcut}>
+              <Ionicons name={item.icon} size={22} color={colors.body} />
+              <Text style={styles.shortcutLabel}>{item.label}</Text>
+            </Press>
+          ))}
+        </View>
 
-        {/* 列表 */}
+        {/* 列表头 */}
         <View style={styles.sectionHead}>
-          <View>
-            <Text style={styles.sectionTitle}>{searching ? `搜索「${searching}」` : '源码广场'}</Text>
-            <Text style={styles.sectionSub}>
-              {overview.today > 0 ? `今日新增 ${overview.today} 份源码` : '每天都有新的作品上线'}
-            </Text>
-          </View>
-          <View style={styles.sortHint}>
-            <Ionicons name="sparkles-outline" size={13} color={colors.blueDark} />
-            <Text style={styles.sortHintText}>{current.label}</Text>
-          </View>
+          <Text style={styles.sectionTitle}>{searching ? `“${searching}”` : '源码广场'}</Text>
+          <Press
+            onPress={() => setFilter(filter === 'hot' ? 'new' : 'hot')}
+            hitSlop={8}
+            style={styles.sortBtn}
+          >
+            <Text style={styles.sortText}>{current.sort === 'hot' ? '最热' : '最新'}</Text>
+            <Ionicons name="swap-vertical-outline" size={13} color={colors.muted} />
+          </Press>
         </View>
 
         {loading ? (
-          <Loader text="正在加载源码" />
+          <Loader text="正在加载" />
+        ) : error ? (
+          <View style={styles.errorCard}>
+            <Ionicons name="cloud-offline-outline" size={26} color={colors.faint} />
+            <Text style={styles.errorTitle}>连接后端失败</Text>
+            <Text style={styles.errorDesc}>{error}</Text>
+            <View style={styles.errorActions}>
+              <Btn label="重试" onPress={() => loadPage(1, true)} style={{ flex: 1 }} />
+              <Btn label="接口设置" variant="ghost" onPress={() => navigation.navigate('Settings')} style={{ flex: 1 }} />
+            </View>
+          </View>
         ) : list.length === 0 ? (
           <Empty
             icon="search-outline"
             title="没有找到相关源码"
             desc="换个关键词试试，或者成为第一个发布者"
             actionLabel={user ? '去发布' : '登录后发布'}
-            onAction={() => navigation.navigate(user ? 'Tabs' : 'Login')}
+            onAction={() => navigation.navigate('Tabs', { screen: 'Publish' })}
           />
         ) : (
           <View style={styles.grid}>
-            {list.map((item, index) => (
+            {list.map((item) => (
               <SourceCard
                 key={item.id}
                 item={item}
@@ -319,7 +304,7 @@ export function HomeScreen() {
         )}
 
         {loadingMore ? <Loader text="加载更多" /> : null}
-        {!hasMore && list.length > 0 ? <Text style={styles.endText}>已经到底了，去发布一份新源码吧</Text> : null}
+        {!hasMore && list.length > 0 ? <Text style={styles.endText}>已经到底了</Text> : null}
       </ScrollView>
     </View>
   );
@@ -327,142 +312,111 @@ export function HomeScreen() {
 
 const styles = StyleSheet.create({
   root: { flex: 1, backgroundColor: colors.bg },
-  brandRow: { flexDirection: 'row', alignItems: 'center', paddingHorizontal: 20, gap: 12 },
-  logo: { width: 42, height: 42, borderRadius: 14, alignItems: 'center', justifyContent: 'center' },
-  logoText: { color: colors.white, fontSize: 21, fontWeight: '900' },
-  brandName: { fontSize: 17.5, fontWeight: '800', color: colors.ink, letterSpacing: -0.2 },
-  brandSub: { fontSize: 11.5, color: colors.muted, marginTop: 3, fontWeight: '500' },
-  roundBtn: {
-    width: 40,
-    height: 40,
-    borderRadius: 20,
-    backgroundColor: 'rgba(255,255,255,0.86)',
-    alignItems: 'center',
-    justifyContent: 'center',
-    borderWidth: 1,
-    borderColor: 'rgba(226,232,240,0.9)',
-  },
-  dot: { position: 'absolute', top: 10, right: 11, width: 6, height: 6, borderRadius: 3, backgroundColor: colors.danger },
 
-  searchBar: {
-    marginHorizontal: 20,
-    marginTop: 18,
-    height: 50,
-    borderRadius: radius.md,
-    flexDirection: 'row',
-    alignItems: 'center',
-    paddingHorizontal: 14,
-    gap: 10,
-    borderWidth: 1,
-    borderColor: 'rgba(255,255,255,0.85)',
-  },
-  searchInput: { flex: 1, fontSize: 14, color: colors.ink, fontWeight: '500', paddingVertical: 0 },
-  searchGo: {
-    width: 28,
-    height: 28,
-    borderRadius: 14,
+  header: { flexDirection: 'row', alignItems: 'center', paddingHorizontal: 16, gap: 10 },
+  logo: {
+    width: 34,
+    height: 34,
+    borderRadius: 9,
     backgroundColor: colors.blueDark,
     alignItems: 'center',
     justifyContent: 'center',
   },
-
-  filterRow: { paddingHorizontal: 20, paddingTop: 16, paddingBottom: 4, gap: 9 },
-  pill: {
-    paddingHorizontal: 15,
-    paddingVertical: 8,
-    borderRadius: radius.pill,
-    backgroundColor: 'rgba(255,255,255,0.9)',
-    borderWidth: 1,
-    borderColor: 'rgba(226,232,240,0.9)',
-  },
-  pillActive: { backgroundColor: colors.ink, borderColor: colors.ink },
-  pillText: { fontSize: 13, fontWeight: '600', color: colors.muted },
-  pillTextActive: { color: colors.white },
-
-  hero: {
-    marginHorizontal: 20,
-    marginTop: 16,
-    borderRadius: radius.xl,
-    padding: 18,
-    overflow: 'hidden',
-  },
-  heroCircleA: {
+  logoText: { color: colors.white, fontSize: 18, fontWeight: '700' },
+  brandName: { fontSize: 16.5, fontWeight: '700', color: colors.ink, letterSpacing: -0.2 },
+  brandSub: { fontSize: 11.5, color: colors.faint, marginTop: 2 },
+  headerIcon: { width: 30, height: 30, alignItems: 'center', justifyContent: 'center' },
+  dot: {
     position: 'absolute',
-    width: 170,
-    height: 170,
-    borderRadius: 90,
-    backgroundColor: 'rgba(255,255,255,0.14)',
-    top: -60,
-    right: -30,
+    top: 4,
+    right: 5,
+    width: 5,
+    height: 5,
+    borderRadius: 3,
+    backgroundColor: colors.danger,
   },
-  heroCircleB: {
-    position: 'absolute',
-    width: 110,
-    height: 110,
-    borderRadius: 60,
-    backgroundColor: 'rgba(255,255,255,0.10)',
-    bottom: -46,
-    left: 40,
-  },
-  heroTag: {
+
+  searchBar: {
+    marginHorizontal: 16,
+    marginTop: 14,
+    height: 40,
+    borderRadius: radius.md,
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 4,
-    backgroundColor: 'rgba(255,255,255,0.92)',
-    alignSelf: 'flex-start',
-    paddingHorizontal: 9,
-    paddingVertical: 4,
-    borderRadius: radius.pill,
+    paddingHorizontal: 12,
+    gap: 8,
+    backgroundColor: '#f0f1f3',
   },
-  heroTagText: { fontSize: 10.5, fontWeight: '700', color: colors.blueDeep },
-  heroTitle: { color: colors.white, fontSize: 17, fontWeight: '800', marginTop: 12, letterSpacing: -0.2 },
-  heroDesc: { color: 'rgba(255,255,255,0.82)', fontSize: 12, lineHeight: 18, marginTop: 6 },
-  heroStats: { flexDirection: 'row', alignItems: 'center', marginTop: 16, gap: 14 },
-  heroStat: { alignItems: 'flex-start' },
-  heroStatValue: { color: colors.white, fontSize: 16, fontWeight: '800' },
-  heroStatLabel: { color: 'rgba(255,255,255,0.72)', fontSize: 10, marginTop: 2 },
-  heroDivider: { width: 1, height: 22, backgroundColor: 'rgba(255,255,255,0.28)' },
-  heroLink: { flexDirection: 'row', alignItems: 'center', gap: 2 },
-  heroLinkText: { color: colors.white, fontSize: 11.5, fontWeight: '700' },
+  searchInput: { flex: 1, fontSize: 13.5, color: colors.ink, paddingVertical: 0 },
+  searchAction: { fontSize: 12.5, fontWeight: '600', color: colors.blueDark },
+
+  filterRow: { paddingHorizontal: 16, marginTop: 12, gap: 24 },
+  filterItem: { paddingTop: 4 },
+  filterText: { fontSize: 14.5, color: colors.muted },
+  filterTextActive: { color: colors.ink, fontWeight: '600' },
+  filterLine: { height: 2, borderRadius: 1, marginTop: 7, backgroundColor: 'transparent' },
+  filterLineActive: { backgroundColor: colors.blueDark },
+
+  notice: {
+    marginHorizontal: 16,
+    marginTop: 10,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+    backgroundColor: colors.card,
+    borderWidth: StyleSheet.hairlineWidth,
+    borderColor: colors.line,
+    borderRadius: radius.lg,
+    paddingHorizontal: 12,
+    paddingVertical: 10,
+  },
+  noticeLabel: {
+    fontSize: 10.5,
+    fontWeight: '600',
+    color: colors.blueDark,
+    backgroundColor: colors.softBlue,
+    paddingHorizontal: 5,
+    paddingVertical: 1.5,
+    borderRadius: 3,
+  },
+  noticeText: { flex: 1, fontSize: 12.5, color: colors.body },
+
+  statLine: { marginHorizontal: 16, marginTop: 10, fontSize: 11.5, color: colors.faint },
 
   shortcuts: {
     flexDirection: 'row',
-    justifyContent: 'space-between',
-    marginHorizontal: 20,
-    marginTop: 20,
-    backgroundColor: 'rgba(255,255,255,0.9)',
-    borderRadius: radius.lg,
-    paddingVertical: 16,
-    paddingHorizontal: 10,
-    borderWidth: 1,
-    borderColor: 'rgba(255,255,255,0.9)',
-    ...(shadow.card as object),
+    marginTop: 18,
+    paddingHorizontal: 8,
   },
-  shortcut: { alignItems: 'center', flex: 1, gap: 8 },
-  shortcutIcon: { width: 42, height: 42, borderRadius: 14, alignItems: 'center', justifyContent: 'center' },
-  shortcutLabel: { fontSize: 10.5, fontWeight: '600', color: colors.body },
+  shortcut: { flex: 1, alignItems: 'center', gap: 7, paddingVertical: 4 },
+  shortcutLabel: { fontSize: 10.5, color: colors.muted },
 
   sectionHead: {
     flexDirection: 'row',
-    alignItems: 'flex-end',
-    justifyContent: 'space-between',
-    paddingHorizontal: 20,
-    marginTop: 26,
-    marginBottom: 14,
-  },
-  sectionTitle: { fontSize: 19, fontWeight: '800', color: colors.ink, letterSpacing: -0.2 },
-  sectionSub: { fontSize: 11.5, color: colors.muted, marginTop: 4 },
-  sortHint: {
-    flexDirection: 'row',
     alignItems: 'center',
-    gap: 4,
-    backgroundColor: colors.softBlue,
-    paddingHorizontal: 10,
-    paddingVertical: 6,
-    borderRadius: radius.pill,
+    justifyContent: 'space-between',
+    paddingHorizontal: 16,
+    marginTop: 24,
+    marginBottom: 12,
   },
-  sortHintText: { fontSize: 11, fontWeight: '700', color: colors.blueDark },
+  sectionTitle: { fontSize: 17.5, fontWeight: '700', color: colors.ink, letterSpacing: -0.2 },
+  sortBtn: { flexDirection: 'row', alignItems: 'center', gap: 3 },
+  sortText: { fontSize: 12, color: colors.muted },
 
-  grid: { flexDirection: 'row', flexWrap: 'wrap', paddingHorizontal: 20, gap: 14 },
+  grid: { flexDirection: 'row', flexWrap: 'wrap', paddingHorizontal: 16, gap: 12 },
   endText: { textAlign: 'center', color: colors.faint, fontSize: 11.5, marginTop: 8, marginBottom: 8 },
+
+  errorCard: {
+    marginHorizontal: 16,
+    paddingVertical: 28,
+    paddingHorizontal: 20,
+    alignItems: 'center',
+    backgroundColor: colors.card,
+    borderRadius: radius.xl,
+    borderWidth: StyleSheet.hairlineWidth,
+    borderColor: colors.line,
+  },
+  errorTitle: { fontSize: 14.5, fontWeight: '600', color: colors.ink, marginTop: 10 },
+  errorDesc: { fontSize: 11.5, color: colors.faint, textAlign: 'center', marginTop: 6, lineHeight: 17 },
+  errorActions: { flexDirection: 'row', gap: 10, marginTop: 16, alignSelf: 'stretch' },
 });

@@ -5,14 +5,14 @@ export const colors = {
   blueDark: '#2563eb',
   blueDeep: '#1d4ed8',
   sky: '#0ea5e9',
-  ink: '#0f172a',
-  body: '#334155',
-  muted: '#64748b',
-  faint: '#94a3b8',
-  line: '#e6ecf5',
-  bg: '#f4f7fc',
+  ink: '#111827',
+  body: '#374151',
+  muted: '#6b7280',
+  faint: '#9ca3af',
+  line: '#ececf0',
+  bg: '#f6f6f8',
   card: '#ffffff',
-  softBlue: '#eef4ff',
+  softBlue: '#f2f5ff',
   success: '#10b981',
   warn: '#f59e0b',
   danger: '#ef4444',
@@ -20,47 +20,47 @@ export const colors = {
 };
 
 export const radius = {
-  sm: 10,
-  md: 16,
-  lg: 20,
-  xl: 26,
-  xxl: 32,
+  sm: 6,
+  md: 10,
+  lg: 12,
+  xl: 16,
+  xxl: 22,
   pill: 999,
 };
 
 export const shadow = {
   card: Platform.select({
     ios: {
-      shadowColor: '#0f172a',
-      shadowOpacity: 0.06,
-      shadowRadius: 14,
-      shadowOffset: { width: 0, height: 6 },
+      shadowColor: '#111827',
+      shadowOpacity: 0.04,
+      shadowRadius: 8,
+      shadowOffset: { width: 0, height: 2 },
     },
-    android: { elevation: 3 },
+    android: { elevation: 1 },
     default: {},
   }) as object,
   float: Platform.select({
     ios: {
       shadowColor: '#1d4ed8',
-      shadowOpacity: 0.28,
-      shadowRadius: 18,
-      shadowOffset: { width: 0, height: 10 },
+      shadowOpacity: 0.2,
+      shadowRadius: 12,
+      shadowOffset: { width: 0, height: 6 },
     },
-    android: { elevation: 10 },
+    android: { elevation: 8 },
     default: {},
   }) as object,
 };
 
 export const font = {
-  h1: { fontSize: 26, fontWeight: '800' as const, color: colors.ink, letterSpacing: -0.4 },
-  h2: { fontSize: 20, fontWeight: '800' as const, color: colors.ink, letterSpacing: -0.2 },
-  h3: { fontSize: 16, fontWeight: '700' as const, color: colors.ink },
-  body: { fontSize: 14, fontWeight: '500' as const, color: colors.body },
-  small: { fontSize: 12.5, fontWeight: '500' as const, color: colors.muted },
-  tiny: { fontSize: 11, fontWeight: '600' as const, color: colors.faint },
+  h1: { fontSize: 24, fontWeight: '700' as const, color: colors.ink, letterSpacing: -0.3 },
+  h2: { fontSize: 18, fontWeight: '700' as const, color: colors.ink, letterSpacing: -0.2 },
+  h3: { fontSize: 15, fontWeight: '600' as const, color: colors.ink },
+  body: { fontSize: 14, fontWeight: '400' as const, color: colors.body },
+  small: { fontSize: 12.5, fontWeight: '400' as const, color: colors.muted },
+  tiny: { fontSize: 11, fontWeight: '500' as const, color: colors.faint },
 };
 
 export const layout = {
-  screenPadding: 20,
-  gutter: 14,
+  screenPadding: 16,
+  gutter: 12,
 };

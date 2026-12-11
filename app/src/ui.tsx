@@ -1,7 +1,5 @@
 import { Ionicons } from '@expo/vector-icons';
-import { BlurView } from 'expo-blur';
 import { Image } from 'expo-image';
-import { LinearGradient } from 'expo-linear-gradient';
 import React, { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
 import {
   ActivityIndicator,
@@ -19,8 +17,8 @@ import {
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { SourceItem } from './api';
-import { colors, font, radius, shadow } from './theme';
-import { formatCount, initialOf, timeAgo } from './utils';
+import { colors, font, radius } from './theme';
+import { formatCount, initialOf } from './utils';
 
 type IconName = keyof typeof Ionicons.glyphMap;
 
@@ -78,19 +76,7 @@ export function ToastProvider({ children }: { children: React.ReactNode }) {
 /* ------------------------------------------------------------------ 背景 */
 
 export function Backdrop() {
-  return (
-    <View pointerEvents="none" style={StyleSheet.absoluteFill}>
-      <LinearGradient
-        colors={['#eef5ff', '#f6f9ff', '#f4f7fc']}
-        start={{ x: 0, y: 0 }}
-        end={{ x: 0.4, y: 0.7 }}
-        style={StyleSheet.absoluteFill}
-      />
-      <View style={styles.blobA} />
-      <View style={styles.blobB} />
-      <View style={styles.blobC} />
-    </View>
-  );
+  return <View pointerEvents="none" style={[StyleSheet.absoluteFill, { backgroundColor: colors.bg }]} />;
 }
 
 /* ------------------------------------------------------------------ 基础 */
@@ -123,17 +109,12 @@ export function Press({
 export function Glass({
   children,
   style,
-  intensity = 24,
 }: {
   children: React.ReactNode;
   style?: StyleProp<ViewStyle>;
   intensity?: number;
 }) {
-  return (
-    <BlurView intensity={intensity} tint="light" style={[styles.glass, style]}>
-      {children}
-    </BlurView>
-  );
+  return <View style={[styles.glass, style]}>{children}</View>;
 }
 
 export function Divider({ style }: { style?: StyleProp<ViewStyle> }) {
@@ -240,14 +221,7 @@ export function Btn({
   if (variant === 'primary') {
     return (
       <Press onPress={onPress} disabled={disabled || loading} style={style}>
-        <LinearGradient
-          colors={['#4a8dff', '#2563eb']}
-          start={{ x: 0, y: 0 }}
-          end={{ x: 1, y: 1 }}
-          style={[styles.btn, shadow.float]}
-        >
-          {content}
-        </LinearGradient>
+        <View style={[styles.btn, styles.btnPrimary]}>{content}</View>
       </Press>
     );
   }
@@ -398,7 +372,7 @@ export function Empty({
   return (
     <View style={styles.empty}>
       <View style={styles.emptyIcon}>
-        <Ionicons name={icon} size={26} color={colors.blueDark} />
+        <Ionicons name={icon} size={30} color={colors.faint} />
       </View>
       <Text style={styles.emptyTitle}>{title}</Text>
       {desc ? <Text style={styles.emptyDesc}>{desc}</Text> : null}
@@ -465,41 +439,33 @@ export function SourceCard({
 }) {
   return (
     <Press onPress={onPress} style={{ width }}>
-      <View style={[styles.card, shadow.card]}>
+      <View style={styles.card}>
         <View style={styles.cardCoverWrap}>
           <Image source={{ uri: item.cover }} style={styles.cardCover} contentFit="cover" transition={220} />
-          <LinearGradient
-            colors={['rgba(15,23,42,0)', 'rgba(15,23,42,0.55)']}
-            style={styles.cardCoverFade}
-          />
           {item.price > 0 ? (
-            <View style={styles.priceTag}>
-              <Text style={styles.priceTagText}>{item.price} 牛币</Text>
+            <View style={[styles.priceBadge, styles.priceBadgePaid]}>
+              <Text style={[styles.priceTagText, { color: colors.white }]}>{item.price} 牛币</Text>
             </View>
           ) : (
-            <View style={[styles.priceTag, styles.freeTag]}>
+            <View style={styles.priceBadge}>
               <Text style={[styles.priceTagText, { color: colors.blueDeep }]}>免费</Text>
             </View>
           )}
-          <View style={styles.downloadBadge}>
-            <Ionicons name="cloud-download-outline" size={12} color={colors.white} />
-            <Text style={styles.downloadBadgeText}>{formatCount(item.downloads)}</Text>
-          </View>
         </View>
         <View style={styles.cardBody}>
           <Text style={styles.cardTitle} numberOfLines={2}>
             {item.title}
           </Text>
-          <Press onPress={onAuthorPress} hitSlop={4}>
-            <View style={styles.cardMeta}>
-              <Avatar uri={item.author?.avatar} name={item.author?.nickname} size={18} />
-              <Text style={styles.cardMetaText} numberOfLines={1}>
+          <View style={styles.cardMeta}>
+            <Press onPress={onAuthorPress} hitSlop={4} style={{ flexShrink: 1 }}>
+              <Text style={styles.cardAuthor} numberOfLines={1}>
                 {item.author?.nickname}
               </Text>
-              <Text style={styles.cardMetaDot}>·</Text>
-              <Text style={styles.cardMetaText}>{timeAgo(item.created_at)}</Text>
-            </View>
-          </Press>
+            </Press>
+            <View style={styles.cardMetaDot} />
+            <Ionicons name="download-outline" size={11} color={colors.faint} />
+            <Text style={styles.cardDownload}>{formatCount(item.downloads)}</Text>
+          </View>
         </View>
       </View>
     </Press>
@@ -524,34 +490,15 @@ const styles = StyleSheet.create({
   toastText: { color: colors.white, fontSize: 13, fontWeight: '600' },
 
   blobA: {
-    position: 'absolute',
-    top: -90,
-    right: -70,
-    width: 260,
-    height: 260,
-    borderRadius: 140,
-    backgroundColor: 'rgba(59,130,246,0.14)',
-  },
-  blobB: {
-    position: 'absolute',
-    top: 240,
-    left: -120,
-    width: 280,
-    height: 280,
-    borderRadius: 150,
-    backgroundColor: 'rgba(14,165,233,0.10)',
-  },
-  blobC: {
-    position: 'absolute',
-    bottom: -80,
-    right: -60,
-    width: 220,
-    height: 220,
-    borderRadius: 120,
-    backgroundColor: 'rgba(99,102,241,0.10)',
+    display: 'none',
   },
 
-  glass: { overflow: 'hidden', backgroundColor: 'rgba(255,255,255,0.62)' },
+  glass: {
+    backgroundColor: colors.card,
+    borderWidth: StyleSheet.hairlineWidth,
+    borderColor: colors.line,
+    overflow: 'hidden',
+  },
 
   divider: { height: 1, backgroundColor: colors.line },
 
@@ -575,11 +522,12 @@ const styles = StyleSheet.create({
   pillTextActive: { color: colors.white },
 
   btn: {
-    height: 50,
-    borderRadius: radius.md,
+    height: 48,
+    borderRadius: radius.lg,
     alignItems: 'center',
     justifyContent: 'center',
   },
+  btnPrimary: { backgroundColor: colors.blueDark },
   btnInner: { flexDirection: 'row', alignItems: 'center', gap: 7 },
   btnLabel: { fontSize: 15, fontWeight: '700', color: colors.blueDark },
   btnLabelLight: { color: colors.white },
@@ -627,16 +575,8 @@ const styles = StyleSheet.create({
   topBarTitle: { fontSize: 16, fontWeight: '800', color: colors.ink },
   topBarSubtitle: { fontSize: 11.5, color: colors.faint, marginTop: 2 },
 
-  empty: { alignItems: 'center', paddingVertical: 64, paddingHorizontal: 32 },
-  emptyIcon: {
-    width: 58,
-    height: 58,
-    borderRadius: 29,
-    backgroundColor: colors.softBlue,
-    alignItems: 'center',
-    justifyContent: 'center',
-    marginBottom: 14,
-  },
+  empty: { alignItems: 'center', paddingVertical: 56, paddingHorizontal: 32 },
+  emptyIcon: { marginBottom: 12 },
   emptyTitle: { ...font.h3, marginBottom: 6 },
   emptyDesc: { ...font.small, textAlign: 'center', lineHeight: 19 },
 
@@ -646,39 +586,28 @@ const styles = StyleSheet.create({
   card: {
     backgroundColor: colors.card,
     borderRadius: radius.lg,
+    borderWidth: StyleSheet.hairlineWidth,
+    borderColor: colors.line,
     overflow: 'hidden',
-    marginBottom: 14,
+    marginBottom: 12,
   },
-  cardCoverWrap: { width: '100%', aspectRatio: 3 / 4, backgroundColor: colors.softBlue },
+  cardCoverWrap: { width: '100%', aspectRatio: 3 / 4, backgroundColor: '#f0f1f3' },
   cardCover: { width: '100%', height: '100%' },
-  cardCoverFade: { position: 'absolute', left: 0, right: 0, bottom: 0, height: 82 },
-  cardBody: { paddingHorizontal: 11, paddingVertical: 10 },
-  cardTitle: { fontSize: 13.5, fontWeight: '700', color: colors.ink, lineHeight: 19, minHeight: 38 },
-  cardMeta: { flexDirection: 'row', alignItems: 'center', marginTop: 8, gap: 5 },
-  cardMetaText: { fontSize: 10.5, color: colors.faint, fontWeight: '600', maxWidth: 74 },
-  cardMetaDot: { color: colors.faint, fontSize: 10.5 },
-  priceTag: {
+  cardBody: { paddingHorizontal: 10, paddingVertical: 9 },
+  cardTitle: { fontSize: 13, fontWeight: '600', color: colors.ink, lineHeight: 18.5, minHeight: 37 },
+  cardMeta: { flexDirection: 'row', alignItems: 'center', marginTop: 7, gap: 4 },
+  cardAuthor: { fontSize: 10.5, color: colors.faint, maxWidth: 84 },
+  cardMetaDot: { width: 2.5, height: 2.5, borderRadius: 2, backgroundColor: '#d1d5db' },
+  cardDownload: { fontSize: 10.5, color: colors.faint },
+  priceBadge: {
     position: 'absolute',
-    top: 9,
-    left: 9,
-    paddingHorizontal: 8,
-    paddingVertical: 4,
-    borderRadius: radius.pill,
-    backgroundColor: 'rgba(37,99,235,0.92)',
+    top: 8,
+    left: 8,
+    paddingHorizontal: 7,
+    paddingVertical: 3,
+    borderRadius: 4,
+    backgroundColor: 'rgba(255,255,255,0.94)',
   },
-  freeTag: { backgroundColor: 'rgba(255,255,255,0.94)' },
-  priceTagText: { fontSize: 10, fontWeight: '800', color: colors.white },
-  downloadBadge: {
-    position: 'absolute',
-    bottom: 9,
-    right: 9,
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 4,
-    backgroundColor: 'rgba(15,23,42,0.42)',
-    paddingHorizontal: 8,
-    paddingVertical: 4,
-    borderRadius: radius.pill,
-  },
-  downloadBadgeText: { fontSize: 10, fontWeight: '700', color: colors.white },
+  priceBadgePaid: { backgroundColor: 'rgba(37,99,235,0.94)' },
+  priceTagText: { fontSize: 10, fontWeight: '600' },
 });

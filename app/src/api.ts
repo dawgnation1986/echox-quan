@@ -20,7 +20,10 @@ function guessBase(): string {
     (Constants as any).expoGoConfig?.debuggerHost ||
     (Constants as any).manifest2?.extra?.expoGo?.debuggerHost ||
     '';
-  const host = String(hostUri).split(':')[0];
+  const host = String(hostUri)
+    .replace(/^\w+:\/\//, '')
+    .split('/')[0]
+    .split(':')[0];
   return `http://${host || '10.0.2.2'}:8090`;
 }
 
@@ -92,15 +95,45 @@ export async function request<T = any>(path: string, options: Options = {}): Pro
     headers['Content-Type'] = 'application/json';
     payload = JSON.stringify(options.body);
   }
+  const send = async (origin: string) => {
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), 12000);
+    try {
+      return await fetch(`${origin}/api${path}`, {
+        method: options.method || 'GET',
+        headers,
+        body: payload,
+        signal: controller.signal,
+      });
+    } finally {
+      clearTimeout(timer);
+    }
+  };
+
   let response: Response;
   try {
-    response = await fetch(`${apiBase()}/api${path}`, {
-      method: options.method || 'GET',
-      headers,
-      body: payload,
-    });
+    response = await send(apiBase());
   } catch (error: any) {
-    throw new ApiError('连接服务器失败，请检查网络或设置中的接口地址', -1);
+    // 地址失效时自动回退到当前 Expo 调试主机，用户无需手动改设置
+    const fallback = guessBase();
+    if (fallback !== apiBase()) {
+      try {
+        response = await send(fallback);
+        await setApiBase(fallback);
+      } catch {
+        const timedOut = error?.name === 'AbortError';
+        throw new ApiError(
+          timedOut ? `请求超时，无法连接 ${fallback}` : `连接不上服务器 ${fallback}`,
+          -1,
+        );
+      }
+    } else {
+      const timedOut = error?.name === 'AbortError';
+      throw new ApiError(
+        timedOut ? `请求超时，无法连接 ${fallback}` : `连接不上服务器 ${fallback}`,
+        -1,
+      );
+    }
   }
   let json: any;
   try {

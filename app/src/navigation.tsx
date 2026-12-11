@@ -1,8 +1,7 @@
 import { Ionicons } from '@expo/vector-icons';
 import { BottomTabBarProps, createBottomTabNavigator } from '@react-navigation/bottom-tabs';
-import { DefaultTheme, NavigationContainer } from '@react-navigation/native';
+import { DefaultTheme, NavigationContainer, NavigatorScreenParams } from '@react-navigation/native';
 import { createNativeStackNavigator } from '@react-navigation/native-stack';
-import { LinearGradient } from 'expo-linear-gradient';
 import React from 'react';
 import { StyleSheet, Text, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
@@ -24,11 +23,11 @@ import { ShopScreen } from './screens/ShopScreen';
 import { SourceDetailScreen } from './screens/SourceDetailScreen';
 import { UserProfileScreen } from './screens/UserProfileScreen';
 import { WebsitesScreen } from './screens/WebsitesScreen';
-import { colors } from './theme';
-import { Glass, Press } from './ui';
+import { colors, shadow } from './theme';
+import { Press } from './ui';
 
 export type RootStackParamList = {
-  Tabs: undefined;
+  Tabs: NavigatorScreenParams<TabParamList> | undefined;
   SourceDetail: { id: number };
   Login: undefined;
   Register: undefined;
@@ -65,50 +64,54 @@ function TabBar({ state, navigation }: BottomTabBarProps) {
   const insets = useSafeAreaInsets();
   const order: (keyof TabParamList)[] = ['Home', 'Publish', 'Profile'];
 
+  const go = (name: keyof TabParamList, routeIndex: number, focused: boolean) => {
+    const event = navigation.emit({ type: 'tabPress', target: state.routes[routeIndex]?.key, canPreventDefault: true });
+    if (!focused && !event.defaultPrevented) {
+      navigation.navigate(name);
+    }
+  };
+
   return (
-    <View style={[styles.tabBarWrap, { paddingBottom: Math.max(insets.bottom, 10) }]} pointerEvents="box-none">
-      <Glass style={styles.tabBar} intensity={40}>
+    <View style={styles.tabBarWrap} pointerEvents="box-none">
+      <View style={[styles.tabBar, { paddingBottom: Math.max(insets.bottom, 8) }]}>
         {order.map((name) => {
           const routeIndex = state.routes.findIndex((route) => route.name === name);
           const focused = state.index === routeIndex;
           const meta = tabMeta[name];
-          const onPress = () => {
-            const event = navigation.emit({ type: 'tabPress', target: state.routes[routeIndex]?.key, canPreventDefault: true });
-            if (!focused && !event.defaultPrevented) {
-              navigation.navigate(name);
-            }
-          };
 
           if (name === 'Publish') {
             return (
-              <Press key={name} onPress={onPress} style={styles.publishSlot}>
-                <LinearGradient
-                  colors={['#5a97ff', '#2563eb']}
-                  start={{ x: 0, y: 0 }}
-                  end={{ x: 1, y: 1 }}
-                  style={styles.publishBtn}
-                >
-                  <Ionicons name="add" size={30} color={colors.white} />
-                </LinearGradient>
-                <Text style={[styles.tabLabel, focused && styles.tabLabelActive, { marginTop: 2 }]}>{meta.label}</Text>
-              </Press>
+              <View key={name} style={styles.publishSlot}>
+                <Text style={styles.publishSlotLabel}>{meta.label}</Text>
+              </View>
             );
           }
 
           return (
-            <Press key={name} onPress={onPress} style={styles.tabItem}>
-              <View style={[styles.tabIconWrap, focused && styles.tabIconActive]}>
-                <Ionicons
-                  name={focused ? meta.active : meta.icon}
-                  size={21}
-                  color={focused ? colors.blueDark : colors.faint}
-                />
-              </View>
+            <Press key={name} onPress={() => go(name, routeIndex, focused)} style={styles.tabItem}>
+              <Ionicons
+                name={focused ? meta.active : meta.icon}
+                size={21}
+                color={focused ? colors.ink : colors.faint}
+              />
               <Text style={[styles.tabLabel, focused && styles.tabLabelActive]}>{meta.label}</Text>
             </Press>
           );
         })}
-      </Glass>
+      </View>
+
+      <View style={styles.publishFloat} pointerEvents="box-none">
+        <Press
+          onPress={() => {
+            const routeIndex = state.routes.findIndex((route) => route.name === 'Publish');
+            go('Publish', routeIndex, state.index === routeIndex);
+          }}
+        >
+          <View style={[styles.publishBtn, shadow.float]}>
+            <Ionicons name="add" size={28} color={colors.white} />
+          </View>
+        </Press>
+      </View>
     </View>
   );
 }
@@ -169,46 +172,38 @@ export function AppNavigator() {
 const styles = StyleSheet.create({
   tabBarWrap: {
     position: 'absolute',
-    left: 16,
-    right: 16,
+    left: 0,
+    right: 0,
     bottom: 0,
   },
   tabBar: {
     flexDirection: 'row',
     alignItems: 'flex-end',
-    justifyContent: 'space-between',
-    borderRadius: 28,
-    paddingHorizontal: 18,
-    paddingTop: 10,
-    borderWidth: 1,
-    borderColor: 'rgba(255,255,255,0.75)',
-    height: 68,
+    backgroundColor: colors.white,
+    borderTopWidth: StyleSheet.hairlineWidth,
+    borderTopColor: colors.line,
+    paddingTop: 8,
   },
-  tabItem: { flex: 1, alignItems: 'center', justifyContent: 'center', gap: 3, paddingBottom: 6 },
-  tabIconWrap: {
-    width: 40,
-    height: 30,
-    borderRadius: 15,
+  tabItem: { flex: 1, alignItems: 'center', justifyContent: 'flex-end', gap: 3, paddingBottom: 4 },
+  tabLabel: { fontSize: 10.5, fontWeight: '500', color: colors.faint },
+  tabLabelActive: { color: colors.ink, fontWeight: '600' },
+  publishSlot: { width: 72, alignItems: 'center', justifyContent: 'flex-end', paddingBottom: 4 },
+  publishSlotLabel: { fontSize: 10.5, fontWeight: '500', color: colors.faint },
+  publishFloat: {
+    position: 'absolute',
+    left: 0,
+    right: 0,
+    top: -22,
     alignItems: 'center',
-    justifyContent: 'center',
   },
-  tabIconActive: { backgroundColor: colors.softBlue },
-  tabLabel: { fontSize: 10.5, fontWeight: '600', color: colors.faint },
-  tabLabelActive: { color: colors.blueDark, fontWeight: '800' },
-  publishSlot: { flex: 1, alignItems: 'center', justifyContent: 'flex-end', paddingBottom: 2 },
   publishBtn: {
     width: 54,
     height: 54,
     borderRadius: 27,
+    backgroundColor: colors.blueDark,
     alignItems: 'center',
     justifyContent: 'center',
-    marginTop: -26,
-    borderWidth: 4,
-    borderColor: 'rgba(255,255,255,0.95)',
-    shadowColor: '#1d4ed8',
-    shadowOpacity: 0.35,
-    shadowRadius: 14,
-    shadowOffset: { width: 0, height: 8 },
-    elevation: 10,
+    borderWidth: 3,
+    borderColor: colors.white,
   },
 });
