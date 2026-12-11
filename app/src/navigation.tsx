@@ -24,6 +24,7 @@ import { SourceDetailScreen } from './screens/SourceDetailScreen';
 import { UserProfileScreen } from './screens/UserProfileScreen';
 import { WebsitesScreen } from './screens/WebsitesScreen';
 import { colors, shadow } from './theme';
+import { useTheme } from './theme-mode';
 import { Press } from './ui';
 
 export type RootStackParamList = {
@@ -62,6 +63,7 @@ const tabMeta: Record<keyof TabParamList, { label: string; icon: keyof typeof Io
 
 function TabBar({ state, navigation }: BottomTabBarProps) {
   const insets = useSafeAreaInsets();
+  const { t } = useTheme();
   const order: (keyof TabParamList)[] = ['Home', 'Publish', 'Profile'];
 
   const go = (name: keyof TabParamList, routeIndex: number, focused: boolean) => {
@@ -73,7 +75,18 @@ function TabBar({ state, navigation }: BottomTabBarProps) {
 
   return (
     <View style={styles.tabBarWrap} pointerEvents="box-none">
-      <View style={[styles.tabBar, { paddingBottom: Math.max(insets.bottom, 8) }]}>
+      <View
+        style={[
+          styles.tabBar,
+          {
+            paddingBottom: Math.max(insets.bottom, 8),
+            backgroundColor: t.mode === 'soft' ? t.card : colors.white,
+            borderTopWidth: t.mode === 'soft' ? 0 : StyleSheet.hairlineWidth,
+            borderTopColor: t.line,
+          },
+          t.mode === 'soft' ? t.tabShadow : null,
+        ]}
+      >
         {order.map((name) => {
           const routeIndex = state.routes.findIndex((route) => route.name === name);
           const focused = state.index === routeIndex;
@@ -82,7 +95,7 @@ function TabBar({ state, navigation }: BottomTabBarProps) {
           if (name === 'Publish') {
             return (
               <View key={name} style={styles.publishSlot}>
-                <Text style={styles.publishSlotLabel}>{meta.label}</Text>
+                <Text style={[styles.publishSlotLabel, { color: t.faint }]}>{meta.label}</Text>
               </View>
             );
           }
@@ -92,9 +105,11 @@ function TabBar({ state, navigation }: BottomTabBarProps) {
               <Ionicons
                 name={focused ? meta.active : meta.icon}
                 size={21}
-                color={focused ? colors.ink : colors.faint}
+                color={focused ? t.text : t.faint}
               />
-              <Text style={[styles.tabLabel, focused && styles.tabLabelActive]}>{meta.label}</Text>
+              <Text style={[styles.tabLabel, { color: focused ? t.text : t.faint }, focused && styles.tabLabelActive]}>
+                {meta.label}
+              </Text>
             </Press>
           );
         })}
@@ -107,7 +122,16 @@ function TabBar({ state, navigation }: BottomTabBarProps) {
             go('Publish', routeIndex, state.index === routeIndex);
           }}
         >
-          <View style={[styles.publishBtn, shadow.float]}>
+          <View
+            style={[
+              styles.publishBtn,
+              {
+                backgroundColor: t.accent,
+                borderColor: t.mode === 'soft' ? t.card : colors.white,
+              },
+              t.mode === 'soft' ? t.floatShadow : shadow.float,
+            ]}
+          >
             <Ionicons name="add" size={28} color={colors.white} />
           </View>
         </Press>
@@ -117,13 +141,14 @@ function TabBar({ state, navigation }: BottomTabBarProps) {
 }
 
 function Tabs() {
+  const { t } = useTheme();
   return (
     <Tab.Navigator
       tabBar={(props) => <TabBar {...props} />}
       screenOptions={{
         headerShown: false,
         lazy: false,
-        sceneStyle: { backgroundColor: colors.bg },
+        sceneStyle: { backgroundColor: t.bg },
       }}
     >
       <Tab.Screen name="Home" component={HomeScreen} />
@@ -134,17 +159,18 @@ function Tabs() {
 }
 
 export function AppNavigator() {
+  const { t } = useTheme();
   return (
     <NavigationContainer
       theme={{
         ...DefaultTheme,
-        colors: { ...DefaultTheme.colors, background: colors.bg, primary: colors.blueDark },
+        colors: { ...DefaultTheme.colors, background: t.bg, primary: t.accent },
       }}
     >
       <Stack.Navigator
         screenOptions={{
           headerShown: false,
-          contentStyle: { backgroundColor: colors.bg },
+          contentStyle: { backgroundColor: t.bg },
           animation: 'slide_from_right',
         }}
       >
@@ -186,7 +212,7 @@ const styles = StyleSheet.create({
   },
   tabItem: { flex: 1, alignItems: 'center', justifyContent: 'flex-end', gap: 3, paddingBottom: 4 },
   tabLabel: { fontSize: 10.5, fontWeight: '500', color: colors.faint },
-  tabLabelActive: { color: colors.ink, fontWeight: '600' },
+  tabLabelActive: { fontWeight: '600' },
   publishSlot: { width: 72, alignItems: 'center', justifyContent: 'flex-end', paddingBottom: 4 },
   publishSlotLabel: { fontSize: 10.5, fontWeight: '500', color: colors.faint },
   publishFloat: {

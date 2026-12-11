@@ -9,6 +9,7 @@ import { Api, ApiError, Stats } from '../api';
 import { useAuth } from '../auth';
 import { RootStackParamList } from '../navigation';
 import { colors, radius } from '../theme';
+import { useTheme } from '../theme-mode';
 import { Avatar, Backdrop, Btn, FadeIn, Press, useToast } from '../ui';
 import { formatCount } from '../utils';
 
@@ -45,6 +46,14 @@ export function ProfileScreen() {
   const navigation = useNavigation<Nav>();
   const toast = useToast();
   const { user, logout, applyUser } = useAuth();
+  const { t } = useTheme();
+  const soft = t.mode === 'soft';
+  const cardChrome = {
+    backgroundColor: t.card,
+    borderRadius: t.radius.card,
+    borderWidth: soft ? 0 : StyleSheet.hairlineWidth,
+    borderColor: t.line,
+  };
   const [stats, setStats] = useState<Stats | null>(null);
   const [signing, setSigning] = useState(false);
 
@@ -112,26 +121,26 @@ export function ProfileScreen() {
   ];
 
   return (
-    <View style={styles.root}>
+    <View style={[styles.root, { backgroundColor: t.bg }]}>
       <Backdrop />
       <ScrollView
         contentContainerStyle={{ paddingTop: insets.top + 12, paddingBottom: 112 }}
         showsVerticalScrollIndicator={false}
       >
         <View style={styles.topRow}>
-          <Text style={styles.pageTitle}>我的</Text>
+          <Text style={[styles.pageTitle, { color: t.text }]}>我的</Text>
           <Press onPress={() => navigation.navigate('Settings')} hitSlop={10}>
-            <Ionicons name="settings-outline" size={20} color={colors.ink} />
+            <Ionicons name="settings-outline" size={20} color={t.text} />
           </Press>
         </View>
 
         <FadeIn>
-          <View style={styles.profileCard}>
+          <View style={[styles.profileCard, cardChrome, soft ? t.cardShadow : null]}>
             <View style={styles.profileTop}>
               <Avatar uri={user?.avatar} name={user?.nickname} size={58} />
               <View style={{ flex: 1 }}>
                 <View style={styles.nameRow}>
-                  <Text style={styles.nickname} numberOfLines={1}>
+                  <Text style={[styles.nickname, { color: t.text }]} numberOfLines={1}>
                     {user ? user.nickname : '未登录'}
                   </Text>
                   {user && user.vip_level > 0 ? (
@@ -140,10 +149,10 @@ export function ProfileScreen() {
                     </View>
                   ) : null}
                 </View>
-                <Text style={styles.uid} numberOfLines={1}>
+                <Text style={[styles.uid, { color: t.faint }]} numberOfLines={1}>
                   {user ? `ID ${user.id} · @${user.username}` : '登录后同步你的收藏与发布'}
                 </Text>
-                <Text style={styles.bio} numberOfLines={2}>
+                <Text style={[styles.bio, { color: t.muted }]} numberOfLines={2}>
                   {user ? user.bio || '还没有填写简介' : '来 Echox 遇见认真写代码的人'}
                 </Text>
               </View>
@@ -154,16 +163,16 @@ export function ProfileScreen() {
                 <Ionicons
                   name={user ? 'create-outline' : 'log-in-outline'}
                   size={20}
-                  color={colors.muted}
+                  color={t.muted}
                 />
               </Press>
             </View>
 
-            <View style={styles.statRow}>
+            <View style={[styles.statRow, { borderTopColor: t.line }]}>
               {statItems.map((item) => (
                 <View key={item.label} style={styles.statItem}>
-                  <Text style={styles.statValue}>{formatCount(item.value)}</Text>
-                  <Text style={styles.statLabel}>{item.label}</Text>
+                  <Text style={[styles.statValue, { color: t.text }]}>{formatCount(item.value)}</Text>
+                  <Text style={[styles.statLabel, { color: t.faint }]}>{item.label}</Text>
                 </View>
               ))}
             </View>
@@ -184,19 +193,33 @@ export function ProfileScreen() {
           </FadeIn>
         ) : (
           <FadeIn delay={60}>
-            <View style={styles.coinCard}>
+            <View style={[styles.coinCard, cardChrome, soft ? t.cardShadow : null]}>
               <View style={{ flex: 1 }}>
-                <Text style={styles.coinLabel}>牛币余额</Text>
-                <Text style={styles.coinValue}>{formatCount(user.coin)}</Text>
-                <Text style={styles.coinHint}>
+                <Text style={[styles.coinLabel, { color: t.muted }]}>牛币余额</Text>
+                <Text style={[styles.coinValue, { color: t.text }]}>{formatCount(user.coin)}</Text>
+                <Text style={[styles.coinHint, { color: t.faint }]}>
                   {user.signed_today
                     ? `已连续签到 ${user.sign_streak ?? 1} 天`
                     : '每日签到可得 5-15 牛币'}
                 </Text>
               </View>
               <Press onPress={signin} disabled={signing || user.signed_today}>
-                <View style={[styles.signBtn, user.signed_today && styles.signBtnDone]}>
-                  <Text style={[styles.signText, user.signed_today && styles.signTextDone]}>
+                <View
+                  style={[
+                    styles.signBtn,
+                    {
+                      backgroundColor: user.signed_today ? t.sunken : t.accent,
+                      borderRadius: t.radius.control,
+                    },
+                    !user.signed_today && soft ? t.floatShadow : null,
+                  ]}
+                >
+                  <Text
+                    style={[
+                      styles.signText,
+                      { color: user.signed_today ? t.faint : colors.white },
+                    ]}
+                  >
                     {user.signed_today ? '已签到' : '签到'}
                   </Text>
                 </View>
@@ -208,18 +231,32 @@ export function ProfileScreen() {
         {menuGroups.map((group, groupIndex) => (
           <FadeIn key={group.title} delay={100 + groupIndex * 40}>
             <View style={styles.group}>
-              <Text style={styles.groupTitle}>{group.title}</Text>
-              <View style={styles.menuCard}>
+              <Text style={[styles.groupTitle, { color: t.muted }]}>{group.title}</Text>
+              <View
+                style={[
+                  styles.menuCard,
+                  {
+                    backgroundColor: t.card,
+                    borderRadius: t.radius.card,
+                    borderWidth: soft ? 0 : StyleSheet.hairlineWidth,
+                    borderColor: t.line,
+                    overflow: soft ? 'visible' : 'hidden',
+                  },
+                  soft ? t.cardShadow : null,
+                ]}
+              >
                 {group.items.map((item, index) => (
                   <View key={item.key}>
                     <Press onPress={() => openMenu(item.key)}>
                       <View style={styles.menuRow}>
-                        <Ionicons name={item.icon} size={19} color={colors.body} />
-                        <Text style={styles.menuLabel}>{item.label}</Text>
-                        <Ionicons name="chevron-forward" size={15} color={colors.faint} />
+                        <Ionicons name={item.icon} size={19} color={t.body} />
+                        <Text style={[styles.menuLabel, { color: t.text }]}>{item.label}</Text>
+                        <Ionicons name="chevron-forward" size={15} color={t.faint} />
                       </View>
                     </Press>
-                    {index < group.items.length - 1 ? <View style={styles.menuDivider} /> : null}
+                    {index < group.items.length - 1 ? (
+                      <View style={[styles.menuDivider, { backgroundColor: t.line }]} />
+                    ) : null}
                   </View>
                 ))}
               </View>
@@ -230,14 +267,25 @@ export function ProfileScreen() {
         {user ? (
           <FadeIn delay={190}>
             <Press onPress={confirmLogout} style={{ marginTop: 20 }}>
-              <View style={styles.logout}>
-                <Text style={styles.logoutText}>退出登录</Text>
+              <View
+                style={[
+                  styles.logout,
+                  {
+                    backgroundColor: t.card,
+                    borderRadius: t.radius.card,
+                    borderWidth: soft ? 0 : StyleSheet.hairlineWidth,
+                    borderColor: t.line,
+                  },
+                  soft ? t.cardShadow : null,
+                ]}
+              >
+                <Text style={[styles.logoutText, { color: t.danger }]}>退出登录</Text>
               </View>
             </Press>
           </FadeIn>
         ) : null}
 
-        <Text style={styles.version}>Echox 源码社区 v1.0.0</Text>
+        <Text style={[styles.version, { color: t.faint }]}>Echox 源码社区 v1.0.0</Text>
       </ScrollView>
     </View>
   );

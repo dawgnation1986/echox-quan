@@ -9,6 +9,8 @@ import { Api, ApiError, apiBase, getToken, setApiBase } from '../api';
 import { useAuth } from '../auth';
 import { RootStackParamList } from '../navigation';
 import { colors, radius } from '../theme';
+import { useTheme } from '../theme-mode';
+import { themes, ThemeMode } from '../themes';
 import { Backdrop, Btn, Field, FadeIn, Press, TopBar, useToast } from '../ui';
 
 type Nav = NativeStackNavigationProp<RootStackParamList>;
@@ -18,6 +20,15 @@ export function SettingsScreen() {
   const insets = useSafeAreaInsets();
   const toast = useToast();
   const { user, logout } = useAuth();
+  const { mode, t, setMode } = useTheme();
+  const soft = t.mode === 'soft';
+  const cardChrome = {
+    backgroundColor: t.card,
+    borderRadius: t.radius.card,
+    borderWidth: soft ? 0 : StyleSheet.hairlineWidth,
+    borderColor: t.line,
+  };
+  const headIconChrome = { backgroundColor: t.accentSoft, borderRadius: t.radius.control };
 
   const [base, setBase] = useState(apiBase());
   const [testing, setTesting] = useState(false);
@@ -64,7 +75,7 @@ export function SettingsScreen() {
   };
 
   return (
-    <View style={styles.root}>
+    <View style={[styles.root, { backgroundColor: t.bg }]}>
       <Backdrop />
       <TopBar title="设置" onBack={() => navigation.goBack()} />
       <ScrollView
@@ -73,20 +84,89 @@ export function SettingsScreen() {
         showsVerticalScrollIndicator={false}
       >
         <FadeIn>
-          <View style={styles.card}>
+          <View style={[styles.card, cardChrome, soft ? t.cardShadow : null]}>
             <View style={styles.head}>
-              <View style={styles.headIcon}>
-                <Ionicons name="server-outline" size={17} color={colors.blueDark} />
+              <View style={[styles.headIcon, headIconChrome]}>
+                <Ionicons name="color-palette-outline" size={17} color={t.accent} />
               </View>
-              <Text style={styles.headTitle}>接口地址</Text>
+              <Text style={[styles.headTitle, { color: t.text }]}>界面风格</Text>
             </View>
-            <Text style={styles.desc}>默认根据 Expo 调试地址自动推导，也可以改成局域网 IP 或公网域名</Text>
+            <Text style={[styles.desc, { color: t.muted }]}>
+              极简白克制清爽，轻拟物用同色系卡片与柔和光影突出核心控件，切换后立即生效
+            </Text>
+            <View style={styles.themeRow}>
+              {(['flat', 'soft'] as ThemeMode[]).map((option) => {
+                const preview = themes[option];
+                const active = mode === option;
+                return (
+                  <Press key={option} onPress={() => setMode(option)} style={{ flex: 1 }}>
+                    <View
+                      style={[
+                        styles.themeTile,
+                        {
+                          backgroundColor: preview.bg,
+                          borderRadius: preview.radius.control,
+                          borderWidth: active ? 1.5 : StyleSheet.hairlineWidth,
+                          borderColor: active ? t.accent : t.line,
+                        },
+                      ]}
+                    >
+                      <View
+                        style={[
+                          styles.themeMini,
+                          {
+                            backgroundColor: preview.card,
+                            borderRadius: option === 'soft' ? 12 : 6,
+                            borderWidth: option === 'soft' ? 0 : StyleSheet.hairlineWidth,
+                            borderColor: preview.line,
+                          },
+                          option === 'soft' ? preview.cardShadow : null,
+                        ]}
+                      >
+                        <View style={[styles.themeMiniDot, { backgroundColor: preview.accent }]} />
+                        <View style={[styles.themeMiniLine, { backgroundColor: preview.muted, width: '58%' }]} />
+                        <View style={[styles.themeMiniLine, { backgroundColor: preview.faint, width: '38%' }]} />
+                      </View>
+                      <View style={styles.themeFoot}>
+                        <Text style={[styles.themeLabel, { color: active ? t.accent : t.text }]}>
+                          {preview.label}
+                        </Text>
+                        {active ? <Ionicons name="checkmark-circle" size={14} color={t.accent} /> : null}
+                      </View>
+                    </View>
+                  </Press>
+                );
+              })}
+            </View>
+          </View>
+        </FadeIn>
+
+        <FadeIn delay={50}>
+          <View style={[styles.card, cardChrome, soft ? t.cardShadow : null]}>
+            <View style={styles.head}>
+              <View style={[styles.headIcon, headIconChrome]}>
+                <Ionicons name="server-outline" size={17} color={t.accent} />
+              </View>
+              <Text style={[styles.headTitle, { color: t.text }]}>接口地址</Text>
+            </View>
+            <Text style={[styles.desc, { color: t.muted }]}>
+              默认根据 Expo 调试地址自动推导，也可以改成局域网 IP 或公网域名
+            </Text>
             <TextInput
               value={base}
               onChangeText={setBase}
               placeholder="http://192.168.1.10:8090"
-              placeholderTextColor={colors.faint}
-              style={styles.input}
+              placeholderTextColor={t.faint}
+              style={[
+                styles.input,
+                {
+                  backgroundColor: soft ? t.sunken : '#f7faff',
+                  borderWidth: soft ? 0 : 1,
+                  borderColor: t.line,
+                  borderRadius: t.radius.control,
+                  color: t.text,
+                },
+              ]}
               autoCapitalize="none"
               autoCorrect={false}
               keyboardType="url"
@@ -95,36 +175,36 @@ export function SettingsScreen() {
           </View>
         </FadeIn>
 
-        <FadeIn delay={70}>
-          <View style={styles.card}>
+        <FadeIn delay={100}>
+          <View style={[styles.card, cardChrome, soft ? t.cardShadow : null]}>
             <View style={styles.head}>
-              <View style={styles.headIcon}>
-                <Ionicons name="person-outline" size={17} color={colors.blueDark} />
+              <View style={[styles.headIcon, headIconChrome]}>
+                <Ionicons name="person-outline" size={17} color={t.accent} />
               </View>
-              <Text style={styles.headTitle}>账号</Text>
+              <Text style={[styles.headTitle, { color: t.text }]}>账号</Text>
             </View>
             {user ? (
               <>
                 <View style={styles.infoRow}>
-                  <Text style={styles.infoLabel}>用户名</Text>
-                  <Text style={styles.infoValue}>@{user.username}</Text>
+                  <Text style={[styles.infoLabel, { color: t.muted }]}>用户名</Text>
+                  <Text style={[styles.infoValue, { color: t.text }]}>@{user.username}</Text>
                 </View>
                 <View style={styles.infoRow}>
-                  <Text style={styles.infoLabel}>昵称</Text>
-                  <Text style={styles.infoValue}>{user.nickname}</Text>
+                  <Text style={[styles.infoLabel, { color: t.muted }]}>昵称</Text>
+                  <Text style={[styles.infoValue, { color: t.text }]}>{user.nickname}</Text>
                 </View>
                 <View style={styles.infoRow}>
-                  <Text style={styles.infoLabel}>邮箱</Text>
-                  <Text style={styles.infoValue}>{user.email || '未绑定'}</Text>
+                  <Text style={[styles.infoLabel, { color: t.muted }]}>邮箱</Text>
+                  <Text style={[styles.infoValue, { color: t.text }]}>{user.email || '未绑定'}</Text>
                 </View>
                 <View style={styles.infoRow}>
-                  <Text style={styles.infoLabel}>身份</Text>
-                  <Text style={styles.infoValue}>{user.vip_label}</Text>
+                  <Text style={[styles.infoLabel, { color: t.muted }]}>身份</Text>
+                  <Text style={[styles.infoValue, { color: t.text }]}>{user.vip_label}</Text>
                 </View>
                 {getToken() ? (
                   <>
-                    <View style={styles.divider} />
-                    <Text style={styles.subLabel}>修改密码</Text>
+                    <View style={[styles.divider, { backgroundColor: t.line }]} />
+                    <Text style={[styles.subLabel, { color: t.text }]}>修改密码</Text>
                     <Field label="原密码" value={oldPassword} onChangeText={setOldPassword} placeholder="当前使用的密码" secure />
                     <Field label="新密码" value={newPassword} onChangeText={setNewPassword} placeholder="至少 6 位" secure />
                     <Btn label="保存新密码" variant="soft" onPress={changePassword} loading={changing} />
@@ -133,44 +213,44 @@ export function SettingsScreen() {
               </>
             ) : (
               <View style={{ paddingBottom: 4 }}>
-                <Text style={styles.desc}>登录后可同步发布、收藏与牛币数据</Text>
+                <Text style={[styles.desc, { color: t.muted }]}>登录后可同步发布、收藏与牛币数据</Text>
                 <Btn label="去登录" onPress={() => navigation.navigate('Login')} style={{ marginTop: 14 }} />
               </View>
             )}
           </View>
         </FadeIn>
 
-        <FadeIn delay={120}>
-          <View style={styles.card}>
+        <FadeIn delay={150}>
+          <View style={[styles.card, cardChrome, soft ? t.cardShadow : null]}>
             <View style={styles.head}>
-              <View style={styles.headIcon}>
-                <Ionicons name="information-circle-outline" size={17} color={colors.blueDark} />
+              <View style={[styles.headIcon, headIconChrome]}>
+                <Ionicons name="information-circle-outline" size={17} color={t.accent} />
               </View>
-              <Text style={styles.headTitle}>关于</Text>
+              <Text style={[styles.headTitle, { color: t.text }]}>关于</Text>
             </View>
             <View style={styles.infoRow}>
-              <Text style={styles.infoLabel}>版本</Text>
-              <Text style={styles.infoValue}>Echox 源码社区 v1.0.0</Text>
+              <Text style={[styles.infoLabel, { color: t.muted }]}>版本</Text>
+              <Text style={[styles.infoValue, { color: t.text }]}>Echox 源码社区 v1.0.0</Text>
             </View>
             <View style={styles.infoRow}>
-              <Text style={styles.infoLabel}>技术栈</Text>
-              <Text style={styles.infoValue}>Expo + React Native</Text>
+              <Text style={[styles.infoLabel, { color: t.muted }]}>技术栈</Text>
+              <Text style={[styles.infoValue, { color: t.text }]}>Expo + React Native</Text>
             </View>
             <View style={styles.infoRow}>
-              <Text style={styles.infoLabel}>服务端</Text>
-              <Text style={styles.infoValue}>PHP 8.2 + MySQL 5.7</Text>
+              <Text style={[styles.infoLabel, { color: t.muted }]}>服务端</Text>
+              <Text style={[styles.infoValue, { color: t.text }]}>PHP 8.2 + MySQL 5.7</Text>
             </View>
             <View style={styles.linkRow}>
               <Press onPress={() => navigation.navigate('Feedback')} style={{ flex: 1 }}>
-                <View style={styles.linkBtn}>
-                  <Ionicons name="chatbox-ellipses-outline" size={15} color={colors.blueDark} />
-                  <Text style={styles.linkText}>意见反馈</Text>
+                <View style={[styles.linkBtn, { backgroundColor: t.accentSoft, borderRadius: t.radius.control }]}>
+                  <Ionicons name="chatbox-ellipses-outline" size={15} color={t.accent} />
+                  <Text style={[styles.linkText, { color: t.accent }]}>意见反馈</Text>
                 </View>
               </Press>
               <Press onPress={() => navigation.navigate('Chat')} style={{ flex: 1 }}>
-                <View style={styles.linkBtn}>
-                  <Ionicons name="chatbubbles-outline" size={15} color={colors.blueDark} />
-                  <Text style={styles.linkText}>加入群聊</Text>
+                <View style={[styles.linkBtn, { backgroundColor: t.accentSoft, borderRadius: t.radius.control }]}>
+                  <Ionicons name="chatbubbles-outline" size={15} color={t.accent} />
+                  <Text style={[styles.linkText, { color: t.accent }]}>加入群聊</Text>
                 </View>
               </Press>
             </View>
@@ -178,7 +258,7 @@ export function SettingsScreen() {
         </FadeIn>
 
         {user ? (
-          <FadeIn delay={170}>
+          <FadeIn delay={200}>
             <Press
               onPress={() =>
                 Alert.alert('退出登录', '确定要退出当前账号吗？', [
@@ -196,9 +276,20 @@ export function SettingsScreen() {
               }
               style={{ marginTop: 8 }}
             >
-              <View style={styles.logout}>
-                <Ionicons name="power-outline" size={16} color={colors.danger} />
-                <Text style={styles.logoutText}>退出登录</Text>
+              <View
+                style={[
+                  styles.logout,
+                  {
+                    backgroundColor: soft ? t.card : '#fff5f5',
+                    borderRadius: t.radius.control,
+                    borderWidth: soft ? 0 : 1,
+                    borderColor: '#fee2e2',
+                  },
+                  soft ? t.cardShadow : null,
+                ]}
+              >
+                <Ionicons name="power-outline" size={16} color={t.danger} />
+                <Text style={[styles.logoutText, { color: t.danger }]}>退出登录</Text>
               </View>
             </Press>
           </FadeIn>
@@ -229,6 +320,13 @@ const styles = StyleSheet.create({
   },
   headTitle: { fontSize: 14, fontWeight: '800', color: colors.ink },
   desc: { fontSize: 11.5, color: colors.muted, lineHeight: 18, marginBottom: 12 },
+  themeRow: { flexDirection: 'row', gap: 12 },
+  themeTile: { padding: 10, gap: 8 },
+  themeMini: { height: 58, padding: 9, justifyContent: 'center', gap: 5 },
+  themeMiniDot: { width: 14, height: 14, borderRadius: 7 },
+  themeMiniLine: { height: 4, borderRadius: 2, opacity: 0.65 },
+  themeFoot: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', paddingHorizontal: 2 },
+  themeLabel: { fontSize: 12, fontWeight: '700' },
   input: {
     backgroundColor: '#f7faff',
     borderRadius: radius.md,

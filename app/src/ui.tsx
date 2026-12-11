@@ -18,6 +18,7 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { SourceItem } from './api';
 import { colors, font, radius } from './theme';
+import { useTheme } from './theme-mode';
 import { formatCount, initialOf } from './utils';
 
 type IconName = keyof typeof Ionicons.glyphMap;
@@ -76,7 +77,8 @@ export function ToastProvider({ children }: { children: React.ReactNode }) {
 /* ------------------------------------------------------------------ 背景 */
 
 export function Backdrop() {
-  return <View pointerEvents="none" style={[StyleSheet.absoluteFill, { backgroundColor: colors.bg }]} />;
+  const { t } = useTheme();
+  return <View pointerEvents="none" style={[StyleSheet.absoluteFill, { backgroundColor: t.bg }]} />;
 }
 
 /* ------------------------------------------------------------------ 基础 */
@@ -114,7 +116,25 @@ export function Glass({
   style?: StyleProp<ViewStyle>;
   intensity?: number;
 }) {
-  return <View style={[styles.glass, style]}>{children}</View>;
+  const { t } = useTheme();
+  return (
+    <View
+      style={[
+        styles.glass,
+        {
+          backgroundColor: t.card,
+          borderRadius: t.radius.card,
+          borderWidth: t.mode === 'flat' ? StyleSheet.hairlineWidth : 0,
+          borderColor: t.line,
+          overflow: t.mode === 'soft' ? 'visible' : 'hidden',
+        },
+        t.mode === 'soft' ? t.cardShadow : null,
+        style,
+      ]}
+    >
+      {children}
+    </View>
+  );
 }
 
 export function Divider({ style }: { style?: StyleProp<ViewStyle> }) {
@@ -132,6 +152,7 @@ export function Avatar({
   size?: number;
   ring?: boolean;
 }) {
+  const { t } = useTheme();
   return (
     <View
       style={[
@@ -141,14 +162,15 @@ export function Avatar({
           height: size,
           borderRadius: size / 2,
           borderWidth: ring ? 2 : 0,
-          borderColor: 'rgba(255,255,255,0.9)',
+          borderColor: t.card,
+          backgroundColor: t.accentSoft,
         },
       ]}
     >
       {uri ? (
         <Image source={{ uri }} style={{ width: size, height: size }} contentFit="cover" transition={200} />
       ) : (
-        <Text style={{ color: colors.blueDark, fontWeight: '800', fontSize: size * 0.4 }}>
+        <Text style={{ color: t.accent, fontWeight: '700', fontSize: size * 0.4 }}>
           {initialOf(name || 'Echox')}
         </Text>
       )}
@@ -165,10 +187,20 @@ export function Pill({
   active?: boolean;
   onPress?: () => void;
 }) {
+  const { t } = useTheme();
   return (
     <Press onPress={onPress} hitSlop={4}>
-      <View style={[styles.pill, active && styles.pillActive]}>
-        <Text style={[styles.pillText, active && styles.pillTextActive]}>{label}</Text>
+      <View
+        style={[
+          styles.pill,
+          {
+            backgroundColor: active ? t.accent : t.card,
+            borderColor: active ? t.accent : t.line,
+            borderRadius: t.radius.chip,
+          },
+        ]}
+      >
+        <Text style={[styles.pillText, { color: active ? colors.white : t.muted }]}>{label}</Text>
       </View>
     </Press>
   );
@@ -191,22 +223,24 @@ export function Btn({
   icon?: IconName;
   style?: StyleProp<ViewStyle>;
 }) {
+  const { t } = useTheme();
   const content = (
     <View style={styles.btnInner}>
       {loading ? (
-        <ActivityIndicator size="small" color={variant === 'primary' || variant === 'dark' ? colors.white : colors.blueDark} />
+        <ActivityIndicator size="small" color={variant === 'primary' || variant === 'dark' ? colors.white : t.accent} />
       ) : (
         <>
           {icon ? (
             <Ionicons
               name={icon}
               size={17}
-              color={variant === 'primary' || variant === 'dark' ? colors.white : variant === 'danger' ? colors.danger : colors.blueDark}
+              color={variant === 'primary' || variant === 'dark' ? colors.white : variant === 'danger' ? colors.danger : t.accent}
             />
           ) : null}
           <Text
             style={[
               styles.btnLabel,
+              { color: t.accent },
               variant === 'primary' || variant === 'dark' ? styles.btnLabelLight : null,
               variant === 'danger' ? { color: colors.danger } : null,
             ]}
@@ -221,19 +255,27 @@ export function Btn({
   if (variant === 'primary') {
     return (
       <Press onPress={onPress} disabled={disabled || loading} style={style}>
-        <View style={[styles.btn, styles.btnPrimary]}>{content}</View>
+        <View
+          style={[
+            styles.btn,
+            { backgroundColor: t.accent, borderRadius: t.radius.control },
+            t.mode === 'soft' ? t.floatShadow : null,
+          ]}
+        >
+          {content}
+        </View>
       </Press>
     );
   }
 
   const surface: ViewStyle =
     variant === 'soft'
-      ? { backgroundColor: colors.softBlue }
+      ? { backgroundColor: t.accentSoft, borderRadius: t.radius.control }
       : variant === 'dark'
-        ? { backgroundColor: colors.ink }
+        ? { backgroundColor: colors.ink, borderRadius: t.radius.control }
         : variant === 'danger'
-          ? { backgroundColor: '#fef2f2' }
-          : { backgroundColor: 'transparent', borderWidth: 1, borderColor: colors.line };
+          ? { backgroundColor: '#fef2f2', borderRadius: t.radius.control }
+          : { backgroundColor: 'transparent', borderWidth: 1, borderColor: t.line, borderRadius: t.radius.control };
 
   return (
     <Press onPress={onPress} disabled={disabled || loading} style={style}>
@@ -267,21 +309,33 @@ export function Field({
   right?: React.ReactNode;
   style?: StyleProp<ViewStyle>;
 }) {
+  const { t } = useTheme();
   return (
     <View style={[styles.field, style]}>
-      {label ? <Text style={styles.fieldLabel}>{label}</Text> : null}
-      <View style={[styles.inputWrap, multiline && styles.inputWrapMulti]}>
+      {label ? <Text style={[styles.fieldLabel, { color: t.muted }]}>{label}</Text> : null}
+      <View
+        style={[
+          styles.inputWrap,
+          {
+            backgroundColor: t.mode === 'soft' ? t.sunken : t.card,
+            borderColor: t.line,
+            borderRadius: t.radius.control,
+            borderWidth: t.mode === 'soft' ? 0 : 1,
+          },
+          multiline && styles.inputWrapMulti,
+        ]}
+      >
         <TextInput
           value={value}
           onChangeText={onChangeText}
           placeholder={placeholder}
-          placeholderTextColor={colors.faint}
+          placeholderTextColor={t.faint}
           secureTextEntry={secure}
           multiline={multiline}
           keyboardType={keyboardType}
           autoCapitalize={autoCapitalize}
           maxLength={maxLength}
-          style={[styles.input, multiline && styles.inputMulti]}
+          style={[styles.input, { color: t.text }, multiline && styles.inputMulti]}
         />
         {right}
       </View>
@@ -300,17 +354,18 @@ export function SectionTitle({
   actionLabel?: string;
   onAction?: () => void;
 }) {
+  const { t } = useTheme();
   return (
     <View style={styles.sectionTitleRow}>
       <View style={{ flex: 1 }}>
-        <Text style={styles.sectionTitle}>{title}</Text>
-        {subtitle ? <Text style={styles.sectionSubtitle}>{subtitle}</Text> : null}
+        <Text style={[styles.sectionTitle, { color: t.text }]}>{title}</Text>
+        {subtitle ? <Text style={[styles.sectionSubtitle, { color: t.faint }]}>{subtitle}</Text> : null}
       </View>
       {actionLabel ? (
         <Press onPress={onAction} hitSlop={8}>
           <View style={styles.sectionAction}>
-            <Text style={styles.sectionActionText}>{actionLabel}</Text>
-            <Ionicons name="chevron-forward" size={13} color={colors.blueDark} />
+            <Text style={[styles.sectionActionText, { color: t.accent }]}>{actionLabel}</Text>
+            <Ionicons name="chevron-forward" size={13} color={t.accent} />
           </View>
         </Press>
       ) : null}
@@ -330,23 +385,43 @@ export function TopBar({
   right?: React.ReactNode;
 }) {
   const insets = useSafeAreaInsets();
+  const { t } = useTheme();
   return (
-    <View style={[styles.topBar, { paddingTop: insets.top + 8 }]}>
+    <View
+      style={[
+        styles.topBar,
+        {
+          paddingTop: insets.top + 8,
+          backgroundColor: t.mode === 'soft' ? t.bg : t.card,
+          borderBottomColor: t.mode === 'soft' ? 'transparent' : t.line,
+        },
+      ]}
+    >
       {onBack ? (
         <Press onPress={onBack} hitSlop={10}>
-          <View style={styles.topBarBtn}>
-            <Ionicons name="chevron-back" size={20} color={colors.ink} />
+          <View
+            style={[
+              styles.topBarBtn,
+              {
+                backgroundColor: t.mode === 'soft' ? t.card : 'transparent',
+                borderWidth: t.mode === 'soft' ? 0 : 1,
+                borderColor: t.line,
+              },
+              t.mode === 'soft' ? t.cardShadow : null,
+            ]}
+          >
+            <Ionicons name="chevron-back" size={20} color={t.text} />
           </View>
         </Press>
       ) : (
         <View style={{ width: 40 }} />
       )}
       <View style={{ flex: 1, alignItems: 'center' }}>
-        <Text style={styles.topBarTitle} numberOfLines={1}>
+        <Text style={[styles.topBarTitle, { color: t.text }]} numberOfLines={1}>
           {title}
         </Text>
         {subtitle ? (
-          <Text style={styles.topBarSubtitle} numberOfLines={1}>
+          <Text style={[styles.topBarSubtitle, { color: t.faint }]} numberOfLines={1}>
             {subtitle}
           </Text>
         ) : null}
@@ -369,13 +444,14 @@ export function Empty({
   actionLabel?: string;
   onAction?: () => void;
 }) {
+  const { t } = useTheme();
   return (
     <View style={styles.empty}>
       <View style={styles.emptyIcon}>
-        <Ionicons name={icon} size={30} color={colors.faint} />
+        <Ionicons name={icon} size={30} color={t.faint} />
       </View>
-      <Text style={styles.emptyTitle}>{title}</Text>
-      {desc ? <Text style={styles.emptyDesc}>{desc}</Text> : null}
+      <Text style={[styles.emptyTitle, { color: t.text }]}>{title}</Text>
+      {desc ? <Text style={[styles.emptyDesc, { color: t.muted }]}>{desc}</Text> : null}
       {actionLabel ? (
         <Btn label={actionLabel} onPress={onAction} variant="soft" style={{ marginTop: 18, minWidth: 140 }} />
       ) : null}
@@ -384,10 +460,11 @@ export function Empty({
 }
 
 export function Loader({ text = '加载中' }: { text?: string }) {
+  const { t } = useTheme();
   return (
     <View style={styles.loader}>
-      <ActivityIndicator color={colors.blueDark} />
-      <Text style={styles.loaderText}>{text}</Text>
+      <ActivityIndicator color={t.accent} />
+      <Text style={[styles.loaderText, { color: t.muted }]}>{text}</Text>
     </View>
   );
 }
@@ -437,34 +514,57 @@ export function SourceCard({
   onPress?: () => void;
   onAuthorPress?: () => void;
 }) {
+  const { t } = useTheme();
   return (
     <Press onPress={onPress} style={{ width }}>
-      <View style={styles.card}>
-        <View style={styles.cardCoverWrap}>
+      <View
+        style={[
+          styles.card,
+          {
+            backgroundColor: t.card,
+            borderRadius: t.radius.card,
+            borderWidth: t.mode === 'flat' ? StyleSheet.hairlineWidth : 0,
+            borderColor: t.line,
+            overflow: t.mode === 'soft' ? 'visible' : 'hidden',
+          },
+          t.mode === 'soft' ? t.cardShadow : null,
+        ]}
+      >
+        <View
+          style={[
+            styles.cardCoverWrap,
+            {
+              backgroundColor: t.sunken,
+              borderTopLeftRadius: t.radius.card,
+              borderTopRightRadius: t.radius.card,
+              overflow: 'hidden',
+            },
+          ]}
+        >
           <Image source={{ uri: item.cover }} style={styles.cardCover} contentFit="cover" transition={220} />
           {item.price > 0 ? (
-            <View style={[styles.priceBadge, styles.priceBadgePaid]}>
+            <View style={[styles.priceBadge, { backgroundColor: t.accent }]}>
               <Text style={[styles.priceTagText, { color: colors.white }]}>{item.price} 牛币</Text>
             </View>
           ) : (
-            <View style={styles.priceBadge}>
-              <Text style={[styles.priceTagText, { color: colors.blueDeep }]}>免费</Text>
+            <View style={[styles.priceBadge, { backgroundColor: t.mode === 'soft' ? 'rgba(255,255,255,0.88)' : '#ffffff' }]}>
+              <Text style={[styles.priceTagText, { color: t.accent }]}>免费</Text>
             </View>
           )}
         </View>
         <View style={styles.cardBody}>
-          <Text style={styles.cardTitle} numberOfLines={2}>
+          <Text style={[styles.cardTitle, { color: t.text }]} numberOfLines={2}>
             {item.title}
           </Text>
           <View style={styles.cardMeta}>
             <Press onPress={onAuthorPress} hitSlop={4} style={{ flexShrink: 1 }}>
-              <Text style={styles.cardAuthor} numberOfLines={1}>
+              <Text style={[styles.cardAuthor, { color: t.faint }]} numberOfLines={1}>
                 {item.author?.nickname}
               </Text>
             </Press>
-            <View style={styles.cardMetaDot} />
-            <Ionicons name="download-outline" size={11} color={colors.faint} />
-            <Text style={styles.cardDownload}>{formatCount(item.downloads)}</Text>
+            <View style={[styles.cardMetaDot, { backgroundColor: t.faint }]} />
+            <Ionicons name="download-outline" size={11} color={t.faint} />
+            <Text style={[styles.cardDownload, { color: t.faint }]}>{formatCount(item.downloads)}</Text>
           </View>
         </View>
       </View>

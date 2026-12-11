@@ -17,6 +17,7 @@ import { Api, ApiError, SourceItem, apiBase } from '../api';
 import { useAuth } from '../auth';
 import { RootStackParamList } from '../navigation';
 import { colors, radius } from '../theme';
+import { useTheme } from '../theme-mode';
 import { Backdrop, Btn, Empty, Loader, Press, SourceCard } from '../ui';
 import { formatCount, greeting } from '../utils';
 
@@ -43,6 +44,8 @@ export function HomeScreen() {
   const navigation = useNavigation<Nav>();
   const { user } = useAuth();
   const { width } = useWindowDimensions();
+  const { t } = useTheme();
+  const soft = t.mode === 'soft';
 
   const [filter, setFilter] = useState('new');
   const [keyword, setKeyword] = useState('');
@@ -147,14 +150,14 @@ export function HomeScreen() {
   const hasStats = overview.sources > 0 || overview.users > 0;
 
   return (
-    <View style={styles.root}>
+    <View style={[styles.root, { backgroundColor: t.bg }]}>
       <Backdrop />
       <ScrollView
         contentContainerStyle={{ paddingTop: insets.top + 10, paddingBottom: 112 }}
         showsVerticalScrollIndicator={false}
         keyboardShouldPersistTaps="handled"
         refreshControl={
-          <RefreshControl refreshing={refreshing} onRefresh={onRefresh} tintColor={colors.muted} />
+          <RefreshControl refreshing={refreshing} onRefresh={onRefresh} tintColor={t.faint} />
         }
         onScroll={({ nativeEvent }) => {
           const { layoutMeasurement, contentOffset, contentSize } = nativeEvent;
@@ -166,32 +169,46 @@ export function HomeScreen() {
       >
         {/* 顶栏 */}
         <View style={styles.header}>
-          <View style={styles.logo}>
+          <View
+            style={[
+              styles.logo,
+              { backgroundColor: t.accent, borderRadius: soft ? 11 : 9 },
+              soft ? t.floatShadow : null,
+            ]}
+          >
             <Text style={styles.logoText}>E</Text>
           </View>
           <View style={{ flex: 1 }}>
-            <Text style={styles.brandName}>Echox 源码社区</Text>
-            <Text style={styles.brandSub} numberOfLines={1}>
+            <Text style={[styles.brandName, { color: t.text }]}>Echox 源码社区</Text>
+            <Text style={[styles.brandSub, { color: t.faint }]} numberOfLines={1}>
               {user ? `${greeting()}，${user.nickname}` : '发现好源码 · 一起造点东西'}
             </Text>
           </View>
           <Press onPress={() => (user ? navigation.navigate('Settings') : navigation.navigate('Login'))} hitSlop={10}>
             <View style={styles.headerIcon}>
-              <Ionicons name="notifications-outline" size={21} color={colors.ink} />
-              <View style={styles.dot} />
+              <Ionicons name="notifications-outline" size={21} color={t.text} />
+              <View style={[styles.dot, { backgroundColor: t.danger }]} />
             </View>
           </Press>
         </View>
 
         {/* 搜索 */}
-        <View style={styles.searchBar}>
-          <Ionicons name="search-outline" size={17} color={colors.faint} />
+        <View
+          style={[
+            styles.searchBar,
+            {
+              backgroundColor: soft ? t.sunken : '#f0f1f3',
+              borderRadius: t.radius.control,
+            },
+          ]}
+        >
+          <Ionicons name="search-outline" size={17} color={t.faint} />
           <TextInput
             value={keyword}
             onChangeText={setKeyword}
             placeholder="搜索源码、组件、包名"
-            placeholderTextColor={colors.faint}
-            style={styles.searchInput}
+            placeholderTextColor={t.faint}
+            style={[styles.searchInput, { color: t.text }]}
             returnKeyType="search"
             onSubmitEditing={() => setSearching(keyword.trim())}
           />
@@ -203,11 +220,11 @@ export function HomeScreen() {
               }}
               hitSlop={8}
             >
-              <Ionicons name="close-circle" size={16} color={colors.faint} />
+              <Ionicons name="close-circle" size={16} color={t.faint} />
             </Press>
           ) : null}
           <Press onPress={() => setSearching(keyword.trim())} hitSlop={8}>
-            <Text style={styles.searchAction}>搜索</Text>
+            <Text style={[styles.searchAction, { color: t.accent }]}>搜索</Text>
           </Press>
         </View>
 
@@ -218,8 +235,10 @@ export function HomeScreen() {
             return (
               <Press key={item.key} onPress={() => setFilter(item.key)} hitSlop={6}>
                 <View style={styles.filterItem}>
-                  <Text style={[styles.filterText, active && styles.filterTextActive]}>{item.label}</Text>
-                  <View style={[styles.filterLine, active && styles.filterLineActive]} />
+                  <Text style={[styles.filterText, { color: active ? t.text : t.muted }, active && styles.filterTextActive]}>
+                    {item.label}
+                  </Text>
+                  <View style={[styles.filterLine, { backgroundColor: active ? t.accent : 'transparent' }]} />
                 </View>
               </Press>
             );
@@ -228,19 +247,37 @@ export function HomeScreen() {
 
         {/* 公告 */}
         {announcement ? (
-          <View style={styles.notice}>
-            <Ionicons name="megaphone-outline" size={15} color={colors.blueDark} />
-            <Text style={styles.noticeLabel}>公告</Text>
-            <Text style={styles.noticeText} numberOfLines={1}>
+          <View
+            style={[
+              styles.notice,
+              {
+                backgroundColor: t.card,
+                borderWidth: soft ? 0 : StyleSheet.hairlineWidth,
+                borderColor: t.line,
+                borderRadius: t.radius.card,
+              },
+              soft ? t.cardShadow : null,
+            ]}
+          >
+            <Ionicons name="megaphone-outline" size={15} color={t.accent} />
+            <Text
+              style={[
+                styles.noticeLabel,
+                { color: t.accent, backgroundColor: t.accentSoft, borderRadius: soft ? 6 : 3 },
+              ]}
+            >
+              公告
+            </Text>
+            <Text style={[styles.noticeText, { color: t.body }]} numberOfLines={1}>
               {announcement.title}
             </Text>
-            <Ionicons name="chevron-forward" size={13} color={colors.faint} />
+            <Ionicons name="chevron-forward" size={13} color={t.faint} />
           </View>
         ) : null}
 
         {/* 统计 */}
         {hasStats ? (
-          <Text style={styles.statLine}>
+          <Text style={[styles.statLine, { color: t.faint }]}>
             {formatCount(overview.sources)} 份源码 · {formatCount(overview.users)} 位开发者 ·{' '}
             {formatCount(overview.downloads)} 次下载
           </Text>
@@ -250,32 +287,45 @@ export function HomeScreen() {
         <View style={styles.shortcuts}>
           {shortcuts.map((item) => (
             <Press key={item.key} onPress={() => openShortcut(item.key)} style={styles.shortcut}>
-              <Ionicons name={item.icon} size={22} color={colors.body} />
-              <Text style={styles.shortcutLabel}>{item.label}</Text>
+              <Ionicons name={item.icon} size={22} color={t.body} />
+              <Text style={[styles.shortcutLabel, { color: t.muted }]}>{item.label}</Text>
             </Press>
           ))}
         </View>
 
         {/* 列表头 */}
         <View style={styles.sectionHead}>
-          <Text style={styles.sectionTitle}>{searching ? `“${searching}”` : '源码广场'}</Text>
+          <Text style={[styles.sectionTitle, { color: t.text }]}>
+            {searching ? `“${searching}”` : '源码广场'}
+          </Text>
           <Press
             onPress={() => setFilter(filter === 'hot' ? 'new' : 'hot')}
             hitSlop={8}
             style={styles.sortBtn}
           >
-            <Text style={styles.sortText}>{current.sort === 'hot' ? '最热' : '最新'}</Text>
-            <Ionicons name="swap-vertical-outline" size={13} color={colors.muted} />
+            <Text style={[styles.sortText, { color: t.muted }]}>{current.sort === 'hot' ? '最热' : '最新'}</Text>
+            <Ionicons name="swap-vertical-outline" size={13} color={t.muted} />
           </Press>
         </View>
 
         {loading ? (
           <Loader text="正在加载" />
         ) : error ? (
-          <View style={styles.errorCard}>
-            <Ionicons name="cloud-offline-outline" size={26} color={colors.faint} />
-            <Text style={styles.errorTitle}>连接后端失败</Text>
-            <Text style={styles.errorDesc}>{error}</Text>
+          <View
+            style={[
+              styles.errorCard,
+              {
+                backgroundColor: t.card,
+                borderRadius: t.radius.card,
+                borderWidth: soft ? 0 : StyleSheet.hairlineWidth,
+                borderColor: t.line,
+              },
+              soft ? t.cardShadow : null,
+            ]}
+          >
+            <Ionicons name="cloud-offline-outline" size={26} color={t.faint} />
+            <Text style={[styles.errorTitle, { color: t.text }]}>连接后端失败</Text>
+            <Text style={[styles.errorDesc, { color: t.faint }]}>{error}</Text>
             <View style={styles.errorActions}>
               <Btn label="重试" onPress={() => loadPage(1, true)} style={{ flex: 1 }} />
               <Btn label="接口设置" variant="ghost" onPress={() => navigation.navigate('Settings')} style={{ flex: 1 }} />
@@ -304,7 +354,9 @@ export function HomeScreen() {
         )}
 
         {loadingMore ? <Loader text="加载更多" /> : null}
-        {!hasMore && list.length > 0 ? <Text style={styles.endText}>已经到底了</Text> : null}
+        {!hasMore && list.length > 0 ? (
+          <Text style={[styles.endText, { color: t.faint }]}>已经到底了</Text>
+        ) : null}
       </ScrollView>
     </View>
   );

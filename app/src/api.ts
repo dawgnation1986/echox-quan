@@ -20,11 +20,13 @@ function guessBase(): string {
     (Constants as any).expoGoConfig?.debuggerHost ||
     (Constants as any).manifest2?.extra?.expoGo?.debuggerHost ||
     '';
-  const host = String(hostUri)
+  const raw = String(hostUri)
     .replace(/^\w+:\/\//, '')
-    .split('/')[0]
-    .split(':')[0];
-  return `http://${host || '10.0.2.2'}:8090`;
+    .split('/')[0];
+  if (!raw) return 'http://10.0.2.2:8081';
+  // 直接复用 Metro 的主机和端口，/api 与 /uploads 由 metro.config.js 代理到 PHP
+  const withPort = /:\d+$/.test(raw) || raw.endsWith('.exp.direct') ? raw : `${raw}:8081`;
+  return `http://${withPort}`;
 }
 
 let base = '';
@@ -34,10 +36,22 @@ export function apiBase(): string {
   return base || guessBase();
 }
 
+const hostOf = (value: string) =>
+  String(value)
+    .replace(/^\w+:\/\//, '')
+    .split('/')[0]
+    .split(':')[0];
+
 export async function bootstrapApi(): Promise<void> {
   const savedBase = await AsyncStorage.getItem(BASE_KEY);
   const savedToken = await AsyncStorage.getItem(TOKEN_KEY);
-  base = savedBase || guessBase();
+  const guess = guessBase();
+  base = savedBase || guess;
+  // 同一台调试主机的地址可能随启动模式变化（8090 直连 / 8081 代理），统一采用最新地址
+  if (savedBase && hostOf(savedBase) === hostOf(guess) && savedBase !== guess) {
+    base = guess;
+    await AsyncStorage.setItem(BASE_KEY, guess);
+  }
   token = savedToken || '';
 }
 
