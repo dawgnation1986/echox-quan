@@ -1,0 +1,245 @@
+SET NAMES utf8mb4;
+SET FOREIGN_KEY_CHECKS = 0;
+
+CREATE DATABASE IF NOT EXISTS `echox` DEFAULT CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci;
+USE `echox`;
+
+DROP TABLE IF EXISTS `users`;
+CREATE TABLE `users` (
+  `id` INT UNSIGNED NOT NULL AUTO_INCREMENT,
+  `username` VARCHAR(32) NOT NULL,
+  `email` VARCHAR(120) NOT NULL DEFAULT '',
+  `password` VARCHAR(255) NOT NULL,
+  `nickname` VARCHAR(40) NOT NULL DEFAULT '',
+  `avatar` VARCHAR(255) NOT NULL DEFAULT '',
+  `bio` VARCHAR(200) NOT NULL DEFAULT '',
+  `coin` INT NOT NULL DEFAULT 0,
+  `heat` INT NOT NULL DEFAULT 0,
+  `vip_level` TINYINT NOT NULL DEFAULT 0,
+  `vip_expire` DATETIME NULL DEFAULT NULL,
+  `sign_streak` INT NOT NULL DEFAULT 0,
+  `last_signin` DATE NULL DEFAULT NULL,
+  `status` TINYINT NOT NULL DEFAULT 1,
+  `created_at` DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  `updated_at` DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+  PRIMARY KEY (`id`),
+  UNIQUE KEY `uk_username` (`username`),
+  KEY `idx_heat` (`heat`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+DROP TABLE IF EXISTS `tokens`;
+CREATE TABLE `tokens` (
+  `id` INT UNSIGNED NOT NULL AUTO_INCREMENT,
+  `user_id` INT UNSIGNED NOT NULL,
+  `token` CHAR(64) NOT NULL,
+  `expires_at` DATETIME NOT NULL,
+  `created_at` DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  PRIMARY KEY (`id`),
+  UNIQUE KEY `uk_token` (`token`),
+  KEY `idx_user` (`user_id`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+
+DROP TABLE IF EXISTS `captchas`;
+CREATE TABLE `captchas` (
+  `ckey` CHAR(32) NOT NULL,
+  `code` CHAR(4) NOT NULL,
+  `expires_at` DATETIME NOT NULL,
+  PRIMARY KEY (`ckey`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+
+DROP TABLE IF EXISTS `types`;
+CREATE TABLE `types` (
+  `id` INT UNSIGNED NOT NULL AUTO_INCREMENT,
+  `name` VARCHAR(32) NOT NULL,
+  `slug` VARCHAR(32) NOT NULL,
+  `color` VARCHAR(16) NOT NULL DEFAULT '#3b82f6',
+  `sort` INT NOT NULL DEFAULT 0,
+  PRIMARY KEY (`id`),
+  UNIQUE KEY `uk_slug` (`slug`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+
+DROP TABLE IF EXISTS `sources`;
+CREATE TABLE `sources` (
+  `id` INT UNSIGNED NOT NULL AUTO_INCREMENT,
+  `user_id` INT UNSIGNED NOT NULL,
+  `type_id` INT UNSIGNED NOT NULL DEFAULT 0,
+  `title` VARCHAR(80) NOT NULL,
+  `pkg` VARCHAR(120) NOT NULL DEFAULT '',
+  `version` VARCHAR(24) NOT NULL DEFAULT '1.0.0',
+  `intro` VARCHAR(200) NOT NULL DEFAULT '',
+  `detail` MEDIUMTEXT,
+  `cover` VARCHAR(255) NOT NULL DEFAULT '',
+  `screenshots` TEXT,
+  `file_path` VARCHAR(255) NOT NULL DEFAULT '',
+  `file_name` VARCHAR(160) NOT NULL DEFAULT '',
+  `file_size` INT NOT NULL DEFAULT 0,
+  `download_count` INT NOT NULL DEFAULT 0,
+  `view_count` INT NOT NULL DEFAULT 0,
+  `favorite_count` INT NOT NULL DEFAULT 0,
+  `comment_count` INT NOT NULL DEFAULT 0,
+  `price` INT NOT NULL DEFAULT 0,
+  `tags` VARCHAR(120) NOT NULL DEFAULT '',
+  `status` TINYINT NOT NULL DEFAULT 1,
+  `created_at` DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  `updated_at` DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+  PRIMARY KEY (`id`),
+  KEY `idx_type` (`type_id`),
+  KEY `idx_user` (`user_id`),
+  KEY `idx_hot` (`download_count`),
+  KEY `idx_created` (`created_at`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+DROP TABLE IF EXISTS `comments`;
+CREATE TABLE `comments` (
+  `id` INT UNSIGNED NOT NULL AUTO_INCREMENT,
+  `source_id` INT UNSIGNED NOT NULL,
+  `user_id` INT UNSIGNED NOT NULL,
+  `parent_id` INT UNSIGNED NOT NULL DEFAULT 0,
+  `content` VARCHAR(600) NOT NULL,
+  `like_count` INT NOT NULL DEFAULT 0,
+  `status` TINYINT NOT NULL DEFAULT 1,
+  `created_at` DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  PRIMARY KEY (`id`),
+  KEY `idx_source` (`source_id`),
+  KEY `idx_user` (`user_id`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+DROP TABLE IF EXISTS `comment_likes`;
+CREATE TABLE `comment_likes` (
+  `id` INT UNSIGNED NOT NULL AUTO_INCREMENT,
+  `comment_id` INT UNSIGNED NOT NULL,
+  `user_id` INT UNSIGNED NOT NULL,
+  PRIMARY KEY (`id`),
+  UNIQUE KEY `uk_comment_user` (`comment_id`,`user_id`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+
+DROP TABLE IF EXISTS `favorites`;
+CREATE TABLE `favorites` (
+  `id` INT UNSIGNED NOT NULL AUTO_INCREMENT,
+  `user_id` INT UNSIGNED NOT NULL,
+  `source_id` INT UNSIGNED NOT NULL,
+  `created_at` DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  PRIMARY KEY (`id`),
+  UNIQUE KEY `uk_user_source` (`user_id`,`source_id`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+
+DROP TABLE IF EXISTS `downloads`;
+CREATE TABLE `downloads` (
+  `id` INT UNSIGNED NOT NULL AUTO_INCREMENT,
+  `user_id` INT UNSIGNED NOT NULL DEFAULT 0,
+  `source_id` INT UNSIGNED NOT NULL,
+  `created_at` DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  PRIMARY KEY (`id`),
+  KEY `idx_source` (`source_id`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+
+DROP TABLE IF EXISTS `rewards`;
+CREATE TABLE `rewards` (
+  `id` INT UNSIGNED NOT NULL AUTO_INCREMENT,
+  `source_id` INT UNSIGNED NOT NULL,
+  `user_id` INT UNSIGNED NOT NULL,
+  `amount` INT NOT NULL,
+  `created_at` DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  PRIMARY KEY (`id`),
+  KEY `idx_source` (`source_id`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+
+DROP TABLE IF EXISTS `notes`;
+CREATE TABLE `notes` (
+  `id` INT UNSIGNED NOT NULL AUTO_INCREMENT,
+  `user_id` INT UNSIGNED NOT NULL,
+  `title` VARCHAR(80) NOT NULL DEFAULT '',
+  `content` TEXT,
+  `color` VARCHAR(16) NOT NULL DEFAULT '#3b82f6',
+  `pinned` TINYINT NOT NULL DEFAULT 0,
+  `created_at` DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  `updated_at` DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+  PRIMARY KEY (`id`),
+  KEY `idx_user` (`user_id`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+DROP TABLE IF EXISTS `websites`;
+CREATE TABLE `websites` (
+  `id` INT UNSIGNED NOT NULL AUTO_INCREMENT,
+  `user_id` INT UNSIGNED NOT NULL,
+  `name` VARCHAR(60) NOT NULL,
+  `url` VARCHAR(255) NOT NULL,
+  `icon` VARCHAR(255) NOT NULL DEFAULT '',
+  `description` VARCHAR(200) NOT NULL DEFAULT '',
+  `clicks` INT NOT NULL DEFAULT 0,
+  `created_at` DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  PRIMARY KEY (`id`),
+  KEY `idx_user` (`user_id`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+DROP TABLE IF EXISTS `goods`;
+CREATE TABLE `goods` (
+  `id` INT UNSIGNED NOT NULL AUTO_INCREMENT,
+  `name` VARCHAR(80) NOT NULL,
+  `description` VARCHAR(255) NOT NULL DEFAULT '',
+  `cover` VARCHAR(255) NOT NULL DEFAULT '',
+  `price` INT NOT NULL DEFAULT 0,
+  `stock` INT NOT NULL DEFAULT 0,
+  `category` VARCHAR(32) NOT NULL DEFAULT '数码',
+  `status` TINYINT NOT NULL DEFAULT 1,
+  `created_at` DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  PRIMARY KEY (`id`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+DROP TABLE IF EXISTS `orders`;
+CREATE TABLE `orders` (
+  `id` INT UNSIGNED NOT NULL AUTO_INCREMENT,
+  `order_no` VARCHAR(32) NOT NULL,
+  `user_id` INT UNSIGNED NOT NULL,
+  `goods_id` INT UNSIGNED NOT NULL,
+  `goods_name` VARCHAR(80) NOT NULL,
+  `cover` VARCHAR(255) NOT NULL DEFAULT '',
+  `price` INT NOT NULL DEFAULT 0,
+  `quantity` INT NOT NULL DEFAULT 1,
+  `amount` INT NOT NULL DEFAULT 0,
+  `status` TINYINT NOT NULL DEFAULT 0,
+  `address` VARCHAR(255) NOT NULL DEFAULT '',
+  `contact` VARCHAR(60) NOT NULL DEFAULT '',
+  `created_at` DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  PRIMARY KEY (`id`),
+  UNIQUE KEY `uk_order_no` (`order_no`),
+  KEY `idx_user` (`user_id`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+
+DROP TABLE IF EXISTS `messages`;
+CREATE TABLE `messages` (
+  `id` INT UNSIGNED NOT NULL AUTO_INCREMENT,
+  `user_id` INT UNSIGNED NOT NULL,
+  `content` VARCHAR(600) NOT NULL,
+  `type` VARCHAR(16) NOT NULL DEFAULT 'text',
+  `created_at` DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  PRIMARY KEY (`id`),
+  KEY `idx_created` (`created_at`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+DROP TABLE IF EXISTS `feedbacks`;
+CREATE TABLE `feedbacks` (
+  `id` INT UNSIGNED NOT NULL AUTO_INCREMENT,
+  `user_id` INT UNSIGNED NOT NULL DEFAULT 0,
+  `type` VARCHAR(20) NOT NULL DEFAULT '建议',
+  `content` TEXT NOT NULL,
+  `contact` VARCHAR(120) NOT NULL DEFAULT '',
+  `reply` TEXT,
+  `status` TINYINT NOT NULL DEFAULT 0,
+  `created_at` DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  PRIMARY KEY (`id`),
+  KEY `idx_user` (`user_id`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+DROP TABLE IF EXISTS `announcements`;
+CREATE TABLE `announcements` (
+  `id` INT UNSIGNED NOT NULL AUTO_INCREMENT,
+  `title` VARCHAR(120) NOT NULL,
+  `content` TEXT,
+  `level` VARCHAR(16) NOT NULL DEFAULT 'notice',
+  `active` TINYINT NOT NULL DEFAULT 1,
+  `created_at` DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  PRIMARY KEY (`id`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+SET FOREIGN_KEY_CHECKS = 1;

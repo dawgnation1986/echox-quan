@@ -1,0 +1,107 @@
+<?php
+/**
+ * 牛币商城
+ */
+
+function api_goods_list(): void
+{
+    $category = (string)input('category');
+    $where = ['status = 1'];
+    $params = [];
+    if ($category !== '' && $category !== '全部') {
+        $where[] = 'category = ?';
+        $params[] = $category;
+    }
+    $stmt = db()->prepare('SELECT * FROM goods WHERE ' . implode(' AND ', $where) . ' ORDER BY price ASC, id ASC');
+    $stmt->execute($params);
+    $list = [];
+    foreach ($stmt->fetchAll() as $r) {
+        $list[] = [
+            'id' => (int)$r['id'],
+            'name' => $r['name'],
+            'description' => $r['description'],
+            'cover' => upload_url($r['cover']),
+            'price' => (int)$r['price'],
+            'stock' => (int)$r['stock'],
+            'category' => $r['category'],
+        ];
+    }
+    $cats = db()->query('SELECT DISTINCT category FROM goods WHERE status = 1')->fetchAll(PDO::FETCH_COLUMN);
+    json_ok(['list' => $list, 'categories' => array_values($cats)]);
+}
+
+function api_goods_buy(int $goodsId): void
+{
+    $user = require_user();
+    $quantity = max(1, min(5, int_input('quantity', 1)));
+    $stmt = db()->prepare('SELECT * FROM goods WHERE id = ? AND status = 1 LIMIT 1');
+    $stmt->execute([$goodsId]);
+    $goods = $stmt->fetch();
+    if (!$goods) {
+        json_fail('商品不存在或已下架', 404, 404);
+    }
+    if ((int)$goods['stock'] < $quantity) {
+        json_fail('库存不足');
+    }
+    $amount = (int)$goods['price'] * $quantity;
+    if ((int)$user['coin'] < $amount) {
+        json_fail('牛币不足，当前余额 ' . (int)$user['coin']);
+    }
+    $address = mb_substr((string)input('address'), 0, 200);
+    $contact = mb_substr((string)input('contact'), 0, 50);
+    if ($address === '' || $contact === '') {
+        json_fail('请填写收货信息');
+    }
+    $orderNo = date('YmdHis') . str_pad((string)random_int(0, 9999), 4, '0', STR_PAD_LEFT);
+    db()->prepare(
+        'INSERT INTO orders (order_no, user_id, goods_id, goods_name, cover, price, quantity, amount, status, address, contact, created_at)
+         VALUES (?,?,?,?,?,?,?,?,0,?,?,NOW())'
+    )->execute([$orderNo, (int)$user['id'], $goodsId, $goods['name'], $goods['cover'], (int)$goods['price'], $quantity, $amount, $address, $contact]);
+    db()->prepare('UPDATE goods SET stock = stock - ? WHERE id = ?')->execute([$quantity, $goodsId]);
+    db()->prepare('UPDATE users SET coin = coin - ? WHERE id = ?')->execute([$amount, (int)$user['id']]);
+    json_ok(['order_no' => $orderNo, 'amount' => $amount], '兑换成功，订单已提交');
+}
+
+function api_order_list(): void
+{
+    $user = require_user();
+    $stmt = db()->prepare('SELECT * FROM orders WHERE user_id = ? ORDER BY id DESC LIMIT 50');
+    $stmt->execute([(int)$user['id']]);
+    $list = [];
+    foreach ($stmt->fetchAll() as $r) {
+        $list[] = [
+            'id' => (int)$r['id'],
+            'order_no' => $r['order_no'],
+            'goods_name' => $r['goods_name'],
+            'cover' => upload_url($r['cover']),
+            'price' => (int)$r['price'],
+            'quantity' => (int)$r['quantity'],
+            'amount' => (int)$r['amount'],
+            'status' => (int)$r['status'],
+            'status_text' => ['待发货', '已发货', '已完成'][(int)$r['status']] ?? '待发货',
+            'address' => $r['address'],
+            'contact' => $r['contact'],
+            'created_at' => $r['created_at'],
+        ];
+    }
+    json_ok(['list' => $list]);
+}
+
+function api_goods_detail(int $id): void
+{
+    $stmt = db()->prepare('SELECT * FROM goods WHERE id = ? LIMIT 1');
+    $stmt->execute([$id]);
+    $r = $stmt->fetch();
+    if (!$r) {
+        json_fail('商品不存在', 404, 404);
+    }
+    json_ok(['goods' => [
+        'id' => (int)$r['id'],
+        'name' => $r['name'],
+        'description' => $r['description'],
+        'cover' => upload_url($r['cover']),
+        'price' => (int)$r['price'],
+        'stock' => (int)$r['stock'],
+        'category' => $r['category'],
+    ]]);
+}

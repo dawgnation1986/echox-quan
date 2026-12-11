@@ -1,0 +1,209 @@
+<?php
+/**
+ * 评论、收藏、打赏、排行榜
+ */
+
+function api_comment_list(int $sourceId): void
+{
+    $page = max(1, int_input('page', 1));
+    $per = max(1, min(30, int_input('per', 20)));
+    $offset = ($page - 1) * $per;
+    $sql = 'SELECT c.*, u.username, u.nickname, u.avatar, u.vip_level, u.heat,
+                   p.nickname AS parent_nickname, p.username AS parent_username
+            FROM comments c
+            LEFT JOIN users u ON u.id = c.user_id
+            LEFT JOIN comments pc ON pc.id = c.parent_id
+            LEFT JOIN users p ON p.id = pc.user_id
+            WHERE c.source_id = ? AND c.status = 1
+            ORDER BY c.id DESC LIMIT ' . $offset . ',' . $per;
+    $stmt = db()->prepare($sql);
+    $stmt->execute([$sourceId]);
+    $rows = $stmt->fetchAll();
+    $totalStmt = db()->prepare('SELECT COUNT(*) AS c FROM comments WHERE source_id = ? AND status = 1');
+    $totalStmt->execute([$sourceId]);
+    $total = (int)$totalStmt->fetch()['c'];
+
+    $list = [];
+    foreach ($rows as $r) {
+        $list[] = [
+            'id' => (int)$r['id'],
+            'content' => $r['content'],
+            'created_at' => $r['created_at'],
+            'parent_id' => (int)$r['parent_id'],
+            'parent_name' => $r['parent_nickname'] ?: ($r['parent_username'] ?? ''),
+            'user' => user_brief([
+                'id' => $r['user_id'],
+                'username' => $r['username'] ?? '',
+                'nickname' => $r['nickname'] ?? '',
+                'avatar' => $r['avatar'] ?? '',
+                'heat' => $r['heat'] ?? 0,
+                'vip_level' => $r['vip_level'] ?? 0,
+            ]),
+        ];
+    }
+    json_ok(['list' => $list, 'total' => $total, 'has_more' => $offset + count($rows) < $total]);
+}
+
+function api_comment_create(int $sourceId): void
+{
+    $user = require_user();
+    $content = trim((string)input('content'));
+    if ($content === '') {
+        json_fail('评论内容不能为空');
+    }
+    if (mb_strlen($content) > 300) {
+        json_fail('评论最多 300 字');
+    }
+    $check = db()->prepare('SELECT id FROM sources WHERE id = ? AND status = 1 LIMIT 1');
+    $check->execute([$sourceId]);
+    if (!$check->fetch()) {
+        json_fail('源码不存在', 404, 404);
+    }
+    $parentId = int_input('parent_id');
+    db()->prepare('INSERT INTO comments (source_id, user_id, parent_id, content, created_at) VALUES (?,?,?,?,NOW())')
+        ->execute([$sourceId, (int)$user['id'], $parentId, $content]);
+    db()->prepare('UPDATE sources SET comment_count = comment_count + 1 WHERE id = ?')->execute([$sourceId]);
+    db()->prepare('UPDATE users SET heat = heat + 2 WHERE id = ?')->execute([(int)$user['id']]);
+    json_ok(['id' => (int)db()->lastInsertId()], '评论成功');
+}
+
+function api_comment_like(int $commentId): void
+{
+    $user = require_user();
+    $stmt = db()->prepare('SELECT id FROM comment_likes WHERE comment_id = ? AND user_id = ? LIMIT 1');
+    $stmt->execute([$commentId, (int)$user['id']]);
+    if ($stmt->fetch()) {
+        db()->prepare('DELETE FROM comment_likes WHERE comment_id = ? AND user_id = ?')->execute([$commentId, (int)$user['id']]);
+        db()->prepare('UPDATE comments SET like_count = GREATEST(like_count - 1, 0) WHERE id = ?')->execute([$commentId]);
+        $liked = false;
+    } else {
+        db()->prepare('INSERT INTO comment_likes (comment_id, user_id) VALUES (?, ?)')->execute([$commentId, (int)$user['id']]);
+        db()->prepare('UPDATE comments SET like_count = like_count + 1 WHERE id = ?')->execute([$commentId]);
+        $liked = true;
+    }
+    $countStmt = db()->prepare('SELECT like_count FROM comments WHERE id = ?');
+    $countStmt->execute([$commentId]);
+    json_ok(['liked' => $liked, 'likes' => (int)($countStmt->fetch()['like_count'] ?? 0)]);
+}
+
+function api_favorite_toggle(int $sourceId): void
+{
+    $user = require_user();
+    $stmt = db()->prepare('SELECT id FROM favorites WHERE user_id = ? AND source_id = ? LIMIT 1');
+    $stmt->execute([(int)$user['id'], $sourceId]);
+    if ($stmt->fetch()) {
+        db()->prepare('DELETE FROM favorites WHERE user_id = ? AND source_id = ?')->execute([(int)$user['id'], $sourceId]);
+        db()->prepare('UPDATE sources SET favorite_count = GREATEST(favorite_count - 1, 0) WHERE id = ?')->execute([$sourceId]);
+        $favorited = false;
+        $message = '已取消收藏';
+    } else {
+        db()->prepare('INSERT INTO favorites (user_id, source_id, created_at) VALUES (?, ?, NOW())')->execute([(int)$user['id'], $sourceId]);
+        db()->prepare('UPDATE sources SET favorite_count = favorite_count + 1 WHERE id = ?')->execute([$sourceId]);
+        $favorited = true;
+        $message = '已加入收藏';
+    }
+    $countStmt = db()->prepare('SELECT favorite_count FROM sources WHERE id = ?');
+    $countStmt->execute([$sourceId]);
+    json_ok(['favorited' => $favorited, 'favorites' => (int)($countStmt->fetch()['favorite_count'] ?? 0)], $message);
+}
+
+function api_favorite_list(): void
+{
+    $user = require_user();
+    [$page, $per, $offset] = page_meta();
+    $sql = 'SELECT s.*, t.name AS type_name, u.id AS author_id, u.username AS author_username,
+                   u.nickname AS author_nickname, u.avatar AS author_avatar, u.heat AS author_heat, u.vip_level AS author_vip,
+                   1 AS favorited
+            FROM favorites f
+            INNER JOIN sources s ON s.id = f.source_id AND s.status = 1
+            LEFT JOIN types t ON t.id = s.type_id
+            LEFT JOIN users u ON u.id = s.user_id
+            WHERE f.user_id = ? ORDER BY f.id DESC LIMIT ' . $offset . ',' . $per;
+    $stmt = db()->prepare($sql);
+    $stmt->execute([(int)$user['id']]);
+    $rows = $stmt->fetchAll();
+    $totalStmt = db()->prepare('SELECT COUNT(*) AS c FROM favorites WHERE user_id = ?');
+    $totalStmt->execute([(int)$user['id']]);
+    json_ok([
+        'list' => array_map(fn($r) => source_public($r), $rows),
+        'total' => (int)$totalStmt->fetch()['c'],
+        'has_more' => false,
+    ]);
+}
+
+function api_source_reward(int $sourceId): void
+{
+    $user = require_user();
+    $amount = int_input('amount', 0);
+    $allows = [1, 5, 10, 20, 50, 100];
+    if (!in_array($amount, $allows, true)) {
+        json_fail('打赏数额不支持');
+    }
+    if ((int)$user['coin'] < $amount) {
+        json_fail('牛币不足，去商城或签到获取吧');
+    }
+    $stmt = db()->prepare('SELECT user_id, title FROM sources WHERE id = ? LIMIT 1');
+    $stmt->execute([$sourceId]);
+    $source = $stmt->fetch();
+    if (!$source) {
+        json_fail('源码不存在', 404, 404);
+    }
+    db()->prepare('INSERT INTO rewards (source_id, user_id, amount, created_at) VALUES (?,?,?,NOW())')
+        ->execute([$sourceId, (int)$user['id'], $amount]);
+    db()->prepare('UPDATE users SET coin = coin - ? WHERE id = ?')->execute([$amount, (int)$user['id']]);
+    db()->prepare('UPDATE users SET coin = coin + ?, heat = heat + ? WHERE id = ?')
+        ->execute([$amount, $amount * 2, (int)$source['user_id']]);
+    json_ok(['coin' => (int)$user['coin'] - $amount], '打赏成功，感谢支持');
+}
+
+function api_rank_users(): void
+{
+    $period = (string)input('period', 'week');
+    $interval = $period === 'day' ? '1 DAY' : ($period === 'month' ? '30 DAY' : ($period === 'all' ? '10 YEAR' : '7 DAY'));
+    $sql = 'SELECT u.id, u.username, u.nickname, u.avatar, u.heat, u.vip_level,
+                   (SELECT COUNT(*) FROM sources s WHERE s.user_id = u.id AND s.status = 1) AS source_count,
+                   (SELECT COUNT(*) FROM favorites f INNER JOIN sources s2 ON s2.id = f.source_id WHERE s2.user_id = u.id) AS favorite_count,
+                   (SELECT COALESCE(SUM(s3.download_count), 0) FROM sources s3 WHERE s3.user_id = u.id) AS download_sum
+            FROM users u
+            WHERE u.status = 1
+            ORDER BY (u.heat + download_sum) DESC, u.id ASC
+            LIMIT 50';
+    $rows = db()->query($sql)->fetchAll();
+    $list = [];
+    foreach ($rows as $i => $r) {
+        $brief = user_brief($r);
+        $brief['rank'] = $i + 1;
+        $brief['source_count'] = (int)$r['source_count'];
+        $brief['favorite_count'] = (int)$r['favorite_count'];
+        $brief['heat'] = (int)$r['heat'] + (int)$r['download_sum'];
+        $list[] = $brief;
+    }
+    json_ok(['list' => $list, 'period' => $period, 'interval' => $interval]);
+}
+
+function api_rank_sources(): void
+{
+    $rows = source_list_query('s.status = 1', [], 's.download_count DESC, s.id DESC', 30);
+    $list = [];
+    foreach ($rows as $i => $r) {
+        $item = source_public($r);
+        $item['rank'] = $i + 1;
+        $list[] = $item;
+    }
+    json_ok(['list' => $list]);
+}
+
+function api_source_rewards(int $sourceId): void
+{
+    $stmt = db()->prepare(
+        'SELECT r.amount, r.created_at, u.id, u.username, u.nickname, u.avatar, u.vip_level, u.heat
+         FROM rewards r LEFT JOIN users u ON u.id = r.user_id
+         WHERE r.source_id = ? ORDER BY r.id DESC LIMIT 20'
+    );
+    $stmt->execute([$sourceId]);
+    $list = [];
+    foreach ($stmt->fetchAll() as $r) {
+        $list[] = ['amount' => (int)$r['amount'], 'created_at' => $r['created_at'], 'user' => user_brief($r)];
+    }
+    json_ok(['list' => $list]);
+}

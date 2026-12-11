@@ -1,0 +1,280 @@
+<?php
+/**
+ * 源码相关接口
+ */
+
+function source_list_query(string $where, array $params, string $order, int $limit = 0, int $offset = 0): array
+{
+    $viewerId = current_user()['id'] ?? 0;
+    $sql = 'SELECT s.*, t.name AS type_name,
+                u.id AS author_id, u.username AS author_username, u.nickname AS author_nickname,
+                u.avatar AS author_avatar, u.heat AS author_heat, u.vip_level AS author_vip,
+                (SELECT COUNT(*) FROM favorites f WHERE f.source_id = s.id AND f.user_id = ' . (int)$viewerId . ') AS favorited
+            FROM sources s
+            LEFT JOIN types t ON t.id = s.type_id
+            LEFT JOIN users u ON u.id = s.user_id
+            WHERE ' . $where . ' ORDER BY ' . $order;
+    if ($limit > 0) {
+        $sql .= ' LIMIT ' . (int)$offset . ',' . (int)$limit;
+    }
+    $stmt = db()->prepare($sql);
+    $stmt->execute($params);
+    return $stmt->fetchAll();
+}
+
+function source_count(string $where, array $params): int
+{
+    $stmt = db()->prepare('SELECT COUNT(*) AS c FROM sources s WHERE ' . $where);
+    $stmt->execute($params);
+    return (int)$stmt->fetch()['c'];
+}
+
+function api_source_list(): void
+{
+    [$page, $per, $offset] = page_meta();
+    $where = ['s.status = 1'];
+    $params = [];
+
+    $type = (string)input('type');
+    if ($type !== '' && $type !== 'all') {
+        if (ctype_digit($type)) {
+            $where[] = 's.type_id = ?';
+            $params[] = (int)$type;
+        } else {
+            $where[] = 's.type_id = (SELECT id FROM types WHERE slug = ? LIMIT 1)';
+            $params[] = $type;
+        }
+    }
+    $keyword = (string)input('keyword');
+    if ($keyword !== '') {
+        $where[] = '(s.title LIKE ? OR s.intro LIKE ? OR s.tags LIKE ?)';
+        $like = '%' . $keyword . '%';
+        array_push($params, $like, $like, $like);
+    }
+    $userId = int_input('user_id');
+    if ($userId > 0) {
+        $where[] = 's.user_id = ?';
+        $params[] = $userId;
+    }
+    $sort = (string)input('sort', 'new');
+    $orders = [
+        'new' => 's.created_at DESC, s.id DESC',
+        'hot' => 's.download_count DESC, s.id DESC',
+        'fav' => 's.favorite_count DESC, s.id DESC',
+        'price' => 's.price ASC, s.id DESC',
+    ];
+    $order = $orders[$sort] ?? $orders['new'];
+    $whereSql = implode(' AND ', $where);
+
+    $rows = source_list_query($whereSql, $params, $order, $per, $offset);
+    $total = source_count($whereSql, $params);
+    json_ok([
+        'list' => array_map(fn($r) => source_public($r), $rows),
+        'page' => $page,
+        'per' => $per,
+        'total' => $total,
+        'has_more' => $offset + count($rows) < $total,
+    ]);
+}
+
+function api_source_detail(int $id): void
+{
+    db()->prepare('UPDATE sources SET view_count = view_count + 1 WHERE id = ?')->execute([$id]);
+    $rows = source_list_query('s.id = ? AND s.status = 1', [$id], 's.id DESC', 1);
+    if (!$rows) {
+        json_fail('源码不存在或已下架', 404, 404);
+    }
+    json_ok(['source' => source_public($rows[0], true)]);
+}
+
+function api_source_create(): void
+{
+    $user = require_user();
+    $title = (string)input('title');
+    if (mb_strlen($title) < 2) {
+        json_fail('请填写源码名称（至少 2 个字）');
+    }
+    $typeId = int_input('type_id');
+    if ($typeId <= 0) {
+        json_fail('请选择分类');
+    }
+    if (!isset($_FILES['file']) || $_FILES['file']['error'] !== UPLOAD_ERR_OK) {
+        json_fail('请上传源码压缩包');
+    }
+    $filePath = save_upload($_FILES['file'], 'sources', ['zip', 'rar', '7z', 'tar', 'gz', 'txt', 'pdf', 'apk']);
+    $coverPath = '';
+    if (isset($_FILES['cover']) && $_FILES['cover']['error'] === UPLOAD_ERR_OK) {
+        $coverPath = save_upload($_FILES['cover'], 'covers', ['jpg', 'jpeg', 'png', 'webp'], 8 * 1024 * 1024);
+    } else {
+        $coverPath = make_gradient_cover($title, (int)$user['id']);
+    }
+    $screens = [];
+    if (!empty($_FILES['screenshots']) && is_array($_FILES['screenshots']['name'])) {
+        $count = count($_FILES['screenshots']['name']);
+        for ($i = 0; $i < min($count, 5); $i++) {
+            if ($_FILES['screenshots']['error'][$i] === UPLOAD_ERR_OK) {
+                $screens[] = save_upload([
+                    'name' => $_FILES['screenshots']['name'][$i],
+                    'tmp_name' => $_FILES['screenshots']['tmp_name'][$i],
+                    'size' => $_FILES['screenshots']['size'][$i],
+                    'error' => $_FILES['screenshots']['error'][$i],
+                ], 'screens', ['jpg', 'jpeg', 'png', 'webp'], 8 * 1024 * 1024);
+            }
+        }
+    }
+    $stmt = db()->prepare(
+        'INSERT INTO sources (user_id, type_id, title, pkg, version, intro, detail, cover, screenshots, file_path, file_name, file_size, price, tags, status, created_at)
+         VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,1,NOW())'
+    );
+    $stmt->execute([
+        (int)$user['id'],
+        $typeId,
+        mb_substr($title, 0, 60),
+        mb_substr((string)input('pkg'), 0, 100),
+        mb_substr((string)input('version', '1.0.0'), 0, 20),
+        mb_substr((string)input('intro'), 0, 180),
+        (string)input('detail'),
+        $coverPath,
+        json_encode($screens, JSON_UNESCAPED_SLASHES),
+        $filePath,
+        $_FILES['file']['name'],
+        (int)$_FILES['file']['size'],
+        max(0, int_input('price')),
+        mb_substr((string)input('tags'), 0, 100),
+    ]);
+    db()->prepare('UPDATE users SET heat = heat + 5 WHERE id = ?')->execute([(int)$user['id']]);
+    json_ok(['id' => (int)db()->lastInsertId()], '发布成功，已进入源码广场');
+}
+
+function api_source_update(int $id): void
+{
+    $user = require_user();
+    $stmt = db()->prepare('SELECT * FROM sources WHERE id = ? LIMIT 1');
+    $stmt->execute([$id]);
+    $row = $stmt->fetch();
+    if (!$row) {
+        json_fail('源码不存在', 404, 404);
+    }
+    if ((int)$row['user_id'] !== (int)$user['id']) {
+        json_fail('只能编辑自己发布的源码', 403, 403);
+    }
+    db()->prepare('UPDATE sources SET title=?, intro=?, detail=?, type_id=?, version=?, tags=?, updated_at=NOW() WHERE id=?')
+        ->execute([
+            mb_substr((string)input('title', $row['title']), 0, 60),
+            mb_substr((string)input('intro', $row['intro']), 0, 180),
+            (string)input('detail', $row['detail']),
+            int_input('type_id', (int)$row['type_id']),
+            mb_substr((string)input('version', $row['version']), 0, 20),
+            mb_substr((string)input('tags', $row['tags']), 0, 100),
+            $id,
+        ]);
+    json_ok(null, '已保存修改');
+}
+
+function api_source_delete(int $id): void
+{
+    $user = require_user();
+    $stmt = db()->prepare('SELECT user_id FROM sources WHERE id = ? LIMIT 1');
+    $stmt->execute([$id]);
+    $row = $stmt->fetch();
+    if (!$row) {
+        json_fail('源码不存在', 404, 404);
+    }
+    if ((int)$row['user_id'] !== (int)$user['id'] && (int)$user['vip_level'] < 9) {
+        json_fail('没有删除权限', 403, 403);
+    }
+    db()->prepare('DELETE FROM sources WHERE id = ?')->execute([$id]);
+    json_ok(null, '已删除');
+}
+
+function api_source_download(int $id): void
+{
+    $stmt = db()->prepare('SELECT * FROM sources WHERE id = ? AND status = 1 LIMIT 1');
+    $stmt->execute([$id]);
+    $row = $stmt->fetch();
+    if (!$row) {
+        json_fail('源码不存在', 404, 404);
+    }
+    $user = current_user();
+    db()->prepare('UPDATE sources SET download_count = download_count + 1 WHERE id = ?')->execute([$id]);
+    db()->prepare('INSERT INTO downloads (user_id, source_id, created_at) VALUES (?, ?, NOW())')
+        ->execute([(int)($user['id'] ?? 0), $id]);
+    if ($user) {
+        db()->prepare('UPDATE users SET heat = heat + 1 WHERE id = ?')->execute([(int)$row['user_id']]);
+    }
+    json_ok([
+        'url' => asset_url('uploads/' . ltrim($row['file_path'], '/')),
+        'file_name' => $row['file_name'] ?: ($row['title'] . '.zip'),
+        'downloads' => (int)$row['download_count'] + 1,
+    ], '开始下载');
+}
+
+function api_source_types(): void
+{
+    $rows = db()->query('SELECT * FROM types ORDER BY sort ASC, id ASC')->fetchAll();
+    $types = [['id' => 0, 'name' => '全部', 'slug' => 'all', 'color' => '#0f172a']];
+    foreach ($rows as $r) {
+        $types[] = [
+            'id' => (int)$r['id'],
+            'name' => $r['name'],
+            'slug' => $r['slug'],
+            'color' => $r['color'],
+        ];
+    }
+    json_ok(['list' => $types]);
+}
+
+function api_announcements(): void
+{
+    $rows = db()->query('SELECT id, title, content, level, created_at FROM announcements WHERE active = 1 ORDER BY id DESC LIMIT 5')->fetchAll();
+    json_ok(['list' => $rows]);
+}
+
+/** 生成 3:4 渐变封面（无图上传时使用） */
+function make_gradient_cover(string $title, int $seed = 0): string
+{
+    if (!function_exists('imagecreatetruecolor')) {
+        return '';
+    }
+    $w = 720;
+    $h = 960;
+    $img = imagecreatetruecolor($w, $h);
+    $palettes = [
+        [[37, 99, 235], [129, 140, 248]],
+        [[14, 165, 233], [56, 189, 248]],
+        [[99, 102, 241], [236, 72, 153]],
+        [[16, 185, 129], [59, 130, 246]],
+        [[249, 115, 22], [236, 72, 153]],
+        [[30, 64, 175], [6, 182, 212]],
+    ];
+    $pick = $palettes[($seed + crc32($title)) % count($palettes)];
+    [$c1, $c2] = $pick;
+    for ($y = 0; $y < $h; $y++) {
+        $t = $y / $h;
+        $r = (int)($c1[0] + ($c2[0] - $c1[0]) * $t);
+        $g = (int)($c1[1] + ($c2[1] - $c1[1]) * $t);
+        $b = (int)($c1[2] + ($c2[2] - $c1[2]) * $t);
+        imageline($img, 0, $y, $w, $y, imagecolorallocate($img, $r, $g, $b));
+    }
+    $glow = imagecolorallocatealpha($img, 255, 255, 255, 110);
+    imagefilledellipse($img, (int)($w * 0.78), (int)($h * 0.18), 420, 420, $glow);
+    imagefilledellipse($img, (int)($w * 0.2), (int)($h * 0.8), 520, 520, $glow);
+
+    $white = imagecolorallocate($img, 255, 255, 255);
+    $soft = imagecolorallocatealpha($img, 255, 255, 255, 70);
+    imagefilledrectangle($img, 48, 48, $w - 48, $h - 48, $soft);
+    imagerectangle($img, 48, 48, $w - 48, $h - 48, $white);
+    $text = mb_substr($title, 0, 8, 'UTF-8');
+    $ascii = preg_replace('/[^\x20-\x7E]/', '', $text);
+    if ($ascii !== '') {
+        imagestring($img, 5, (int)($w / 2 - strlen($ascii) * 4.5), (int)($h / 2), strtoupper($ascii), $white);
+    }
+    $dir = UPLOAD_PATH . '/covers';
+    if (!is_dir($dir)) {
+        @mkdir($dir, 0777, true);
+    }
+    $rel = 'covers/' . date('YmdHis') . '_' . bin2hex(random_bytes(3)) . '.jpg';
+    imagejpeg($img, UPLOAD_PATH . '/' . $rel, 86);
+    imagedestroy($img);
+    return $rel;
+}

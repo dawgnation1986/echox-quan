@@ -1,0 +1,373 @@
+import AsyncStorage from '@react-native-async-storage/async-storage';
+import Constants from 'expo-constants';
+
+const BASE_KEY = 'echox:api_base';
+const TOKEN_KEY = 'echox:token';
+const USER_KEY = 'echox:user';
+
+export class ApiError extends Error {
+  code: number;
+  constructor(message: string, code = 0) {
+    super(message);
+    this.name = 'ApiError';
+    this.code = code;
+  }
+}
+
+function guessBase(): string {
+  const hostUri =
+    Constants.expoConfig?.hostUri ||
+    (Constants as any).expoGoConfig?.debuggerHost ||
+    (Constants as any).manifest2?.extra?.expoGo?.debuggerHost ||
+    '';
+  const host = String(hostUri).split(':')[0];
+  return `http://${host || '10.0.2.2'}:8090`;
+}
+
+let base = '';
+let token = '';
+
+export function apiBase(): string {
+  return base || guessBase();
+}
+
+export async function bootstrapApi(): Promise<void> {
+  const savedBase = await AsyncStorage.getItem(BASE_KEY);
+  const savedToken = await AsyncStorage.getItem(TOKEN_KEY);
+  base = savedBase || guessBase();
+  token = savedToken || '';
+}
+
+export async function setApiBase(value: string): Promise<void> {
+  base = value.trim().replace(/\/+$/, '');
+  await AsyncStorage.setItem(BASE_KEY, base);
+}
+
+export function getToken(): string {
+  return token;
+}
+
+export async function setToken(value: string): Promise<void> {
+  token = value;
+  if (value) {
+    await AsyncStorage.setItem(TOKEN_KEY, value);
+  } else {
+    await AsyncStorage.removeItem(TOKEN_KEY);
+  }
+}
+
+export async function cacheUser(user: User | null): Promise<void> {
+  if (user) {
+    await AsyncStorage.setItem(USER_KEY, JSON.stringify(user));
+  } else {
+    await AsyncStorage.removeItem(USER_KEY);
+  }
+}
+
+export async function readCachedUser(): Promise<User | null> {
+  const raw = await AsyncStorage.getItem(USER_KEY);
+  if (!raw) return null;
+  try {
+    return JSON.parse(raw) as User;
+  } catch {
+    return null;
+  }
+}
+
+type Options = {
+  method?: 'GET' | 'POST' | 'PUT' | 'DELETE';
+  body?: unknown;
+  form?: FormData;
+};
+
+export async function request<T = any>(path: string, options: Options = {}): Promise<T> {
+  const headers: Record<string, string> = { Accept: 'application/json' };
+  if (token) {
+    headers.Authorization = `Bearer ${token}`;
+  }
+  let payload: any;
+  if (options.form) {
+    payload = options.form;
+  } else if (options.body !== undefined) {
+    headers['Content-Type'] = 'application/json';
+    payload = JSON.stringify(options.body);
+  }
+  let response: Response;
+  try {
+    response = await fetch(`${apiBase()}/api${path}`, {
+      method: options.method || 'GET',
+      headers,
+      body: payload,
+    });
+  } catch (error: any) {
+    throw new ApiError('连接服务器失败，请检查网络或设置中的接口地址', -1);
+  }
+  let json: any;
+  try {
+    json = await response.json();
+  } catch {
+    throw new ApiError(`服务器响应异常（${response.status}）`, response.status);
+  }
+  if (!json || json.success !== true) {
+    throw new ApiError(json?.message || '请求失败，请稍后再试', json?.code ?? response.status);
+  }
+  return json.data as T;
+}
+
+/* ------------------------------------------------------------------ types */
+
+export type User = {
+  id: number;
+  username: string;
+  nickname: string;
+  avatar: string;
+  bio: string;
+  coin: number;
+  heat: number;
+  vip_level: number;
+  vip_label: string;
+  email?: string;
+  created_at?: string;
+  sign_streak?: number;
+  signed_today?: boolean;
+  source_count?: number;
+  download_sum?: number;
+  favorite_sum?: number;
+  favorite_count?: number;
+  rank?: number;
+};
+
+export type Stats = {
+  sources: number;
+  favorites: number;
+  notes: number;
+  websites: number;
+  orders: number;
+  downloads: number;
+  download_sum: number;
+  comments: number;
+};
+
+export type SourceItem = {
+  id: number;
+  title: string;
+  intro: string;
+  cover: string;
+  type_id: number;
+  type_name: string;
+  pkg: string;
+  version: string;
+  tags: string[];
+  downloads: number;
+  views: number;
+  favorites: number;
+  comments: number;
+  price: number;
+  created_at: string;
+  author: User;
+  favorited: boolean;
+  file_size: number;
+  detail?: string;
+  screenshots?: string[];
+  file_name?: string;
+  download_url?: string;
+  rank?: number;
+};
+
+export type SourceType = { id: number; name: string; slug: string; color: string };
+
+export type Comment = {
+  id: number;
+  content: string;
+  created_at: string;
+  parent_id: number;
+  parent_name: string;
+  user: User;
+  like_count?: number;
+};
+
+export type Note = {
+  id: number;
+  title: string;
+  content: string;
+  color: string;
+  pinned: boolean;
+  created_at: string;
+  updated_at: string;
+};
+
+export type Site = {
+  id: number;
+  name: string;
+  url: string;
+  icon: string;
+  description: string;
+  clicks: number;
+  created_at: string;
+};
+
+export type Goods = {
+  id: number;
+  name: string;
+  description: string;
+  cover: string;
+  price: number;
+  stock: number;
+  category: string;
+};
+
+export type Order = {
+  id: number;
+  order_no: string;
+  goods_name: string;
+  cover: string;
+  price: number;
+  quantity: number;
+  amount: number;
+  status: number;
+  status_text: string;
+  address: string;
+  contact: string;
+  created_at: string;
+};
+
+export type ChatMessage = {
+  id: number;
+  content: string;
+  type: string;
+  created_at: string;
+  user: User;
+};
+
+export type Paged<T> = { list: T[]; total: number; has_more: boolean; page?: number; per?: number };
+
+/* ------------------------------------------------------------------ api */
+
+export const Api = {
+  captcha: () => request<{ key: string; image: string }>('/auth/captcha', { method: 'POST' }),
+
+  register: (payload: {
+    username: string;
+    password: string;
+    email?: string;
+    nickname?: string;
+    captcha_key: string;
+    captcha_code: string;
+  }) => request<{ token: string; user: User }>('/auth/register', { method: 'POST', body: payload }),
+
+  login: (account: string, password: string) =>
+    request<{ token: string; user: User }>('/auth/login', { method: 'POST', body: { account, password } }),
+
+  logout: () => request('/auth/logout', { method: 'POST' }),
+
+  me: () => request<{ user: User; stats: Stats }>('/me'),
+
+  updateMe: (payload: { nickname?: string; bio?: string }) =>
+    request<{ user: User }>('/me/update', { method: 'POST', body: payload }),
+
+  uploadAvatar: (form: FormData) => request<{ avatar: string }>('/me/avatar', { method: 'POST', form }),
+
+  changePassword: (old_password: string, new_password: string) =>
+    request('/me/password', { method: 'POST', body: { old_password, new_password } }),
+
+  signin: () =>
+    request<{ coin: number; streak: number; user: User }>('/me/signin', { method: 'POST' }),
+
+  mySources: (page = 1, per = 10) =>
+    request<Paged<SourceItem>>(`/me/sources?page=${page}&per=${per}`),
+
+  myFavorites: () => request<{ list: SourceItem[]; total: number }>('/me/favorites'),
+
+  myOrders: () => request<{ list: Order[] }>('/me/orders'),
+
+  userDetail: (id: number) => request<{ user: User }>(`/users/${id}`),
+
+  types: () => request<{ list: SourceType[] }>('/types'),
+
+  announcements: () =>
+    request<{ list: { id: number; title: string; content: string; level: string; created_at: string }[] }>(
+      '/announcements',
+    ),
+
+  overview: () =>
+    request<{ sources: number; users: number; downloads: number; today: number; hot: SourceItem[] }>('/overview'),
+
+  sources: (params: { page?: number; per?: number; type?: string; keyword?: string; sort?: string; user_id?: number }) => {
+    const q = new URLSearchParams();
+    Object.entries(params).forEach(([key, value]) => {
+      if (value !== undefined && value !== '' && value !== 0) q.append(key, String(value));
+    });
+    return request<Paged<SourceItem>>(`/sources?${q.toString()}`);
+  },
+
+  source: (id: number) => request<{ source: SourceItem }>(`/sources/${id}`),
+
+  createSource: (form: FormData) =>
+    request<{ id: number }>('/sources', { method: 'POST', form }),
+
+  downloadSource: (id: number) =>
+    request<{ url: string; file_name: string; downloads: number }>(`/sources/${id}/download`, { method: 'POST' }),
+
+  comments: (id: number, page = 1) =>
+    request<{ list: Comment[]; total: number; has_more: boolean }>(`/sources/${id}/comments?page=${page}&per=20`),
+
+  addComment: (id: number, content: string, parent_id = 0) =>
+    request<{ id: number }>(`/sources/${id}/comments`, { method: 'POST', body: { content, parent_id } }),
+
+  likeComment: (commentId: number) =>
+    request<{ liked: boolean; likes: number }>(`/comments/${commentId}/like`, { method: 'POST' }),
+
+  toggleFavorite: (id: number) =>
+    request<{ favorited: boolean; favorites: number }>(`/sources/${id}/favorite`, { method: 'POST' }),
+
+  reward: (id: number, amount: number) =>
+    request<{ coin: number }>(`/sources/${id}/reward`, { method: 'POST', body: { amount } }),
+
+  rewards: (id: number) =>
+    request<{ list: { amount: number; created_at: string; user: User }[] }>(`/sources/${id}/rewards`),
+
+  rankUsers: (period = 'week') =>
+    request<{ list: User[]; period: string }>(`/rank/users?period=${period}`),
+
+  rankSources: () => request<{ list: SourceItem[] }>('/rank/sources'),
+
+  notes: () => request<{ list: Note[] }>('/notes'),
+
+  saveNote: (payload: { id?: number; title: string; content: string; color?: string; pinned?: number }) =>
+    request<{ id: number }>('/notes', { method: 'POST', body: payload }),
+
+  deleteNote: (id: number) => request(`/notes/${id}`, { method: 'DELETE' }),
+
+  websites: () => request<{ list: Site[] }>('/websites'),
+
+  saveWebsite: (payload: { id?: number; name: string; url: string; description?: string; icon?: FormData }) => {
+    if (payload.icon) return request<{ id: number }>('/websites', { method: 'POST', form: payload.icon });
+    return request<{ id: number }>('/websites', {
+      method: 'POST',
+      body: { id: payload.id, name: payload.name, url: payload.url, description: payload.description },
+    });
+  },
+
+  deleteWebsite: (id: number) => request(`/websites/${id}`, { method: 'DELETE' }),
+
+  clickWebsite: (id: number) => request(`/websites/${id}/click`, { method: 'POST' }),
+
+  goods: (category = '') =>
+    request<{ list: Goods[]; categories: string[] }>(`/goods?category=${encodeURIComponent(category)}`),
+
+  buyGoods: (id: number, payload: { quantity: number; address: string; contact: string }) =>
+    request<{ order_no: string; amount: number }>(`/goods/${id}/buy`, { method: 'POST', body: payload }),
+
+  messages: (afterId = 0) =>
+    request<{ list: ChatMessage[]; total: number }>(`/messages?after_id=${afterId}&limit=50`),
+
+  sendMessage: (content: string) => request<{ id: number }>('/messages', { method: 'POST', body: { content } }),
+
+  feedback: (payload: { type: string; content: string; contact?: string }) =>
+    request('/feedback', { method: 'POST', body: payload }),
+
+  feedbackList: () =>
+    request<{ list: { id: number; type: string; content: string; reply: string; status: number; status_text: string; created_at: string }[] }>(
+      '/feedback',
+    ),
+};

@@ -1,0 +1,48 @@
+{
+  "expo": {
+    "name": "Echox 源码社区",
+    "slug": "echox-quan",
+    "version": "1.0.0",
+    "orientation": "portrait",
+    "icon": "./assets/icon.png",
+    "scheme": "echox",
+    "userInterfaceStyle": "light",
+    "newArchEnabled": true,
+    "splash": {
+      "image": "./assets/splash-icon.png",
+      "resizeMode": "contain",
+      "backgroundColor": "#f5f7fb"
+    },
+    "android": {
+      "package": "com.echox.quan",
+      "versionCode": 1,
+      "edgeToEdgeEnabled": true,
+      "adaptiveIcon": {
+        "foregroundImage": "./assets/adaptive-icon.png",
+        "backgroundColor": "#2563eb"
+      },
+      "permissions": ["INTERNET"]
+    },
+    "ios": {
+      "supportsTablet": false,
+      "bundleIdentifier": "com.echox.quan"
+    },
+    "plugins": [
+      [
+        "expo-image-picker",
+        {
+          "photosPermission": "允许 Echox 访问相册，以便上传封面与截图。"
+        }
+      ],
+      [
+        "expo-document-picker",
+        {
+          "iCloudContainerEnvironment": "Production"
+        }
+      ]
+    ],
+    "extra": {
+      "apiPort": 8090
+    }
+  }
+}

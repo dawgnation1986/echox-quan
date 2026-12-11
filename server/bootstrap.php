@@ -1,0 +1,327 @@
+<?php
+/**
+ * Echox 源码社区 —— 公共引导 & 工具函数
+ */
+declare(strict_types=1);
+
+error_reporting(E_ALL);
+ini_set('display_errors', '0');
+date_default_timezone_set('Asia/Shanghai');
+
+define('ROOT_PATH', dirname(__DIR__));
+define('UPLOAD_PATH', ROOT_PATH . '/storage/uploads');
+
+$GLOBALS['ECHOX_CONFIG'] = require __DIR__ . '/config.php';
+
+function cfg(string $key, $default = null)
+{
+    $cfg = $GLOBALS['ECHOX_CONFIG'];
+    foreach (explode('.', $key) as $seg) {
+        if (!is_array($cfg) || !array_key_exists($seg, $cfg)) {
+            return $default;
+        }
+        $cfg = $cfg[$seg];
+    }
+    return $cfg;
+}
+
+function db(): PDO
+{
+    static $pdo = null;
+    if ($pdo instanceof PDO) {
+        return $pdo;
+    }
+    $c = cfg('db');
+    $dsn = sprintf('mysql:host=%s;port=%d;dbname=%s;charset=%s', $c['host'], $c['port'], $c['name'], $c['charset']);
+    $pdo = new PDO($dsn, $c['user'], $c['pass'], [
+        PDO::ATTR_ERRMODE => PDO::ERRMODE_EXCEPTION,
+        PDO::ATTR_DEFAULT_FETCH_MODE => PDO::FETCH_ASSOC,
+        PDO::ATTR_EMULATE_PREPARES => false,
+    ]);
+    return $pdo;
+}
+
+function json_ok($data = null, string $message = 'ok'): void
+{
+    respond(0, $message, $data, 200);
+}
+
+function json_fail(string $message, int $code = 1, int $status = 400): void
+{
+    respond($code, $message, null, $status);
+}
+
+function respond(int $code, string $message, $data, int $status): void
+{
+    http_response_code($status);
+    header('Content-Type: application/json; charset=utf-8');
+    echo json_encode([
+        'success' => $code === 0,
+        'code' => $code,
+        'message' => $message,
+        'data' => $data,
+    ], JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES);
+    exit;
+}
+
+/** 请求体（JSON 或表单） */
+function body(): array
+{
+    static $cache = null;
+    if (is_array($cache)) {
+        return $cache;
+    }
+    $raw = file_get_contents('php://input');
+    $data = [];
+    if ($raw !== '' && $raw !== false) {
+        $json = json_decode($raw, true);
+        if (is_array($json)) {
+            $data = $json;
+        }
+    }
+    if (!$data) {
+        $data = $_POST;
+    }
+    $cache = $data;
+    return $cache;
+}
+
+function input(string $key, $default = '')
+{
+    $data = body();
+    if (array_key_exists($key, $data)) {
+        return is_string($data[$key]) ? trim($data[$key]) : $data[$key];
+    }
+    if (array_key_exists($key, $_GET)) {
+        $v = $_GET[$key];
+        return is_string($v) ? trim($v) : $v;
+    }
+    return $default;
+}
+
+function int_input(string $key, int $default = 0): int
+{
+    $v = input($key, $default);
+    return is_numeric($v) ? (int)$v : $default;
+}
+
+function bearer_token(): string
+{
+    $header = $_SERVER['HTTP_AUTHORIZATION'] ?? '';
+    if ($header === '' && function_exists('getallheaders')) {
+        foreach (getallheaders() as $k => $v) {
+            if (strcasecmp($k, 'Authorization') === 0) {
+                $header = $v;
+            }
+        }
+    }
+    if (stripos($header, 'Bearer ') === 0) {
+        return trim(substr($header, 7));
+    }
+    return (string)input('token', '');
+}
+
+/** 当前登录用户，未登录返回 null */
+function current_user(): ?array
+{
+    static $cache = false;
+    if ($cache !== false) {
+        return $cache;
+    }
+    $token = bearer_token();
+    if ($token === '') {
+        $cache = null;
+        return null;
+    }
+    $stmt = db()->prepare(
+        'SELECT u.* FROM tokens t INNER JOIN users u ON u.id = t.user_id
+         WHERE t.token = ? AND t.expires_at > NOW() AND u.status = 1 LIMIT 1'
+    );
+    $stmt->execute([$token]);
+    $user = $stmt->fetch();
+    $cache = $user ?: null;
+    return $cache;
+}
+
+function require_user(): array
+{
+    $user = current_user();
+    if (!$user) {
+        json_fail('登录已失效，请重新登录', 401, 401);
+    }
+    return $user;
+}
+
+function issue_token(int $userId): string
+{
+    $token = bin2hex(random_bytes(32));
+    $ttl = (int)cfg('app.token_ttl', 2592000);
+    $stmt = db()->prepare('INSERT INTO tokens (user_id, token, expires_at) VALUES (?, ?, ?)');
+    $stmt->execute([$userId, $token, date('Y-m-d H:i:s', time() + $ttl)]);
+    return $token;
+}
+
+function base_url(): string
+{
+    $host = $_SERVER['HTTP_HOST'] ?? '127.0.0.1:8080';
+    $https = (!empty($_SERVER['HTTPS']) && $_SERVER['HTTPS'] !== 'off');
+    return ($https ? 'https://' : 'http://') . $host;
+}
+
+function asset_url(string $path): string
+{
+    $path = trim($path);
+    if ($path === '') {
+        return '';
+    }
+    if (preg_match('#^https?://#i', $path)) {
+        return $path;
+    }
+    return base_url() . '/' . ltrim($path, '/');
+}
+
+/** 上传资源（storage/uploads 下的相对路径） */
+function upload_url(string $path): string
+{
+    $path = trim($path);
+    if ($path === '') {
+        return '';
+    }
+    if (preg_match('#^https?://#i', $path)) {
+        return $path;
+    }
+    return asset_url('uploads/' . ltrim($path, '/'));
+}
+
+function e(?string $value): string
+{
+    return htmlspecialchars((string)$value, ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8');
+}
+
+function body_preview(?string $text, int $limit = 80): string
+{
+    $text = trim(strip_tags((string)$text));
+    if (mb_strlen($text, 'UTF-8') <= $limit) {
+        return $text;
+    }
+    return mb_substr($text, 0, $limit, 'UTF-8') . '…';
+}
+
+function page_meta(): array
+{
+    $page = max(1, int_input('page', 1));
+    $per = max(1, min(30, int_input('per', 10)));
+    return [$page, $per, ($page - 1) * $per];
+}
+
+/** 用户公开信息 */
+function user_brief(?array $row): array
+{
+    if (!$row) {
+        return [
+            'id' => 0, 'username' => '', 'nickname' => '匿名用户', 'avatar' => '',
+            'bio' => '', 'coin' => 0, 'heat' => 0, 'vip_level' => 0, 'vip_label' => '普通用户',
+        ];
+    }
+    $vip = (int)($row['vip_level'] ?? 0);
+    return [
+        'id' => (int)$row['id'],
+        'username' => $row['username'] ?? '',
+        'nickname' => $row['nickname'] ?: ($row['username'] ?? '用户'),
+        'avatar' => upload_url($row['avatar'] ?? ''),
+        'bio' => $row['bio'] ?? '',
+        'coin' => (int)($row['coin'] ?? 0),
+        'heat' => (int)($row['heat'] ?? 0),
+        'vip_level' => $vip,
+        'vip_label' => $vip > 0 ? 'VIP' . $vip : '普通用户',
+    ];
+}
+
+/** 用户本人完整信息 */
+function user_self(array $row): array
+{
+    $base = user_brief($row);
+    $base['email'] = $row['email'] ?? '';
+    $base['created_at'] = $row['created_at'] ?? '';
+    $base['sign_streak'] = (int)($row['sign_streak'] ?? 0);
+    $base['last_signin'] = $row['last_signin'] ?? null;
+    $base['vip_expire'] = $row['vip_expire'] ?? null;
+    $base['signed_today'] = ($row['last_signin'] ?? null) === date('Y-m-d');
+    return $base;
+}
+
+/** 源码列表项 */
+function source_public(array $row, bool $withDetail = false): array
+{
+    $screens = json_decode((string)($row['screenshots'] ?? '[]'), true);
+    $item = [
+        'id' => (int)$row['id'],
+        'title' => $row['title'],
+        'intro' => $row['intro'],
+        'cover' => upload_url($row['cover']),
+        'type_id' => (int)$row['type_id'],
+        'type_name' => $row['type_name'] ?? '',
+        'pkg' => $row['pkg'],
+        'version' => $row['version'],
+        'tags' => $row['tags'] === '' ? [] : array_values(array_filter(explode(',', $row['tags']))),
+        'downloads' => (int)$row['download_count'],
+        'views' => (int)$row['view_count'],
+        'favorites' => (int)$row['favorite_count'],
+        'comments' => (int)$row['comment_count'],
+        'price' => (int)$row['price'],
+        'created_at' => $row['created_at'],
+        'author' => user_brief([
+            'id' => $row['author_id'] ?? 0,
+            'username' => $row['author_username'] ?? '',
+            'nickname' => $row['author_nickname'] ?? '',
+            'avatar' => $row['author_avatar'] ?? '',
+            'heat' => $row['author_heat'] ?? 0,
+            'vip_level' => $row['author_vip'] ?? 0,
+        ]),
+        'favorited' => !empty($row['favorited']),
+        'file_size' => (int)$row['file_size'],
+    ];
+    if ($withDetail) {
+        $item['detail'] = (string)$row['detail'];
+        $item['screenshots'] = array_map('upload_url', is_array($screens) ? $screens : []);
+        $item['file_name'] = $row['file_name'];
+        $item['download_url'] = $row['file_path'] === '' ? '' : upload_url($row['file_path']);
+    }
+    return $item;
+}
+
+/** 保存上传文件，返回相对 uploads 的路径 */
+function save_upload(array $file, string $subDir, array $allowExt, int $maxBytes = 0): string
+{
+    if (!isset($file['tmp_name']) || $file['error'] !== UPLOAD_ERR_OK) {
+        json_fail('文件上传失败，请重试');
+    }
+    $maxBytes = $maxBytes ?: (int)cfg('app.upload_max', 62914560);
+    if ($file['size'] > $maxBytes) {
+        json_fail('文件超出大小限制');
+    }
+    $ext = strtolower(pathinfo($file['name'], PATHINFO_EXTENSION));
+    if ($allowExt && !in_array($ext, $allowExt, true)) {
+        json_fail('不支持的文件类型：' . $ext);
+    }
+    $dir = UPLOAD_PATH . '/' . $subDir;
+    if (!is_dir($dir) && !mkdir($dir, 0777, true) && !is_dir($dir)) {
+        json_fail('存储目录不可写', 500, 500);
+    }
+    $name = date('YmdHis') . '_' . bin2hex(random_bytes(4)) . '.' . $ext;
+    $target = $dir . '/' . $name;
+    if (!move_uploaded_file($file['tmp_name'], $target)) {
+        json_fail('文件保存失败', 500, 500);
+    }
+    return $subDir . '/' . $name;
+}
+
+/** 写入运行日志（仅用于调试） */
+function log_line(string $message): void
+{
+    $dir = ROOT_PATH . '/storage/logs';
+    if (!is_dir($dir)) {
+        @mkdir($dir, 0777, true);
+    }
+    @file_put_contents($dir . '/api.log', '[' . date('Y-m-d H:i:s') . '] ' . $message . PHP_EOL, FILE_APPEND);
+}

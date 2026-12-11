@@ -1,0 +1,429 @@
+import { Ionicons } from '@expo/vector-icons';
+import { NativeStackNavigationProp } from '@react-navigation/native-stack';
+import { useNavigation } from '@react-navigation/native';
+import * as DocumentPicker from 'expo-document-picker';
+import { Image } from 'expo-image';
+import * as ImagePicker from 'expo-image-picker';
+import { LinearGradient } from 'expo-linear-gradient';
+import React, { useEffect, useState } from 'react';
+import { ScrollView, StyleSheet, Text, View } from 'react-native';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
+
+import { Api, ApiError, SourceType } from '../api';
+import { useAuth } from '../auth';
+import { RootStackParamList } from '../navigation';
+import { colors, radius, shadow } from '../theme';
+import { Backdrop, Btn, Field, FadeIn, Glass, Press, useToast } from '../ui';
+import { formatSize } from '../utils';
+
+type Nav = NativeStackNavigationProp<RootStackParamList>;
+
+type PickedImage = { uri: string; name: string; type: string };
+
+export function PublishScreen() {
+  const insets = useSafeAreaInsets();
+  const navigation = useNavigation<Nav>();
+  const toast = useToast();
+  const { user } = useAuth();
+
+  const [types, setTypes] = useState<SourceType[]>([]);
+  const [typeId, setTypeId] = useState(0);
+  const [title, setTitle] = useState('');
+  const [pkg, setPkg] = useState('');
+  const [version, setVersion] = useState('1.0.0');
+  const [intro, setIntro] = useState('');
+  const [detail, setDetail] = useState('');
+  const [tags, setTags] = useState('');
+  const [price, setPrice] = useState('0');
+  const [cover, setCover] = useState<PickedImage | null>(null);
+  const [screens, setScreens] = useState<PickedImage[]>([]);
+  const [file, setFile] = useState<{ uri: string; name: string; type: string; size: number } | null>(null);
+  const [submitting, setSubmitting] = useState(false);
+
+  useEffect(() => {
+    Api.types()
+      .then((data) => setTypes(data.list.filter((item) => item.id !== 0)))
+      .catch(() => undefined);
+  }, []);
+
+  const pickImage = async (target: 'cover' | 'screens') => {
+    const permission = await ImagePicker.requestMediaLibraryPermissionsAsync();
+    if (!permission.granted) {
+      toast.show('需要相册权限才能选择图片');
+      return;
+    }
+    const result = await ImagePicker.launchImageLibraryAsync({
+      mediaTypes: ['images'],
+      quality: 0.85,
+      allowsMultipleSelection: target === 'screens',
+      selectionLimit: target === 'screens' ? 3 : 1,
+    });
+    if (result.canceled || !result.assets?.length) return;
+    const picked = result.assets.map((asset, index) => ({
+      uri: asset.uri,
+      name: asset.fileName || `image-${Date.now()}-${index}.jpg`,
+      type: asset.mimeType || 'image/jpeg',
+    }));
+    if (target === 'cover') {
+      setCover(picked[0]);
+    } else {
+      setScreens((prev) => [...prev, ...picked].slice(0, 4));
+    }
+  };
+
+  const pickFile = async () => {
+    try {
+      const result = await DocumentPicker.getDocumentAsync({
+        type: ['application/zip', 'application/x-zip-compressed', 'application/octet-stream', 'application/pdf', 'text/plain', '*/*'],
+        copyToCacheDirectory: true,
+      });
+      if (result.canceled || !result.assets?.length) return;
+      const asset = result.assets[0];
+      setFile({
+        uri: asset.uri,
+        name: asset.name,
+        type: asset.mimeType || 'application/zip',
+        size: asset.size || 0,
+      });
+    } catch {
+      toast.show('选择文件失败，请重试');
+    }
+  };
+
+  const submit = async () => {
+    if (!user) {
+      navigation.navigate('Login');
+      return;
+    }
+    if (title.trim().length < 2) return toast.show('请填写源码名称');
+    if (!typeId) return toast.show('请选择分类');
+    if (!file) return toast.show('请上传源码压缩包');
+
+    const form = new FormData();
+    form.append('title', title.trim());
+    form.append('type_id', String(typeId));
+    form.append('pkg', pkg.trim());
+    form.append('version', version.trim() || '1.0.0');
+    form.append('intro', intro.trim());
+    form.append('detail', detail.trim());
+    form.append('tags', tags.trim());
+    form.append('price', String(Math.max(0, Number(price) || 0)));
+    form.append('file', { uri: file.uri, name: file.name, type: file.type } as any);
+    if (cover) {
+      form.append('cover', { uri: cover.uri, name: cover.name, type: cover.type } as any);
+    }
+    screens.forEach((item) => {
+      form.append('screenshots[]', { uri: item.uri, name: item.name, type: item.type } as any);
+    });
+
+    setSubmitting(true);
+    try {
+      const data = await Api.createSource(form);
+      toast.show('发布成功，已进入源码广场');
+      setTitle('');
+      setPkg('');
+      setVersion('1.0.0');
+      setIntro('');
+      setDetail('');
+      setTags('');
+      setPrice('0');
+      setCover(null);
+      setScreens([]);
+      setFile(null);
+      setTypeId(0);
+      navigation.navigate('SourceDetail', { id: data.id });
+    } catch (error) {
+      const message = error instanceof ApiError ? error.message : '发布失败，请稍后再试';
+      toast.show(message);
+    } finally {
+      setSubmitting(false);
+    }
+  };
+
+  return (
+    <View style={styles.root}>
+      <Backdrop />
+      <ScrollView
+        contentContainerStyle={{ paddingTop: insets.top + 14, paddingBottom: 130 }}
+        showsVerticalScrollIndicator={false}
+        keyboardShouldPersistTaps="handled"
+      >
+        <FadeIn>
+          <View style={styles.header}>
+            <View>
+              <Text style={styles.title}>发布源码</Text>
+              <Text style={styles.subtitle}>分享你的作品，被更多同频的人看见</Text>
+            </View>
+            <View style={styles.headerIcon}>
+              <Ionicons name="cloud-upload-outline" size={20} color={colors.blueDark} />
+            </View>
+          </View>
+        </FadeIn>
+
+        {!user ? (
+          <FadeIn delay={60}>
+            <Glass style={styles.loginCard}>
+              <View style={styles.loginIcon}>
+                <Ionicons name="lock-closed-outline" size={22} color={colors.blueDark} />
+              </View>
+              <Text style={styles.loginTitle}>登录后才能发布源码</Text>
+              <Text style={styles.loginDesc}>登录即可获得 100 牛币，发布作品还能积累热度值</Text>
+              <View style={{ flexDirection: 'row', gap: 12, marginTop: 18 }}>
+                <Btn label="去登录" onPress={() => navigation.navigate('Login')} style={{ flex: 1 }} />
+                <Btn label="注册账号" variant="ghost" onPress={() => navigation.navigate('Register')} style={{ flex: 1 }} />
+              </View>
+            </Glass>
+          </FadeIn>
+        ) : (
+          <>
+            <FadeIn delay={40}>
+              <View style={styles.section}>
+                <Text style={styles.sectionLabel}>封面与截图</Text>
+                <View style={styles.mediaRow}>
+                  <Press onPress={() => pickImage('cover')}>
+                    <View style={[styles.coverPicker, shadow.card]}>
+                      {cover ? (
+                        <Image source={{ uri: cover.uri }} style={styles.coverPreview} contentFit="cover" />
+                      ) : (
+                        <View style={styles.coverEmpty}>
+                          <Ionicons name="image-outline" size={24} color={colors.blueDark} />
+                          <Text style={styles.coverEmptyText}>上传封面</Text>
+                          <Text style={styles.coverEmptyHint}>建议 3:4</Text>
+                        </View>
+                      )}
+                    </View>
+                  </Press>
+                  <View style={{ flex: 1, gap: 10 }}>
+                    <Press onPress={() => pickImage('screens')}>
+                      <View style={styles.screenPicker}>
+                        <Ionicons name="albums-outline" size={18} color={colors.blueDark} />
+                        <Text style={styles.screenPickerText}>添加应用截图（最多 4 张）</Text>
+                        <Ionicons name="add" size={18} color={colors.blueDark} />
+                      </View>
+                    </Press>
+                    <View style={styles.thumbRow}>
+                      {screens.map((item, index) => (
+                        <Press
+                          key={`${item.uri}-${index}`}
+                          onPress={() => setScreens((prev) => prev.filter((_, i) => i !== index))}
+                        >
+                          <Image source={{ uri: item.uri }} style={styles.thumb} contentFit="cover" />
+                        </Press>
+                      ))}
+                      {screens.length === 0 ? <Text style={styles.thumbHint}>点击截图可移除</Text> : null}
+                    </View>
+                  </View>
+                </View>
+              </View>
+            </FadeIn>
+
+            <FadeIn delay={90}>
+              <View style={styles.section}>
+                <Text style={styles.sectionLabel}>基本信息</Text>
+                <Field label="源码名称" value={title} onChangeText={setTitle} placeholder="例如：悬浮时钟 Pro 完整源码" maxLength={40} />
+                <View style={styles.twoCol}>
+                  <Field label="包名" value={pkg} onChangeText={setPkg} placeholder="com.echox.app" style={{ flex: 1 }} />
+                  <Field label="版本号" value={version} onChangeText={setVersion} placeholder="1.0.0" style={{ width: 110 }} />
+                </View>
+                <Text style={styles.fieldLabel}>分类</Text>
+                <View style={styles.typeWrap}>
+                  {types.map((item) => (
+                    <Press key={item.id} onPress={() => setTypeId(item.id)} hitSlop={4}>
+                      <View style={[styles.typeChip, typeId === item.id && styles.typeChipActive]}>
+                        <Text style={[styles.typeChipText, typeId === item.id && styles.typeChipTextActive]}>{item.name}</Text>
+                      </View>
+                    </Press>
+                  ))}
+                </View>
+                <Field
+                  label="一句话简介"
+                  value={intro}
+                  onChangeText={setIntro}
+                  placeholder="用一句话说清楚它是做什么的"
+                  maxLength={120}
+                />
+                <Field
+                  label="详细介绍"
+                  value={detail}
+                  onChangeText={setDetail}
+                  placeholder="技术栈、实现思路、使用说明……"
+                  multiline
+                />
+                <View style={styles.twoCol}>
+                  <Field label="标签（逗号分隔）" value={tags} onChangeText={setTags} placeholder="工具,极简" style={{ flex: 1 }} />
+                  <Field
+                    label="价格（牛币）"
+                    value={price}
+                    onChangeText={setPrice}
+                    placeholder="0"
+                    keyboardType="number-pad"
+                    style={{ width: 120 }}
+                  />
+                </View>
+              </View>
+            </FadeIn>
+
+            <FadeIn delay={140}>
+              <View style={styles.section}>
+                <Text style={styles.sectionLabel}>源码文件</Text>
+                <Press onPress={pickFile}>
+                  <View style={[styles.fileBox, file && styles.fileBoxActive]}>
+                    <View style={styles.fileIcon}>
+                      <Ionicons name={file ? 'document-attach-outline' : 'cloud-upload-outline'} size={20} color={colors.blueDark} />
+                    </View>
+                    <View style={{ flex: 1 }}>
+                      <Text style={styles.fileName} numberOfLines={1}>
+                        {file ? file.name : '选择源码压缩包'}
+                      </Text>
+                      <Text style={styles.fileHint}>
+                        {file ? formatSize(file.size) : '支持 zip / rar / 7z / tar.gz，最大 60MB'}
+                      </Text>
+                    </View>
+                    {file ? (
+                      <Press onPress={() => setFile(null)} hitSlop={8}>
+                        <Ionicons name="close-circle" size={20} color={colors.faint} />
+                      </Press>
+                    ) : (
+                      <Ionicons name="chevron-forward" size={18} color={colors.faint} />
+                    )}
+                  </View>
+                </Press>
+              </View>
+            </FadeIn>
+
+            <FadeIn delay={190}>
+              <Btn
+                label={submitting ? '正在上传' : '发布到源码广场'}
+                icon="cloud-upload-outline"
+                onPress={submit}
+                loading={submitting}
+                style={{ marginHorizontal: 20, marginTop: 6 }}
+              />
+              <Text style={styles.agree}>发布即表示你拥有该源码的分享权利，且同意社区发布规范</Text>
+            </FadeIn>
+          </>
+        )}
+      </ScrollView>
+    </View>
+  );
+}
+
+const styles = StyleSheet.create({
+  root: { flex: 1, backgroundColor: colors.bg },
+  header: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', paddingHorizontal: 20 },
+  title: { fontSize: 24, fontWeight: '800', color: colors.ink, letterSpacing: -0.3 },
+  subtitle: { fontSize: 12, color: colors.muted, marginTop: 5 },
+  headerIcon: {
+    width: 42,
+    height: 42,
+    borderRadius: 14,
+    backgroundColor: colors.softBlue,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+
+  loginCard: {
+    margin: 20,
+    marginTop: 24,
+    borderRadius: radius.xl,
+    padding: 24,
+    alignItems: 'center',
+    borderWidth: 1,
+    borderColor: 'rgba(255,255,255,0.85)',
+  },
+  loginIcon: {
+    width: 56,
+    height: 56,
+    borderRadius: 28,
+    backgroundColor: colors.softBlue,
+    alignItems: 'center',
+    justifyContent: 'center',
+    marginBottom: 14,
+  },
+  loginTitle: { fontSize: 16.5, fontWeight: '800', color: colors.ink },
+  loginDesc: { fontSize: 12, color: colors.muted, marginTop: 6, textAlign: 'center', lineHeight: 18 },
+
+  section: {
+    marginHorizontal: 20,
+    marginTop: 18,
+    backgroundColor: 'rgba(255,255,255,0.94)',
+    borderRadius: radius.xl,
+    padding: 16,
+    borderWidth: 1,
+    borderColor: 'rgba(255,255,255,0.9)',
+    ...(shadow.card as object),
+  },
+  sectionLabel: { fontSize: 13, fontWeight: '800', color: colors.ink, marginBottom: 14, letterSpacing: 0.2 },
+  fieldLabel: { fontSize: 12.5, fontWeight: '700', color: colors.muted, marginBottom: 8 },
+
+  mediaRow: { flexDirection: 'row', gap: 14 },
+  coverPicker: {
+    width: 108,
+    height: 144,
+    borderRadius: radius.md,
+    overflow: 'hidden',
+    backgroundColor: '#f2f6fd',
+    borderWidth: 1,
+    borderColor: colors.line,
+  },
+  coverPreview: { width: '100%', height: '100%' },
+  coverEmpty: { flex: 1, alignItems: 'center', justifyContent: 'center', gap: 4 },
+  coverEmptyText: { fontSize: 11.5, fontWeight: '700', color: colors.blueDark },
+  coverEmptyHint: { fontSize: 10, color: colors.faint },
+
+  screenPicker: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+    borderRadius: radius.md,
+    borderWidth: 1,
+    borderStyle: 'dashed',
+    borderColor: '#c7d7f2',
+    backgroundColor: '#f7faff',
+    paddingHorizontal: 12,
+    paddingVertical: 12,
+  },
+  screenPickerText: { flex: 1, fontSize: 11.5, fontWeight: '600', color: colors.blueDark },
+  thumbRow: { flexDirection: 'row', gap: 8, alignItems: 'center' },
+  thumb: { width: 44, height: 58, borderRadius: 8, backgroundColor: '#eef2f9' },
+  thumbHint: { fontSize: 10.5, color: colors.faint },
+
+  twoCol: { flexDirection: 'row', gap: 12 },
+  typeWrap: { flexDirection: 'row', flexWrap: 'wrap', gap: 8, marginBottom: 18 },
+  typeChip: {
+    paddingHorizontal: 14,
+    paddingVertical: 8,
+    borderRadius: radius.pill,
+    backgroundColor: '#f4f7fc',
+    borderWidth: 1,
+    borderColor: colors.line,
+  },
+  typeChipActive: { backgroundColor: colors.blueDark, borderColor: colors.blueDark },
+  typeChipText: { fontSize: 12, fontWeight: '600', color: colors.muted },
+  typeChipTextActive: { color: colors.white },
+
+  fileBox: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 12,
+    padding: 14,
+    borderRadius: radius.md,
+    borderWidth: 1,
+    borderStyle: 'dashed',
+    borderColor: '#c7d7f2',
+    backgroundColor: '#f7faff',
+  },
+  fileBoxActive: { borderStyle: 'solid', borderColor: '#bcd3f7', backgroundColor: '#f2f7ff' },
+  fileIcon: {
+    width: 40,
+    height: 40,
+    borderRadius: 12,
+    backgroundColor: colors.softBlue,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  fileName: { fontSize: 13, fontWeight: '700', color: colors.ink },
+  fileHint: { fontSize: 10.5, color: colors.faint, marginTop: 3 },
+
+  agree: { fontSize: 10.5, color: colors.faint, textAlign: 'center', marginTop: 12, marginHorizontal: 30, lineHeight: 16 },
+});

@@ -1,0 +1,22 @@
+node_modules/
+.expo/
+dist/
+web-build/
+*.log
+.DS_Store
+Thumbs.db
+
+# local secrets (never commit)
+.secrets/
+
+# local database instance / runtime data
+.mysql/
+.cache/
+storage/uploads/*
+!storage/uploads/.gitkeep
+storage/mail.log
+storage/logs/
+
+# reference snapshots (not part of the project)
+_ref/
+_ref_*.html

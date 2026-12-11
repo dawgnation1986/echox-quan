@@ -1,0 +1,136 @@
+<?php
+/**
+ * Echox 源码社区 —— API 入口
+ */
+declare(strict_types=1);
+
+require __DIR__ . '/bootstrap.php';
+require __DIR__ . '/api/auth.php';
+require __DIR__ . '/api/sources.php';
+require __DIR__ . '/api/interact.php';
+require __DIR__ . '/api/profile.php';
+require __DIR__ . '/api/personal.php';
+require __DIR__ . '/api/shop.php';
+require __DIR__ . '/api/misc.php';
+
+header('Access-Control-Allow-Origin: *');
+header('Access-Control-Allow-Headers: Content-Type, Authorization, X-Requested-With');
+header('Access-Control-Allow-Methods: GET, POST, PUT, DELETE, OPTIONS');
+if (($_SERVER['REQUEST_METHOD'] ?? 'GET') === 'OPTIONS') {
+    http_response_code(204);
+    exit;
+}
+
+$method = strtoupper($_SERVER['REQUEST_METHOD'] ?? 'GET');
+$path = parse_url($_SERVER['REQUEST_URI'] ?? '/', PHP_URL_PATH) ?: '/';
+$path = rtrim($path, '/');
+if ($path === '') {
+    $path = '/';
+}
+if (strpos($path, '/api') === 0) {
+    $path = substr($path, 4);
+}
+if ($path === '') {
+    $path = '/';
+}
+
+/** @var array<int, array{0:string,1:string,2:callable}> $routes */
+$routes = [
+    ['GET', '/health', fn() => json_ok(['status' => 'ok', 'time' => date('c')])],
+    ['GET', '/', fn() => json_ok(['name' => cfg('app.name'), 'version' => '1.0.0'])],
+
+    ['POST', '/auth/captcha', 'api_captcha'],
+    ['POST', '/auth/register', 'api_register'],
+    ['POST', '/auth/login', 'api_login'],
+    ['POST', '/auth/logout', 'api_logout'],
+    ['GET', '/auth/check', 'api_check'],
+
+    ['GET', '/types', 'api_source_types'],
+    ['GET', '/announcements', 'api_announcements'],
+    ['GET', '/overview', 'api_overview'],
+
+    ['GET', '/sources', 'api_source_list'],
+    ['POST', '/sources', 'api_source_create'],
+    ['GET', '/sources/{id}', 'api_source_detail'],
+    ['PUT', '/sources/{id}', 'api_source_update'],
+    ['POST', '/sources/{id}', 'api_source_update'],
+    ['DELETE', '/sources/{id}', 'api_source_delete'],
+    ['POST', '/sources/{id}/download', 'api_source_download'],
+    ['GET', '/sources/{id}/comments', 'api_comment_list'],
+    ['POST', '/sources/{id}/comments', 'api_comment_create'],
+    ['POST', '/sources/{id}/favorite', 'api_favorite_toggle'],
+    ['POST', '/sources/{id}/reward', 'api_source_reward'],
+    ['GET', '/sources/{id}/rewards', 'api_source_rewards'],
+
+    ['POST', '/comments/{id}/like', 'api_comment_like'],
+
+    ['GET', '/me', 'api_me'],
+    ['PUT', '/me', 'api_me_update'],
+    ['POST', '/me/update', 'api_me_update'],
+    ['POST', '/me/avatar', 'api_me_avatar'],
+    ['POST', '/me/password', 'api_me_password'],
+    ['POST', '/me/signin', 'api_me_signin'],
+    ['GET', '/me/sources', 'api_me_sources'],
+    ['GET', '/me/favorites', 'api_favorite_list'],
+    ['GET', '/me/orders', 'api_order_list'],
+
+    ['GET', '/users/{id}', 'api_user_detail'],
+
+    ['GET', '/rank/users', 'api_rank_users'],
+    ['GET', '/rank/sources', 'api_rank_sources'],
+
+    ['GET', '/notes', 'api_note_list'],
+    ['POST', '/notes', 'api_note_save'],
+    ['PUT', '/notes/{id}', 'api_note_save'],
+    ['POST', '/notes/{id}', 'api_note_save'],
+    ['DELETE', '/notes/{id}', 'api_note_delete'],
+
+    ['GET', '/websites', 'api_website_list'],
+    ['POST', '/websites', 'api_website_save'],
+    ['PUT', '/websites/{id}', 'api_website_save'],
+    ['POST', '/websites/{id}', 'api_website_save'],
+    ['DELETE', '/websites/{id}', 'api_website_delete'],
+    ['POST', '/websites/{id}/click', 'api_website_click'],
+
+    ['GET', '/goods', 'api_goods_list'],
+    ['GET', '/goods/{id}', 'api_goods_detail'],
+    ['POST', '/goods/{id}/buy', 'api_goods_buy'],
+
+    ['GET', '/messages', 'api_message_list'],
+    ['POST', '/messages', 'api_message_send'],
+
+    ['POST', '/feedback', 'api_feedback_create'],
+    ['GET', '/feedback', 'api_feedback_list'],
+];
+
+$allow = [];
+foreach ($routes as $route) {
+    $allow[$route[0]] = true;
+}
+
+$matched = false;
+foreach ($routes as $route) {
+    [$m, $pattern, $handler] = $route;
+    if ($m !== $method) {
+        continue;
+    }
+    $regex = '#^' . preg_replace('#\{(\w+)\}#', '(\d+)', $pattern) . '$#';
+    if (preg_match($regex, $path, $matches)) {
+        $matched = true;
+        array_shift($matches);
+        try {
+            $handler(...array_map('intval', $matches));
+        } catch (PDOException $ex) {
+            log_line('PDO ' . $ex->getMessage() . ' @ ' . $method . ' ' . $path);
+            json_fail('数据库繁忙，请稍后再试', 500, 500);
+        } catch (Throwable $ex) {
+            log_line('ERR ' . $ex->getMessage() . ' @ ' . $method . ' ' . $path . ':' . $ex->getLine());
+            json_fail('服务器开小差了：' . $ex->getMessage(), 500, 500);
+        }
+        break;
+    }
+}
+
+if (!$matched) {
+    json_fail('接口不存在：' . $method . ' ' . $path, 404, 404);
+}
