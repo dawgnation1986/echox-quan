@@ -11,6 +11,7 @@ require __DIR__ . '/api/interact.php';
 require __DIR__ . '/api/profile.php';
 require __DIR__ . '/api/personal.php';
 require __DIR__ . '/api/shop.php';
+require __DIR__ . '/api/social.php';
 require __DIR__ . '/api/misc.php';
 require __DIR__ . '/api/notify.php';
 
@@ -62,6 +63,7 @@ $routes = [
     ['POST', '/sources/{id}/favorite', 'api_favorite_toggle'],
     ['POST', '/sources/{id}/reward', 'api_source_reward'],
     ['GET', '/sources/{id}/rewards', 'api_source_rewards'],
+    ['POST', '/sources/{id}/buy', 'api_source_buy'],
 
     ['POST', '/comments/{id}/like', 'api_comment_like'],
 
@@ -74,8 +76,17 @@ $routes = [
     ['GET', '/me/sources', 'api_me_sources'],
     ['GET', '/me/favorites', 'api_favorite_list'],
     ['GET', '/me/orders', 'api_order_list'],
+    ['GET', '/purchases', 'api_purchase_list'],
 
     ['GET', '/users/{id}', 'api_user_detail'],
+    ['GET', '/users/{id}/profile', 'api_user_profile'],
+    ['GET', '/users/{id}/follows', 'api_user_follows'],
+    ['POST', '/users/{id}/follow', 'api_user_follow'],
+    ['POST', '/users/{id}/unfollow', 'api_user_unfollow'],
+
+    ['GET', '/dm/conversations', 'api_dm_conversations'],
+    ['GET', '/dm/{user_id}/messages', 'api_dm_messages'],
+    ['POST', '/dm/{user_id}/messages', 'api_dm_send'],
 
     ['GET', '/rank/users', 'api_rank_users'],
     ['GET', '/rank/sources', 'api_rank_sources'],

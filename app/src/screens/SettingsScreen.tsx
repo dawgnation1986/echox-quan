@@ -5,7 +5,7 @@ import React, { useEffect, useState } from 'react';
 import { Alert, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
-import { Api, ApiError, apiBase, getToken, setApiBase } from '../api';
+import { Api, ApiError, apiBase, getToken, isDebugMode, setApiBase } from '../api';
 import { useAuth } from '../auth';
 import { RootStackParamList } from '../navigation';
 import { colors, radius } from '../theme';
@@ -36,6 +36,23 @@ export function SettingsScreen() {
   const [oldPassword, setOldPassword] = useState('');
   const [newPassword, setNewPassword] = useState('');
   const [changing, setChanging] = useState(false);
+  const [devTaps, setDevTaps] = useState(0);
+  const [devUnlocked, setDevUnlocked] = useState(isDebugMode());
+
+  const tapVersion = () => {
+    if (devUnlocked) {
+      navigation.navigate('Debug');
+      return;
+    }
+    const next = devTaps + 1;
+    setDevTaps(next);
+    if (next >= 7) {
+      setDevUnlocked(true);
+      toast.show('开发者选项已解锁');
+    } else if (next >= 4) {
+      toast.show(`再点 ${7 - next} 次解锁开发者选项`);
+    }
+  };
 
   useEffect(() => {
     setBase(apiBase());
@@ -241,10 +258,12 @@ export function SettingsScreen() {
               </View>
               <Text style={[styles.headTitle, { color: t.text }]}>关于</Text>
             </View>
-            <View style={styles.infoRow}>
-              <Text style={[styles.infoLabel, { color: t.muted }]}>版本</Text>
-              <Text style={[styles.infoValue, { color: t.text }]}>Echox 源码社区 v{currentVersionName()}</Text>
-            </View>
+            <Press onPress={tapVersion} hitSlop={6}>
+              <View style={styles.infoRow}>
+                <Text style={[styles.infoLabel, { color: t.muted }]}>版本</Text>
+                <Text style={[styles.infoValue, { color: t.text }]}>Echox 源码社区 v{currentVersionName()}</Text>
+              </View>
+            </Press>
             <View style={styles.infoRow}>
               <Text style={[styles.infoLabel, { color: t.muted }]}>技术栈</Text>
               <Text style={[styles.infoValue, { color: t.text }]}>Expo + React Native</Text>
@@ -253,6 +272,34 @@ export function SettingsScreen() {
               <Text style={[styles.infoLabel, { color: t.muted }]}>服务端</Text>
               <Text style={[styles.infoValue, { color: t.text }]}>PHP 8.2 + MySQL 5.7</Text>
             </View>
+
+            <Press onPress={() => navigation.navigate('Legal', { doc: 'terms' })}>
+              <View style={[styles.infoRow, styles.linkInfoRow, { borderTopColor: t.line }]}>
+                <Text style={[styles.infoLabel, { color: t.text }]}>用户协议</Text>
+                <Ionicons name="chevron-forward" size={16} color={t.faint} />
+              </View>
+            </Press>
+            <Press onPress={() => navigation.navigate('Legal', { doc: 'privacy' })}>
+              <View style={[styles.infoRow, styles.linkInfoRow, { borderTopColor: t.line }]}>
+                <Text style={[styles.infoLabel, { color: t.text }]}>隐私政策</Text>
+                <Ionicons name="chevron-forward" size={16} color={t.faint} />
+              </View>
+            </Press>
+            <Press onPress={() => navigation.navigate('Legal', { doc: 'about' })}>
+              <View style={[styles.infoRow, styles.linkInfoRow, { borderTopColor: t.line }]}>
+                <Text style={[styles.infoLabel, { color: t.text }]}>关于 Echox</Text>
+                <Ionicons name="chevron-forward" size={16} color={t.faint} />
+              </View>
+            </Press>
+            {devUnlocked ? (
+              <Press onPress={() => navigation.navigate('Debug')}>
+                <View style={[styles.infoRow, styles.linkInfoRow, { borderTopColor: t.line }]}>
+                  <Text style={[styles.infoLabel, { color: t.accent }]}>开发者选项</Text>
+                  <Ionicons name="chevron-forward" size={16} color={t.faint} />
+                </View>
+              </Press>
+            ) : null}
+
             <View style={styles.linkRow}>
               <Press onPress={() => navigation.navigate('Feedback')} style={{ flex: 1 }}>
                 <View style={[styles.linkBtn, { backgroundColor: t.accentSoft, borderRadius: t.radius.control }]}>
@@ -351,6 +398,7 @@ const styles = StyleSheet.create({
     color: colors.ink,
   },
   infoRow: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', paddingVertical: 9 },
+  linkInfoRow: { borderTopWidth: StyleSheet.hairlineWidth },
   infoLabel: { fontSize: 12.5, color: colors.muted },
   infoValue: { fontSize: 12.5, fontWeight: '600', color: colors.ink, maxWidth: '62%', textAlign: 'right' },
   divider: { height: 1, backgroundColor: colors.line, marginVertical: 14 },

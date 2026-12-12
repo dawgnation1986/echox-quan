@@ -22,7 +22,8 @@
         "backgroundColor": "#2563eb"
       },
       "permissions": [
-        "INTERNET"
+        "INTERNET",
+        "POST_NOTIFICATIONS"
       ]
     },
     "ios": {
@@ -42,7 +43,8 @@
           "iCloudContainerEnvironment": "Production"
         }
       ],
-      "expo-font"
+      "expo-font",
+      "expo-notifications"
     ],
     "extra": {
       "apiPort": 8090

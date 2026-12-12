@@ -2,10 +2,10 @@ import { Ionicons } from '@expo/vector-icons';
 import { useFocusEffect, useNavigation } from '@react-navigation/native';
 import { NativeStackNavigationProp, NativeStackScreenProps } from '@react-navigation/native-stack';
 import React, { useCallback, useState } from 'react';
-import { RefreshControl, ScrollView, StyleSheet, Text, useWindowDimensions, View } from 'react-native';
+import { ActivityIndicator, RefreshControl, ScrollView, StyleSheet, Text, useWindowDimensions, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
-import { Api, SourceItem, User } from '../api';
+import { Api, ApiError, SourceItem, User } from '../api';
 import { useAuth } from '../auth';
 import { RootStackParamList } from '../navigation';
 import { colors, radius, shadow } from '../theme';
@@ -33,12 +33,21 @@ export function UserProfileScreen({ route }: Props) {
   const [loading, setLoading] = useState(true);
   const [failed, setFailed] = useState(false);
   const [refreshing, setRefreshing] = useState(false);
+  const [isSelf, setIsSelf] = useState(false);
+  const [following, setFollowing] = useState(false);
+  const [follows, setFollows] = useState(0);
+  const [fans, setFans] = useState(0);
+  const [followBusy, setFollowBusy] = useState(false);
   const cardWidth = (width - 40 - 14) / 2;
 
   const load = useCallback(async () => {
     try {
-      const data = await Api.userDetail(id);
-      setProfile(data.user as ProfileUser);
+      const [detail, social] = await Promise.all([Api.userDetail(id), Api.userProfile(id)]);
+      setProfile(detail.user as ProfileUser);
+      setIsSelf(social.is_self);
+      setFollowing(social.is_following);
+      setFollows(social.stats.follows ?? 0);
+      setFans(social.stats.fans ?? 0);
       setFailed(false);
     } catch {
       setFailed(true);
@@ -53,7 +62,7 @@ export function UserProfileScreen({ route }: Props) {
     }, [load]),
   );
 
-  const isMe = !!me && me.id === id;
+  const isMe = isSelf || (!!me && me.id === id);
   const sources = profile?.sources ?? [];
   const stats = [
     { label: '作品', value: profile?.source_count ?? sources.length },
@@ -61,6 +70,22 @@ export function UserProfileScreen({ route }: Props) {
     { label: '收藏', value: profile?.favorite_sum ?? 0 },
     { label: '热度', value: profile?.heat ?? 0 },
   ];
+
+  const toggleFollow = async () => {
+    if (!me) return navigation.navigate('Login');
+    if (followBusy) return;
+    setFollowBusy(true);
+    try {
+      const data = following ? await Api.unfollow(id) : await Api.follow(id);
+      setFollowing(data.following);
+      setFans(data.fans);
+      toast.show(data.following ? '已关注' : '已取消关注');
+    } catch (error) {
+      toast.show(error instanceof ApiError ? error.message : '操作失败');
+    } finally {
+      setFollowBusy(false);
+    }
+  };
 
   return (
     <View style={styles.root}>
@@ -116,7 +141,34 @@ export function UserProfileScreen({ route }: Props) {
                       <Text style={styles.editText}>编辑资料</Text>
                     </View>
                   </Press>
-                ) : null}
+                ) : (
+                  <View style={styles.actionRow}>
+                    <Press onPress={toggleFollow} disabled={followBusy}>
+                      <View style={[styles.followBtn, following && styles.followBtnActive]}>
+                        {followBusy ? (
+                          <ActivityIndicator size="small" color={following ? colors.muted : colors.white} />
+                        ) : (
+                          <>
+                            <Ionicons
+                              name={following ? 'checkmark' : 'add'}
+                              size={13}
+                              color={following ? colors.muted : colors.white}
+                            />
+                            <Text style={[styles.followText, following && { color: colors.muted }]}>
+                              {following ? '已关注' : '关注'}
+                            </Text>
+                          </>
+                        )}
+                      </View>
+                    </Press>
+                    <Press onPress={() => navigation.navigate('DM', { id, nickname: profile.nickname })}>
+                      <View style={styles.dmBtn}>
+                        <Ionicons name="chatbubble-ellipses-outline" size={13} color={colors.blueDark} />
+                        <Text style={styles.dmText}>私信</Text>
+                      </View>
+                    </Press>
+                  </View>
+                )}
               </View>
             </View>
           ) : null}
@@ -138,13 +190,39 @@ export function UserProfileScreen({ route }: Props) {
           <>
             <FadeIn>
               <View style={[styles.statCard, shadow.card]}>
-                {stats.map((item, index) => (
-                  <View key={item.label} style={styles.statItem}>
-                    <Text style={styles.statValue}>{formatCount(item.value)}</Text>
-                    <Text style={styles.statLabel}>{item.label}</Text>
-                    {index < stats.length - 1 ? <View style={styles.statDivider} /> : null}
-                  </View>
-                ))}
+                <View style={styles.statRow}>
+                  {stats.map((item, index) => (
+                    <View key={item.label} style={styles.statItem}>
+                      <Text style={styles.statValue}>{formatCount(item.value)}</Text>
+                      <Text style={styles.statLabel}>{item.label}</Text>
+                      {index < stats.length - 1 ? <View style={styles.statDivider} /> : null}
+                    </View>
+                  ))}
+                </View>
+                <View style={styles.statRowDivider} />
+                <View style={styles.statFollowRow}>
+                  <Press
+                    onPress={() => navigation.navigate('Follows', { id, type: 'following' })}
+                    style={styles.statFollowItem}
+                  >
+                    <View style={styles.statFollowInner}>
+                      <Text style={styles.statFollowValue}>{formatCount(follows)}</Text>
+                      <Text style={styles.statLabel}>关注</Text>
+                      <Ionicons name="chevron-forward" size={12} color={colors.faint} />
+                    </View>
+                  </Press>
+                  <View style={styles.statFollowDivider} />
+                  <Press
+                    onPress={() => navigation.navigate('Follows', { id, type: 'fans' })}
+                    style={styles.statFollowItem}
+                  >
+                    <View style={styles.statFollowInner}>
+                      <Text style={styles.statFollowValue}>{formatCount(fans)}</Text>
+                      <Text style={styles.statLabel}>粉丝</Text>
+                      <Ionicons name="chevron-forward" size={12} color={colors.faint} />
+                    </View>
+                  </Press>
+                </View>
               </View>
             </FadeIn>
 
@@ -213,8 +291,35 @@ const styles = StyleSheet.create({
   },
   editText: { fontSize: 11.5, fontWeight: '600', color: colors.blueDark },
 
-  statCard: {
+  actionRow: { flexDirection: 'row', alignItems: 'center', gap: 8, marginTop: 10 },
+  followBtn: {
     flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 3,
+    minWidth: 78,
+    backgroundColor: colors.blueDark,
+    paddingHorizontal: 14,
+    paddingVertical: 7,
+    borderRadius: radius.pill,
+  },
+  followBtnActive: { backgroundColor: colors.card, borderWidth: StyleSheet.hairlineWidth, borderColor: colors.line },
+  followText: { fontSize: 12, fontWeight: '700', color: colors.white },
+  dmBtn: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 4,
+    backgroundColor: colors.card,
+    paddingHorizontal: 14,
+    paddingVertical: 7,
+    borderRadius: radius.pill,
+    borderWidth: StyleSheet.hairlineWidth,
+    borderColor: colors.line,
+  },
+  dmText: { fontSize: 12, fontWeight: '700', color: colors.blueDark },
+
+  statCard: {
     marginHorizontal: 16,
     marginTop: 12,
     backgroundColor: colors.card,
@@ -223,6 +328,7 @@ const styles = StyleSheet.create({
     borderWidth: StyleSheet.hairlineWidth,
     borderColor: colors.line,
   },
+  statRow: { flexDirection: 'row' },
   statItem: { flex: 1, alignItems: 'center', gap: 4 },
   statValue: { fontSize: 16.5, fontWeight: '700', color: colors.ink },
   statLabel: { fontSize: 10.5, color: colors.faint },
@@ -234,6 +340,23 @@ const styles = StyleSheet.create({
     width: StyleSheet.hairlineWidth,
     backgroundColor: colors.line,
   },
+  statRowDivider: {
+    height: StyleSheet.hairlineWidth,
+    backgroundColor: colors.line,
+    marginHorizontal: 16,
+    marginTop: 14,
+  },
+  statFollowRow: { flexDirection: 'row', alignItems: 'center', marginTop: 4 },
+  statFollowItem: { flex: 1 },
+  statFollowInner: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 5,
+    paddingVertical: 8,
+  },
+  statFollowValue: { fontSize: 15, fontWeight: '700', color: colors.ink },
+  statFollowDivider: { width: StyleSheet.hairlineWidth, height: 16, backgroundColor: colors.line },
 
   sectionHead: {
     flexDirection: 'row',

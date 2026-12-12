@@ -84,7 +84,24 @@ function api_source_detail(int $id): void
     if (!$rows) {
         json_fail('源码不存在或已下架', 404, 404);
     }
-    json_ok(['source' => source_public($rows[0], true)]);
+    $viewer = current_user();
+    $viewerId = (int)($viewer['id'] ?? 0);
+    $isOwner = $viewerId > 0 && $viewerId === (int)$rows[0]['user_id'];
+    $item = source_public($rows[0], true);
+    $item['is_owner'] = $isOwner;
+    $item['purchased'] = $isOwner || source_paid_by($viewerId, $id);
+    json_ok(['source' => $item]);
+}
+
+/** 用户是否已购买某个付费源码 */
+function source_paid_by(int $userId, int $sourceId): bool
+{
+    if ($userId <= 0 || $sourceId <= 0) {
+        return false;
+    }
+    $stmt = db()->prepare('SELECT id FROM source_orders WHERE user_id = ? AND source_id = ? LIMIT 1');
+    $stmt->execute([$userId, $sourceId]);
+    return (bool)$stmt->fetch();
 }
 
 function api_source_create(): void
@@ -196,6 +213,10 @@ function api_source_download(int $id): void
         json_fail('源码不存在', 404, 404);
     }
     $user = current_user();
+    $viewerId = (int)($user['id'] ?? 0);
+    if ((int)$row['price'] > 0 && $viewerId !== (int)$row['user_id'] && !source_paid_by($viewerId, $id)) {
+        json_fail('请先购买该源码', 403, 403);
+    }
     db()->prepare('UPDATE sources SET download_count = download_count + 1 WHERE id = ?')->execute([$id]);
     db()->prepare('INSERT INTO downloads (user_id, source_id, created_at) VALUES (?, ?, NOW())')
         ->execute([(int)($user['id'] ?? 0), $id]);

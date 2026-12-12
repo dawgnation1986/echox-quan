@@ -58,6 +58,13 @@ export function alignApiScheme(url: string): string {
 export async function bootstrapApi(): Promise<void> {
   const savedBase = await AsyncStorage.getItem(BASE_KEY);
   const savedToken = await AsyncStorage.getItem(TOKEN_KEY);
+  debugMode = (await AsyncStorage.getItem(DEBUG_KEY)) === '1';
+  try {
+    const rawLogs = await AsyncStorage.getItem(LOG_KEY);
+    logs = rawLogs ? (JSON.parse(rawLogs) as ApiLog[]) : [];
+  } catch {
+    logs = [];
+  }
   const guess = guessBase();
   base = savedBase || guess;
   // 同一台调试主机的地址可能随启动模式变化（8090 直连 / 8081 代理），统一采用最新地址
@@ -111,7 +118,49 @@ type Options = {
   timeout?: number;
 };
 
-export async function request<T = any>(path: string, options: Options = {}): Promise<T> {
+/* ------------------------------------------------------------- 调试请求日志 */
+
+const DEBUG_KEY = 'echox:debug';
+const LOG_KEY = 'echox:api_logs';
+
+export type ApiLog = {
+  time: string;
+  method: string;
+  path: string;
+  status: number;
+  ms: number;
+  note?: string;
+};
+
+let debugMode = false;
+let logs: ApiLog[] = [];
+
+export function isDebugMode(): boolean {
+  return debugMode;
+}
+
+export async function setDebugMode(value: boolean): Promise<void> {
+  debugMode = value;
+  await AsyncStorage.setItem(DEBUG_KEY, value ? '1' : '0');
+}
+
+export function apiLogs(): ApiLog[] {
+  return logs.slice().reverse();
+}
+
+export async function clearApiLogs(): Promise<void> {
+  logs = [];
+  await AsyncStorage.removeItem(LOG_KEY);
+}
+
+function pushLog(entry: ApiLog) {
+  if (!debugMode) return;
+  logs.push(entry);
+  if (logs.length > 60) logs = logs.slice(-60);
+  AsyncStorage.setItem(LOG_KEY, JSON.stringify(logs)).catch(() => undefined);
+}
+
+async function requestInner<T = any>(path: string, options: Options = {}): Promise<T> {
   const headers: Record<string, string> = { Accept: 'application/json' };
   if (token) {
     headers.Authorization = `Bearer ${token}`;
@@ -176,6 +225,32 @@ export async function request<T = any>(path: string, options: Options = {}): Pro
   return json.data as T;
 }
 
+export async function request<T = any>(path: string, options: Options = {}): Promise<T> {
+  const started = Date.now();
+  const method = options.method || 'GET';
+  try {
+    const data = await requestInner<T>(path, options);
+    pushLog({
+      time: new Date().toLocaleTimeString(),
+      method,
+      path,
+      status: 200,
+      ms: Date.now() - started,
+    });
+    return data;
+  } catch (error: any) {
+    pushLog({
+      time: new Date().toLocaleTimeString(),
+      method,
+      path,
+      status: typeof error?.code === 'number' ? error.code : -1,
+      ms: Date.now() - started,
+      note: String(error?.message ?? ''),
+    });
+    throw error;
+  }
+}
+
 /* ------------------------------------------------------------------ types */
 
 export type User = {
@@ -229,6 +304,8 @@ export type SourceItem = {
   created_at: string;
   author: User;
   favorited: boolean;
+  purchased?: boolean;
+  is_owner?: boolean;
   file_size: number;
   detail?: string;
   screenshots?: string[];
@@ -304,6 +381,31 @@ export type ChatMessage = {
 
 export type Paged<T> = { list: T[]; total: number; has_more: boolean; page?: number; per?: number };
 
+export type PurchaseItem = {
+  order_id: number;
+  source_id: number;
+  title: string;
+  cover: string;
+  price: number;
+  created_at: string;
+};
+
+export type DMMessage = {
+  id: number;
+  from_id: number;
+  to_id: number;
+  content: string;
+  created_at: string;
+  read: boolean;
+};
+
+export type DMConversation = {
+  user: User;
+  last_message: string;
+  unread: number;
+  updated_at: string;
+};
+
 export type NoticeItem = {
   id: number;
   type: string;
@@ -368,6 +470,32 @@ export const Api = {
   myFavorites: () => request<{ list: SourceItem[]; total: number }>('/me/favorites'),
 
   myOrders: () => request<{ list: Order[] }>('/me/orders'),
+
+  userProfile: (id: number) =>
+    request<{ user: User; stats: Record<string, number>; is_following: boolean; is_self: boolean }>(
+      `/users/${id}/profile`,
+    ),
+
+  follow: (id: number) => request<{ following: boolean; fans: number }>(`/users/${id}/follow`, { method: 'POST' }),
+
+  unfollow: (id: number) =>
+    request<{ following: boolean; fans: number }>(`/users/${id}/unfollow`, { method: 'POST' }),
+
+  follows: (id: number, type: 'following' | 'fans', page = 1) =>
+    request<{ list: User[]; total: number }>(`/users/${id}/follows?type=${type}&page=${page}`),
+
+  dmConversations: () => request<{ list: DMConversation[] }>('/dm/conversations'),
+
+  dmMessages: (userId: number, afterId = 0) =>
+    request<{ list: DMMessage[]; user: User }>(`/dm/${userId}/messages?after_id=${afterId}`),
+
+  dmSend: (userId: number, content: string) =>
+    request<{ id: number }>(`/dm/${userId}/messages`, { method: 'POST', body: { content } }),
+
+  purchases: () => request<{ list: PurchaseItem[] }>('/purchases'),
+
+  buySource: (id: number) =>
+    request<{ order_id: number; coin: number; purchased: boolean }>(`/sources/${id}/buy`, { method: 'POST' }),
 
   userDetail: (id: number) => request<{ user: User }>(`/users/${id}`),
 

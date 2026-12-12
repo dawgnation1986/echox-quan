@@ -37,7 +37,7 @@ export function SourceDetailScreen() {
   const navigation = useNavigation<Nav>();
   const insets = useSafeAreaInsets();
   const toast = useToast();
-  const { user } = useAuth();
+  const { user, applyUser } = useAuth();
 
   const [source, setSource] = useState<SourceItem | null>(null);
   const [comments, setComments] = useState<Comment[]>([]);
@@ -45,6 +45,8 @@ export function SourceDetailScreen() {
   const [commentText, setCommentText] = useState('');
   const [sending, setSending] = useState(false);
   const [rewardOpen, setRewardOpen] = useState(false);
+  const [buyOpen, setBuyOpen] = useState(false);
+  const [buying, setBuying] = useState(false);
   const [busy, setBusy] = useState(false);
   const [commentFocused, setCommentFocused] = useState(false);
   const keyboardHeight = useKeyboardHeight();
@@ -102,15 +104,48 @@ export function SourceDetailScreen() {
     try {
       const data = await Api.downloadSource(source.id);
       setSource({ ...source, downloads: data.downloads });
-      const can = await Linking.canOpenURL(data.url);
-      if (!can) {
-        toast.show('下载地址无法打开：' + data.url);
-        return;
+      try {
+        const can = await Linking.canOpenURL(data.url);
+        if (!can) {
+          toast.show('下载地址无法打开：' + data.url);
+          return;
+        }
+        await Linking.openURL(data.url);
+        toast.show('已开始下载 ' + data.file_name);
+      } catch {
+        toast.show('打开下载链接失败，请稍后重试');
       }
-      await Linking.openURL(data.url);
-      toast.show('已开始下载 ' + data.file_name);
     } catch (error) {
       toast.show(error instanceof ApiError ? error.message : '下载失败');
+    }
+  };
+
+  // 免费源码、已购买、作者本人 → 直接下载；付费未购买 → 走购买流程
+  const needsBuy = !!source && source.price > 0 && !source.purchased && !source.is_owner;
+  const purchased = !!source?.purchased;
+
+  const openBuy = () => {
+    if (!user) return navigation.navigate('Login');
+    setBuyOpen(true);
+  };
+
+  const confirmBuy = async () => {
+    if (!source || buying) return;
+    if (!user) {
+      setBuyOpen(false);
+      return navigation.navigate('Login');
+    }
+    setBuying(true);
+    try {
+      const data = await Api.buySource(source.id);
+      setSource({ ...source, purchased: true });
+      applyUser({ ...user, coin: data.coin });
+      setBuyOpen(false);
+      toast.show('购买成功，可立即下载');
+    } catch (error) {
+      toast.show(error instanceof ApiError ? error.message : '购买失败');
+    } finally {
+      setBuying(false);
     }
   };
 
@@ -205,7 +240,15 @@ export function SourceDetailScreen() {
       >
         <FadeIn>
           <View style={[styles.hero, shadow.card]}>
-            <Image source={{ uri: source.cover }} style={styles.cover} contentFit="cover" transition={260} />
+            <View style={styles.coverWrap}>
+              <Image source={{ uri: source.cover }} style={styles.cover} contentFit="cover" transition={260} />
+              {purchased ? (
+                <View style={styles.ownedBadge}>
+                  <Ionicons name="checkmark-circle" size={11} color={colors.white} />
+                  <Text style={styles.ownedBadgeText}>已购买</Text>
+                </View>
+              ) : null}
+            </View>
             <View style={{ flex: 1 }}>
               <View style={styles.tagRow}>
                 <View style={styles.typeChip}>
@@ -215,8 +258,15 @@ export function SourceDetailScreen() {
                   <Text style={styles.versionText}>v{source.version}</Text>
                 </View>
                 {source.price > 0 ? (
-                  <View style={[styles.versionChip, { backgroundColor: '#fff7ed' }]}>
-                    <Text style={[styles.versionText, { color: '#c2410c' }]}>{source.price} 回生点</Text>
+                  <View style={[styles.versionChip, { backgroundColor: purchased ? '#ecfdf5' : '#fff7ed' }]}>
+                    <Text style={[styles.versionText, { color: purchased ? '#047857' : '#c2410c' }]}>
+                      {source.price} 回生点
+                    </Text>
+                  </View>
+                ) : null}
+                {purchased && source.price > 0 ? (
+                  <View style={[styles.versionChip, { backgroundColor: '#047857' }]}>
+                    <Text style={[styles.versionText, { color: colors.white }]}>已购买</Text>
                   </View>
                 ) : null}
               </View>
@@ -386,13 +436,60 @@ export function SourceDetailScreen() {
             </Text>
           </View>
         </Press>
-        <Press onPress={download} style={{ flex: 1 }}>
+        <Press onPress={needsBuy ? openBuy : download} style={{ flex: 1 }}>
           <View style={styles.downloadBtn}>
-            <Ionicons name="cloud-download-outline" size={18} color={colors.white} />
-            <Text style={styles.downloadText}>立即下载源码</Text>
+            <Ionicons
+              name={needsBuy ? 'cart-outline' : 'cloud-download-outline'}
+              size={18}
+              color={colors.white}
+            />
+            <Text style={styles.downloadText}>
+              {needsBuy ? `购买源码 · ${source.price} 回生点` : '下载源码'}
+            </Text>
           </View>
         </Press>
       </View>
+
+      <Modal visible={buyOpen} transparent animationType="fade" onRequestClose={() => setBuyOpen(false)}>
+        <View style={styles.modalMask}>
+          <Press style={StyleSheet.absoluteFill} onPress={() => (buying ? undefined : setBuyOpen(false))}>
+            <View />
+          </Press>
+          <View style={styles.sheet}>
+            <View style={styles.sheetHandle} />
+            <Text style={styles.sheetTitle}>购买源码</Text>
+            <Text style={styles.buySourceTitle} numberOfLines={2}>
+              {source.title}
+            </Text>
+            <View style={styles.buyRows}>
+              <View style={styles.buyRow}>
+                <Text style={styles.buyRowLabel}>源码价格</Text>
+                <Text style={styles.buyRowValue}>{source.price} 回生点</Text>
+              </View>
+              <View style={styles.buyRow}>
+                <Text style={styles.buyRowLabel}>当前余额</Text>
+                <Text style={styles.buyRowValue}>{user?.coin ?? 0} 回生点</Text>
+              </View>
+              <View style={styles.buyRow}>
+                <Text style={styles.buyRowLabel}>购买后余额</Text>
+                <Text style={styles.buyRowValueStrong}>{(user?.coin ?? 0) - source.price} 回生点</Text>
+              </View>
+            </View>
+            <Press onPress={confirmBuy} disabled={buying}>
+              <View style={styles.buyConfirm}>
+                {buying ? (
+                  <ActivityIndicator size="small" color={colors.white} />
+                ) : (
+                  <Text style={styles.buyConfirmText}>确认购买 · {source.price} 回生点</Text>
+                )}
+              </View>
+            </Press>
+            <Text style={styles.sheetCancel} onPress={() => (buying ? undefined : setBuyOpen(false))}>
+              取消
+            </Text>
+          </View>
+        </View>
+      </Modal>
 
       <Modal visible={rewardOpen} transparent animationType="fade" onRequestClose={() => setRewardOpen(false)}>
         <Press style={styles.modalMask} onPress={() => setRewardOpen(false)}>
@@ -482,7 +579,27 @@ const styles = StyleSheet.create({
     borderWidth: 1,
     borderColor: 'rgba(255,255,255,0.9)',
   },
-  cover: { width: 112, height: 148, borderRadius: radius.md, backgroundColor: colors.softBlue },
+  coverWrap: {
+    width: 112,
+    height: 148,
+    borderRadius: radius.md,
+    overflow: 'hidden',
+    backgroundColor: colors.softBlue,
+  },
+  cover: { width: '100%', height: '100%' },
+  ownedBadge: {
+    position: 'absolute',
+    left: 6,
+    top: 6,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 3,
+    backgroundColor: 'rgba(4,120,87,0.94)',
+    paddingHorizontal: 6,
+    paddingVertical: 3,
+    borderRadius: 6,
+  },
+  ownedBadgeText: { fontSize: 9.5, fontWeight: '800', color: colors.white },
   tagRow: { flexDirection: 'row', gap: 6, flexWrap: 'wrap' },
   typeChip: { backgroundColor: colors.softBlue, paddingHorizontal: 8, paddingVertical: 3, borderRadius: radius.pill },
   typeText: { fontSize: 10, fontWeight: '800', color: colors.blueDark },
@@ -667,4 +784,31 @@ const styles = StyleSheet.create({
   rewardAmount: { fontSize: 17, fontWeight: '800', color: colors.blueDark },
   rewardUnit: { fontSize: 10, color: colors.faint, marginTop: 2 },
   sheetCancel: { textAlign: 'center', fontSize: 13, color: colors.muted, marginTop: 20, fontWeight: '600' },
+
+  buySourceTitle: { fontSize: 14, fontWeight: '700', color: colors.ink, textAlign: 'center', marginTop: 10 },
+  buyRows: {
+    marginTop: 18,
+    backgroundColor: '#f6f8fc',
+    borderRadius: radius.md,
+    paddingHorizontal: 14,
+    paddingVertical: 4,
+  },
+  buyRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    paddingVertical: 10,
+  },
+  buyRowLabel: { fontSize: 12.5, color: colors.muted, fontWeight: '600' },
+  buyRowValue: { fontSize: 13, color: colors.ink, fontWeight: '700' },
+  buyRowValueStrong: { fontSize: 14.5, color: colors.blueDark, fontWeight: '800' },
+  buyConfirm: {
+    height: 48,
+    borderRadius: radius.md,
+    backgroundColor: colors.blueDark,
+    alignItems: 'center',
+    justifyContent: 'center',
+    marginTop: 18,
+  },
+  buyConfirmText: { color: colors.white, fontSize: 15, fontWeight: '800' },
 });

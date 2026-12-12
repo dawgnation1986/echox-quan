@@ -7,16 +7,22 @@ import { Animated, StyleSheet, Text, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { ChatScreen } from './screens/ChatScreen';
+import { ConversationsScreen } from './screens/ConversationsScreen';
+import { DebugScreen } from './screens/DebugScreen';
+import { DMScreen } from './screens/DMScreen';
 import { EditProfileScreen } from './screens/EditProfileScreen';
 import { FavoritesScreen } from './screens/FavoritesScreen';
 import { FeedbackScreen } from './screens/FeedbackScreen';
+import { FollowsScreen } from './screens/FollowsScreen';
 import { HomeScreen } from './screens/HomeScreen';
+import { LegalScreen } from './screens/LegalScreen';
 import { LoginScreen, RegisterScreen } from './screens/AuthScreens';
 import { MySourcesScreen } from './screens/MySourcesScreen';
 import { NotificationsScreen } from './screens/NotificationsScreen';
 import { NotesScreen } from './screens/NotesScreen';
 import { OrdersScreen } from './screens/OrdersScreen';
 import { ProfileScreen } from './screens/ProfileScreen';
+import { PurchasesScreen } from './screens/PurchasesScreen';
 import { PublishScreen } from './screens/PublishScreen';
 import { RankScreen } from './screens/RankScreen';
 import { SettingsScreen } from './screens/SettingsScreen';
@@ -42,10 +48,16 @@ export type RootStackParamList = {
   Rank: undefined;
   Feedback: undefined;
   Chat: undefined;
+  Conversations: undefined;
+  DM: { id: number; nickname?: string };
+  Follows: { id: number; type: 'following' | 'fans' };
+  Purchases: undefined;
   Settings: undefined;
   Notifications: undefined;
   EditProfile: undefined;
   UserProfile: { id: number };
+  Legal: { doc?: 'about' | 'terms' | 'privacy' } | undefined;
+  Debug: undefined;
 };
 
 export type TabParamList = {
@@ -211,10 +223,20 @@ export function AppNavigator() {
         <Stack.Screen name="Rank" component={RankScreen} />
         <Stack.Screen name="Feedback" component={FeedbackScreen} />
         <Stack.Screen name="Chat" component={ChatScreen} />
+        <Stack.Screen name="Conversations" component={ConversationsScreen} />
+        <Stack.Screen
+          name="DM"
+          component={DMScreen}
+          options={({ route }) => ({ title: route.params.nickname || '私信' })}
+        />
+        <Stack.Screen name="Follows" component={FollowsScreen} />
+        <Stack.Screen name="Purchases" component={PurchasesScreen} />
         <Stack.Screen name="Settings" component={SettingsScreen} />
         <Stack.Screen name="Notifications" component={NotificationsScreen} options={{ animation: 'fade_from_bottom' }} />
         <Stack.Screen name="EditProfile" component={EditProfileScreen} />
         <Stack.Screen name="UserProfile" component={UserProfileScreen} />
+        <Stack.Screen name="Legal" component={LegalScreen} />
+        <Stack.Screen name="Debug" component={DebugScreen} />
       </Stack.Navigator>
     </NavigationContainer>
   );

@@ -1,0 +1,322 @@
+<?php
+/**
+ * 社交：关注 / 私信 / 付费源码购买
+ */
+
+/** 取一个可用用户，不存在则 404 */
+function social_user(int $id): array
+{
+    $stmt = db()->prepare('SELECT * FROM users WHERE id = ? AND status = 1 LIMIT 1');
+    $stmt->execute([$id]);
+    $row = $stmt->fetch();
+    if (!$row) {
+        json_fail('用户不存在', 404, 404);
+    }
+    return $row;
+}
+
+function social_count(string $sql, array $params): int
+{
+    $stmt = db()->prepare($sql);
+    $stmt->execute($params);
+    return (int)($stmt->fetch()['c'] ?? 0);
+}
+
+function api_user_profile(int $id): void
+{
+    $row = social_user($id);
+    $viewer = current_user();
+    $viewerId = (int)($viewer['id'] ?? 0);
+    $brief = user_brief($row);
+    $brief['created_at'] = $row['created_at'];
+
+    $stats = [
+        'sources' => social_count('SELECT COUNT(*) AS c FROM sources WHERE user_id = ? AND status = 1', [$id]),
+        'downloads' => social_count('SELECT COUNT(*) AS c FROM downloads WHERE user_id = ?', [$id]),
+        'favorites' => social_count('SELECT COUNT(*) AS c FROM favorites WHERE user_id = ?', [$id]),
+        'heat' => (int)$row['heat'],
+        'follows' => social_count('SELECT COUNT(*) AS c FROM follows WHERE user_id = ?', [$id]),
+        'fans' => social_count('SELECT COUNT(*) AS c FROM follows WHERE target_id = ?', [$id]),
+    ];
+
+    $isFollowing = false;
+    if ($viewerId > 0 && $viewerId !== $id) {
+        $isFollowing = social_count('SELECT COUNT(*) AS c FROM follows WHERE user_id = ? AND target_id = ?', [$viewerId, $id]) > 0;
+    }
+
+    json_ok([
+        'user' => $brief,
+        'stats' => $stats,
+        'is_following' => $isFollowing,
+        'is_self' => $viewerId === $id,
+    ]);
+}
+
+function api_user_follow(int $id): void
+{
+    $user = require_user();
+    $uid = (int)$user['id'];
+    if ($uid === $id) {
+        json_fail('不能关注自己');
+    }
+    social_user($id);
+
+    $stmt = db()->prepare('INSERT IGNORE INTO follows (user_id, target_id, created_at) VALUES (?, ?, NOW())');
+    $stmt->execute([$uid, $id]);
+    if ($stmt->rowCount() > 0) {
+        notify(
+            $id,
+            'follow',
+            ($user['nickname'] ?: $user['username']) . ' 关注了你',
+            '快去他的主页看看吧',
+            0,
+            0,
+            $uid
+        );
+    }
+    json_ok([
+        'following' => true,
+        'fans' => social_count('SELECT COUNT(*) AS c FROM follows WHERE target_id = ?', [$id]),
+    ], '已关注');
+}
+
+function api_user_unfollow(int $id): void
+{
+    $user = require_user();
+    db()->prepare('DELETE FROM follows WHERE user_id = ? AND target_id = ?')->execute([(int)$user['id'], $id]);
+    json_ok([
+        'following' => false,
+        'fans' => social_count('SELECT COUNT(*) AS c FROM follows WHERE target_id = ?', [$id]),
+    ], '已取消关注');
+}
+
+function api_user_follows(int $id): void
+{
+    social_user($id);
+    [$page, $per, $offset] = page_meta();
+    $type = (string)input('type', 'following');
+    if ($type === 'fans') {
+        $total = social_count('SELECT COUNT(*) AS c FROM follows WHERE target_id = ?', [$id]);
+        $sql = 'SELECT u.* FROM follows f INNER JOIN users u ON u.id = f.user_id
+                WHERE f.target_id = ? AND u.status = 1
+                ORDER BY f.id DESC LIMIT ' . $offset . ',' . $per;
+    } else {
+        $total = social_count('SELECT COUNT(*) AS c FROM follows WHERE user_id = ?', [$id]);
+        $sql = 'SELECT u.* FROM follows f INNER JOIN users u ON u.id = f.target_id
+                WHERE f.user_id = ? AND u.status = 1
+                ORDER BY f.id DESC LIMIT ' . $offset . ',' . $per;
+    }
+    $stmt = db()->prepare($sql);
+    $stmt->execute([$id]);
+    json_ok([
+        'list' => array_map('user_brief', $stmt->fetchAll()),
+        'total' => $total,
+        'page' => $page,
+        'per' => $per,
+        'has_more' => $offset + $per < $total,
+    ]);
+}
+
+function api_dm_conversations(): void
+{
+    $user = require_user();
+    $uid = (int)$user['id'];
+    $stmt = db()->prepare(
+        'SELECT m.id, m.content, m.created_at,
+                u.id AS user_id, u.username AS user_username, u.nickname AS user_nickname,
+                u.avatar AS user_avatar, u.bio AS user_bio, u.coin AS user_coin,
+                u.heat AS user_heat, u.vip_level AS user_vip
+         FROM direct_messages m
+         INNER JOIN (
+            SELECT MAX(id) AS mid FROM direct_messages
+            WHERE from_id = ? OR to_id = ?
+            GROUP BY IF(from_id = ?, to_id, from_id)
+         ) t ON t.mid = m.id
+         INNER JOIN users u ON u.id = IF(m.from_id = ?, m.to_id, m.from_id)
+         ORDER BY m.id DESC LIMIT 50'
+    );
+    $stmt->execute([$uid, $uid, $uid, $uid]);
+    $rows = $stmt->fetchAll();
+
+    $unreadStmt = db()->prepare(
+        'SELECT from_id, COUNT(*) AS c FROM direct_messages
+         WHERE to_id = ? AND read_at IS NULL GROUP BY from_id'
+    );
+    $unreadStmt->execute([$uid]);
+    $unread = [];
+    foreach ($unreadStmt->fetchAll() as $r) {
+        $unread[(int)$r['from_id']] = (int)$r['c'];
+    }
+
+    $list = [];
+    foreach ($rows as $r) {
+        $otherId = (int)$r['user_id'];
+        $list[] = [
+            'user' => user_brief([
+                'id' => $r['user_id'],
+                'username' => $r['user_username'],
+                'nickname' => $r['user_nickname'],
+                'avatar' => $r['user_avatar'],
+                'bio' => $r['user_bio'],
+                'coin' => $r['user_coin'],
+                'heat' => $r['user_heat'],
+                'vip_level' => $r['user_vip'],
+            ]),
+            'last_message' => body_preview((string)$r['content'], 60),
+            'unread' => $unread[$otherId] ?? 0,
+            'updated_at' => $r['created_at'],
+        ];
+    }
+    json_ok(['list' => $list]);
+}
+
+function api_dm_messages(int $userId): void
+{
+    $user = require_user();
+    $uid = (int)$user['id'];
+    $other = social_user($userId);
+    $afterId = max(0, int_input('after_id'));
+
+    db()->prepare('UPDATE direct_messages SET read_at = NOW() WHERE to_id = ? AND from_id = ? AND read_at IS NULL')
+        ->execute([$uid, $userId]);
+
+    $stmt = db()->prepare(
+        'SELECT * FROM direct_messages
+         WHERE ((from_id = ? AND to_id = ?) OR (from_id = ? AND to_id = ?)) AND id > ?
+         ORDER BY id ASC LIMIT 200'
+    );
+    $stmt->execute([$uid, $userId, $userId, $uid, $afterId]);
+    $list = [];
+    foreach ($stmt->fetchAll() as $r) {
+        $list[] = [
+            'id' => (int)$r['id'],
+            'from_id' => (int)$r['from_id'],
+            'to_id' => (int)$r['to_id'],
+            'content' => $r['content'],
+            'created_at' => $r['created_at'],
+            'read' => $r['read_at'] !== null,
+        ];
+    }
+    json_ok(['list' => $list, 'user' => user_brief($other)]);
+}
+
+function api_dm_send(int $userId): void
+{
+    $user = require_user();
+    $uid = (int)$user['id'];
+    if ($uid === $userId) {
+        json_fail('不能给自己发私信');
+    }
+    social_user($userId);
+    $content = trim((string)input('content'));
+    if ($content === '') {
+        json_fail('私信内容不能为空');
+    }
+    if (mb_strlen($content) > 500) {
+        json_fail('私信最多 500 字');
+    }
+    db()->prepare('INSERT INTO direct_messages (from_id, to_id, content, created_at) VALUES (?, ?, ?, NOW())')
+        ->execute([$uid, $userId, $content]);
+    $messageId = (int)db()->lastInsertId();
+    notify(
+        $userId,
+        'message',
+        ($user['nickname'] ?: $user['username']) . ' 给你发了私信',
+        body_preview($content, 40),
+        0,
+        0,
+        $uid
+    );
+    json_ok(['id' => $messageId], '已发送');
+}
+
+function api_purchase_list(): void
+{
+    $user = require_user();
+    $stmt = db()->prepare(
+        'SELECT o.id AS order_id, o.source_id, o.price, o.created_at, s.title, s.cover
+         FROM source_orders o INNER JOIN sources s ON s.id = o.source_id
+         WHERE o.user_id = ? ORDER BY o.id DESC LIMIT 100'
+    );
+    $stmt->execute([(int)$user['id']]);
+    $list = [];
+    foreach ($stmt->fetchAll() as $r) {
+        $list[] = [
+            'order_id' => (int)$r['order_id'],
+            'source_id' => (int)$r['source_id'],
+            'title' => $r['title'],
+            'cover' => upload_url($r['cover']),
+            'price' => (int)$r['price'],
+            'created_at' => $r['created_at'],
+        ];
+    }
+    json_ok(['list' => $list]);
+}
+
+function api_source_buy(int $id): void
+{
+    $user = require_user();
+    $uid = (int)$user['id'];
+    $stmt = db()->prepare('SELECT * FROM sources WHERE id = ? AND status = 1 LIMIT 1');
+    $stmt->execute([$id]);
+    $source = $stmt->fetch();
+    if (!$source) {
+        json_fail('源码不存在', 404, 404);
+    }
+    $price = (int)$source['price'];
+    if ($price <= 0) {
+        json_fail('该源码免费');
+    }
+    if ((int)$source['user_id'] === $uid) {
+        json_fail('不能购买自己的源码');
+    }
+
+    $orderStmt = db()->prepare('SELECT id FROM source_orders WHERE user_id = ? AND source_id = ? LIMIT 1');
+    $orderStmt->execute([$uid, $id]);
+    $order = $orderStmt->fetch();
+    if ($order) {
+        $coinStmt = db()->prepare('SELECT coin FROM users WHERE id = ? LIMIT 1');
+        $coinStmt->execute([$uid]);
+        json_ok([
+            'order_id' => (int)$order['id'],
+            'coin' => (int)($coinStmt->fetch()['coin'] ?? 0),
+            'purchased' => true,
+        ], '你已购买过该源码');
+    }
+
+    $orderId = 0;
+    $newCoin = 0;
+    db()->beginTransaction();
+    try {
+        $lock = db()->prepare('SELECT coin FROM users WHERE id = ? FOR UPDATE');
+        $lock->execute([$uid]);
+        $coin = (int)($lock->fetch()['coin'] ?? 0);
+        if ($coin < $price) {
+            db()->rollBack();
+            json_fail('回生点不足，还差 ' . ($price - $coin));
+        }
+        db()->prepare('INSERT INTO source_orders (user_id, source_id, price, status, created_at) VALUES (?,?,?,1,NOW())')
+            ->execute([$uid, $id, $price]);
+        $orderId = (int)db()->lastInsertId();
+        db()->prepare('UPDATE users SET coin = coin - ? WHERE id = ?')->execute([$price, $uid]);
+        db()->commit();
+        $newCoin = $coin - $price;
+    } catch (Throwable $ex) {
+        if (db()->inTransaction()) {
+            db()->rollBack();
+        }
+        error_log('source buy fail: ' . $ex->getMessage());
+        json_fail('购买失败，请稍后再试', 500, 500);
+    }
+
+    notify(
+        (int)$source['user_id'],
+        'order',
+        '有用户购买了你的源码',
+        '《' . body_preview((string)$source['title'], 30) . '》 +' . $price . ' 回生点',
+        $id,
+        0,
+        $uid
+    );
+    json_ok(['order_id' => $orderId, 'coin' => $newCoin, 'purchased' => true], '购买成功，已解锁下载');
+}
