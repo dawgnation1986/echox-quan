@@ -26,6 +26,7 @@
             <table>
                 <thead>
                 <tr>
+                    <th>头像</th>
                     <th>用户</th>
                     <th>回生点</th>
                     <th>人气</th>
@@ -39,6 +40,13 @@
                 <tbody>
                 @forelse ($rows as $row)
                     <tr>
+                        <td>
+                            @if (!empty($avatarUrls[$row->id]))
+                                <img class="avatar-sm" src="{{ $avatarUrls[$row->id] }}" alt="{{ $row->nickname ?: $row->username }} 的头像" loading="lazy">
+                            @else
+                                <span class="avatar-sm" aria-hidden="true">{{ mb_substr($row->nickname ?: $row->username, 0, 1) }}</span>
+                            @endif
+                        </td>
                         <td>
                             <a class="cell-title" href="/admin/users/{{ $row->id }}">{{ $row->nickname ?: $row->username }}</a>
                             <div class="cell-sub">ID {{ $row->id }} · {{ $row->username }}</div>
@@ -68,7 +76,7 @@
                         </td>
                     </tr>
                 @empty
-                    <tr><td colspan="8"><div class="empty">没有匹配的用户</div></td></tr>
+                    <tr><td colspan="9"><div class="empty">没有匹配的用户</div></td></tr>
                 @endforelse
                 </tbody>
             </table>

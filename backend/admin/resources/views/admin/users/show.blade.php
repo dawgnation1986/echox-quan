@@ -4,6 +4,40 @@
 @section('subtitle', 'ID {{ $user->id }} · {{ $user->username }}')
 
 @section('content')
+    <div class="card profile-card">
+        @if ($avatarUrl !== '')
+            <a class="profile-avatar" href="{{ $avatarUrl }}" target="_blank" rel="noopener" title="在新标签页查看原图">
+                <img src="{{ $avatarUrl }}" alt="{{ $user->nickname ?: $user->username }} 的头像">
+            </a>
+        @else
+            <span class="profile-avatar" aria-hidden="true">{{ mb_substr($user->nickname ?: $user->username, 0, 1) }}</span>
+        @endif
+        <div class="profile-meta">
+            <div class="profile-name">{{ $user->nickname ?: $user->username }}</div>
+            <div class="profile-sub">账号 {{ $user->username }} · ID {{ $user->id }}</div>
+            <div>
+                @if ((int)$user->status === 1)
+                    <span class="badge green">正常</span>
+                @else
+                    <span class="badge red">封禁</span>
+                @endif
+                @if ((int)$user->vip_level > 0)
+                    <span class="badge blue">VIP{{ $user->vip_level }}</span>
+                @endif
+                @if ($avatarUrl === '')
+                    <span class="badge">未上传头像</span>
+                @endif
+            </div>
+        </div>
+        <div class="profile-actions">
+            <form method="post" action="/admin/users/{{ $user->id }}/avatar"
+                  onsubmit="return confirm('确认重置该用户头像？用户需要重新上传。');">
+                @csrf
+                <button class="btn btn-light btn-sm" type="submit">重置头像</button>
+            </form>
+        </div>
+    </div>
+
     <div class="detail-grid">
         <div>
             <div class="card">
@@ -108,7 +142,8 @@
                     </span>
                 </div>
                 <div class="kv"><span>回生点</span><span>{{ $user->coin }}</span></div>
-                <div class="kv"><span>人气 / VIP</span><span>{{ $user->heat }} / {{ $user->vip_level }}</span></div>
+                <div class="kv"><span>热度</span><span>{{ $user->heat }}</span></div>
+                <div class="kv"><span>VIP 等级</span><span>{{ (int)$user->vip_level > 0 ? 'VIP' . $user->vip_level : '普通用户' }}</span></div>
                 <div class="kv"><span>连续签到</span><span>{{ $user->sign_streak }} 天</span></div>
                 <div class="kv"><span>注册时间</span><span>{{ $user->created_at }}</span></div>
 
@@ -118,6 +153,7 @@
                 <div class="kv"><span>收藏</span><span>{{ $stat['favorites'] }}</span></div>
                 <div class="kv"><span>订单</span><span>{{ $stat['orders'] }}</span></div>
                 <div class="kv"><span>笔记</span><span>{{ $stat['notes'] }}</span></div>
+                <div class="kv"><span>未读通知</span><span>{{ $stat['unread'] }}</span></div>
             </div>
 
             <div class="card">

@@ -23,6 +23,7 @@ Route::prefix('admin')->middleware('admin.auth')->name('admin.')->group(function
     Route::post('/users/{id}/coin', [UserController::class, 'coin'])->name('users.coin')->whereNumber('id');
     Route::post('/users/{id}/ban', [UserController::class, 'ban'])->name('users.ban')->whereNumber('id');
     Route::post('/users/{id}/password', [UserController::class, 'resetPassword'])->name('users.password')->whereNumber('id');
+    Route::post('/users/{id}/avatar', [UserController::class, 'resetAvatar'])->name('users.avatar')->whereNumber('id');
     Route::post('/users/{id}/notify', [UserController::class, 'notify'])->name('users.notify')->whereNumber('id');
     Route::post('/users/{id}/delete', [UserController::class, 'destroy'])->name('users.delete')->whereNumber('id');
 

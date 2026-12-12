@@ -188,6 +188,8 @@ export function Avatar({
           style={{ width: size, height: size }}
           contentFit="cover"
           transition={200}
+          cachePolicy="memory-disk"
+          recyclingKey={source}
           onError={() => setFailedUri(source)}
         />
       ) : (

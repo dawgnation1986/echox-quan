@@ -44,6 +44,19 @@ trait AdminOps
         ]);
     }
 
+    /** users.avatar 存的是相对路径（如 avatars/xxx.jpg），真实文件由接口服务的 /uploads/ 提供 */
+    protected function uploadUrl(string $path): string
+    {
+        $path = trim($path);
+        if ($path === '') {
+            return '';
+        }
+        if (preg_match('#^https?://#i', $path)) {
+            return $path;
+        }
+        return rtrim((string)config('app.api_base'), '/') . '/uploads/' . ltrim($path, '/');
+    }
+
     protected function configSet(string $key, string $value): void
     {
         DB::table('app_config')->updateOrInsert(

@@ -140,6 +140,30 @@ tbody tr:hover td { background: #fbfdff; }
 .nowrap { white-space: nowrap; }
 .actions { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
 
+/* ---------------- 用户头像 ---------------- */
+.avatar-sm {
+    width: 40px; height: 40px; border-radius: 50%; flex: 0 0 auto;
+    object-fit: cover; overflow: hidden; display: inline-flex;
+    align-items: center; justify-content: center;
+    background: var(--blue-soft); color: var(--blue-dark);
+    border: 1px solid var(--line); font-size: 15px; font-weight: 700;
+}
+.profile-card { display: flex; align-items: center; gap: 18px; flex-wrap: wrap; }
+.profile-avatar {
+    width: 96px; height: 96px; border-radius: 50%; flex: 0 0 auto;
+    overflow: hidden; display: inline-flex; align-items: center; justify-content: center;
+    background: var(--blue-soft); color: var(--blue-dark);
+    border: 1px solid var(--line); font-size: 32px; font-weight: 800;
+    text-decoration: none;
+}
+.profile-avatar img { width: 100%; height: 100%; object-fit: cover; display: block; }
+.profile-avatar:hover { border-color: #c9d7f2; }
+.profile-meta { flex: 1 1 240px; min-width: 0; display: flex; flex-direction: column; gap: 6px; }
+.profile-name { font-size: 16px; font-weight: 800; color: var(--ink); }
+.profile-sub { font-size: 11.5px; color: var(--faint); }
+.profile-meta .badge + .badge { margin-left: 6px; }
+.profile-actions { flex: 0 0 auto; display: flex; gap: 8px; flex-wrap: wrap; }
+
 /* ---------------- 徽标 ---------------- */
 .badge {
     display: inline-flex; align-items: center; gap: 4px;
@@ -324,6 +348,13 @@ textarea { resize: vertical; min-height: 74px; }
     .kv { flex-wrap: wrap; word-break: break-word; }
     .kv span:last-child { text-align: left; }
     .mono { word-break: break-all; }
+
+    /* --- 用户头像 / 资料卡 --- */
+    .profile-card { gap: 14px; }
+    .profile-avatar { width: 76px; height: 76px; font-size: 26px; }
+    .profile-meta { flex: 1 1 100%; }
+    .profile-actions { flex: 1 1 100%; }
+    .profile-actions form, .profile-actions .btn { width: 100%; }
 }
 
 @media (max-width: 600px) {

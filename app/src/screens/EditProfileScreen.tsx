@@ -128,6 +128,8 @@ export function EditProfileScreen() {
                     style={styles.avatarImage}
                     contentFit="cover"
                     transition={220}
+                    cachePolicy="memory-disk"
+                    recyclingKey={avatarUri}
                     onError={() => setFailedAvatar(avatarUri)}
                   />
                 ) : (

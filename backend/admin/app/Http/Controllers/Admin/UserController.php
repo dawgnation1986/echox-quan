@@ -42,7 +42,12 @@ class UserController extends Controller
             ->groupBy('user_id')
             ->pluck('c', 'user_id');
 
-        return view('admin.users.index', compact('rows', 'pager', 'keyword', 'status', 'sourceCounts'));
+        $avatarUrls = [];
+        foreach ($rows as $row) {
+            $avatarUrls[$row->id] = $this->uploadUrl((string)$row->avatar);
+        }
+
+        return view('admin.users.index', compact('rows', 'pager', 'keyword', 'status', 'sourceCounts', 'avatarUrls'));
     }
 
     public function show(int $id)
@@ -50,18 +55,39 @@ class UserController extends Controller
         $user = DB::table('users')->where('id', $id)->first();
         abort_if(!$user, 404);
 
+        $unread = 0;
+        try {
+            $unread = DB::table('notifications')->where('user_id', $id)->where('is_read', 0)->count();
+        } catch (\Throwable $e) {
+            $unread = 0;
+        }
+
         $stat = [
             'sources' => DB::table('sources')->where('user_id', $id)->count(),
             'comments' => DB::table('comments')->where('user_id', $id)->count(),
             'favorites' => DB::table('favorites')->where('user_id', $id)->count(),
             'orders' => DB::table('orders')->where('user_id', $id)->count(),
             'notes' => DB::table('notes')->where('user_id', $id)->count(),
+            'unread' => $unread,
         ];
         $sources = DB::table('sources')->where('user_id', $id)->orderByDesc('id')->limit(10)->get();
         $orders = DB::table('orders')->where('user_id', $id)->orderByDesc('id')->limit(10)->get();
         $notifications = DB::table('notifications')->where('user_id', $id)->orderByDesc('id')->limit(10)->get();
+        $avatarUrl = $this->uploadUrl((string)$user->avatar);
 
-        return view('admin.users.show', compact('user', 'stat', 'sources', 'orders', 'notifications'));
+        return view('admin.users.show', compact('user', 'stat', 'sources', 'orders', 'notifications', 'avatarUrl'));
+    }
+
+    public function resetAvatar(Request $request, int $id)
+    {
+        $user = DB::table('users')->where('id', $id)->first();
+        abort_if(!$user, 404);
+
+        DB::table('users')->where('id', $id)->update(['avatar' => '']);
+        $this->pushNotify($id, 'system', '头像已被重置', '你的头像已被管理员重置，可在个人中心重新上传');
+        $this->logAction($request, '重置用户头像', "用户 #{$id} " . ($user->username ?? '') . '，原头像 ' . ((string)$user->avatar !== '' ? $user->avatar : '空'));
+
+        return back()->with('ok', '该用户头像已重置，已通知用户重新上传');
     }
 
     public function update(Request $request, int $id)
