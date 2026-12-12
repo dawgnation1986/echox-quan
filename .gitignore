@@ -12,10 +12,10 @@ Thumbs.db
 # local database instance / runtime data
 .mysql/
 .cache/
-storage/uploads/*
-!storage/uploads/.gitkeep
-storage/mail.log
-storage/logs/
+backend/storage/uploads/*
+!backend/storage/uploads/.gitkeep
+backend/storage/mail.log
+backend/storage/logs/
 
 # reference snapshots (not part of the project)
 _ref/
@@ -25,12 +25,12 @@ _ref_*.html
 .tools/
 
 # admin panel runtime
-admin/.env
-admin/vendor/
-admin/storage/*.key
-admin/storage/logs/*.log
-admin/storage/framework/cache/data/*
-admin/storage/framework/sessions/*
-admin/storage/framework/views/*
-admin/bootstrap/cache/*.php
-admin/public/releases/*.apk
+backend/admin/.env
+backend/admin/vendor/
+backend/admin/storage/*.key
+backend/admin/storage/logs/*.log
+backend/admin/storage/framework/cache/data/*
+backend/admin/storage/framework/sessions/*
+backend/admin/storage/framework/views/*
+backend/admin/bootstrap/cache/*.php
+backend/admin/public/releases/*.apk

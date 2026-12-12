@@ -23,7 +23,7 @@ if (-not (Test-Path (Join-Path $app 'node_modules\@expo\ngrok'))) {
 # 隧道模式需要后端也能被外网访问，这里同时检查本机 API 是否在跑
 $api = Get-NetTCPConnection -LocalPort 8090 -State Listen -ErrorAction SilentlyContinue
 if (-not $api) {
-    Write-Host '提示：API 还没启动，先执行 scripts\start-api.ps1（或 server\start.bat）' -ForegroundColor Yellow
+    Write-Host '提示：API 还没启动，先执行 scripts\start-api.ps1' -ForegroundColor Yellow
 }
 
 Write-Host 'Expo 隧道启动中…手机用 Expo Go 扫二维码即可' -ForegroundColor Cyan
