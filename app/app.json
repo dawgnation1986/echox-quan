@@ -52,6 +52,14 @@
         {
           "locationWhenInUsePermission": "允许 Echox 使用定位，自动填写收货地址的省市区。"
         }
+      ],
+      [
+        "expo-build-properties",
+        {
+          "android": {
+            "buildArchs": ["arm64-v8a", "armeabi-v7a"]
+          }
+        }
       ]
     ],
     "extra": {
