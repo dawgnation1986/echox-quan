@@ -24,6 +24,10 @@ _ref_*.html
 # local toolchain (composer.phar etc.)
 .tools/
 
+# expo prebuild 生成的原生工程（CI 里重新生成）
+app/android/
+app/ios/
+
 # admin panel runtime
 backend/admin/.env
 backend/admin/vendor/
