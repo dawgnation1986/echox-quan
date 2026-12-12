@@ -67,6 +67,13 @@ export function OrdersScreen() {
         title="账单"
         subtitle={user ? `${list.length} 笔订单 · ${logs.length} 条流水` : undefined}
         onBack={() => navigation.goBack()}
+        right={
+          <Press onPress={() => navigation.navigate('CustomerService')} hitSlop={8}>
+            <View style={styles.serviceBtn}>
+              <Ionicons name="headset-outline" size={17} color={colors.blueDark} />
+            </View>
+          </Press>
+        }
       />
 
       <View style={styles.tabs}>
@@ -115,33 +122,44 @@ export function OrdersScreen() {
           ) : (
             <FadeIn>
               {list.map((item) => (
-                <View key={item.id} style={[styles.card, shadow.card]}>
-                  <View style={styles.head}>
-                    <Text style={styles.orderNo}>订单号 {item.order_no}</Text>
-                    <View style={[styles.status, item.status === 0 ? styles.statusPending : styles.statusDone]}>
-                      <Text style={[styles.statusText, item.status === 0 ? { color: '#b45309' } : { color: '#047857' }]}>
-                        {item.status_text}
-                      </Text>
+                <Press key={item.id} onPress={() => navigation.navigate('OrderDetail', { id: item.id })}>
+                  <View style={[styles.card, shadow.card]}>
+                    <View style={styles.head}>
+                      <Text style={styles.orderNo}>订单号 {item.order_no}</Text>
+                      <View style={[styles.status, item.status === 0 ? styles.statusPending : styles.statusDone]}>
+                        <Text style={[styles.statusText, item.status === 0 ? { color: '#b45309' } : { color: '#047857' }]}>
+                          {item.status_text}
+                        </Text>
+                      </View>
                     </View>
-                  </View>
-                  <View style={styles.body}>
-                    <Image source={{ uri: item.cover }} style={styles.cover} contentFit="cover" />
-                    <View style={{ flex: 1 }}>
-                      <Text style={styles.name} numberOfLines={1}>
-                        {item.goods_name}
-                      </Text>
-                      <Text style={styles.meta}>数量 x{item.quantity}</Text>
-                      <Text style={styles.meta} numberOfLines={1}>
-                        收货：{item.contact} · {item.address}
-                      </Text>
-                      <View style={styles.priceRow}>
-                        <Ionicons name="logo-bitcoin" size={12} color="#b45309" />
-                        <Text style={styles.price}>{item.amount} 回生点</Text>
-                        <Text style={styles.time}>{timeAgo(item.created_at)}</Text>
+                    <View style={styles.body}>
+                      <Image source={{ uri: item.cover }} style={styles.cover} contentFit="cover" />
+                      <View style={{ flex: 1 }}>
+                        <Text style={styles.name} numberOfLines={1}>
+                          {item.goods_name}
+                        </Text>
+                        <Text style={styles.meta}>数量 x{item.quantity}</Text>
+                        <Text style={styles.meta} numberOfLines={1}>
+                          收货：{item.contact} · {item.address}
+                        </Text>
+                        {item.tracking_no ? (
+                          <Text style={styles.tracking} numberOfLines={1}>
+                            物流：{item.express_company ? `${item.express_company} ` : ''}
+                            {item.tracking_no}
+                          </Text>
+                        ) : null}
+                        <View style={styles.priceRow}>
+                          <Ionicons name="logo-bitcoin" size={12} color="#b45309" />
+                          <Text style={styles.price}>{item.amount} 回生点</Text>
+                          <View style={styles.detailRow}>
+                            <Text style={styles.detailText}>查看详情</Text>
+                            <Ionicons name="chevron-forward" size={11} color={colors.blueDark} />
+                          </View>
+                        </View>
                       </View>
                     </View>
                   </View>
-                </View>
+                </Press>
               ))}
             </FadeIn>
           )
@@ -249,6 +267,17 @@ const styles = StyleSheet.create({
   priceRow: { flexDirection: 'row', alignItems: 'center', gap: 4, marginTop: 6 },
   price: { fontSize: 12, fontWeight: '800', color: '#b45309' },
   time: { fontSize: 10, color: colors.faint, marginLeft: 'auto' },
+  tracking: { fontSize: 10.5, color: '#1d4ed8', marginTop: 4, fontWeight: '600' },
+  detailRow: { flexDirection: 'row', alignItems: 'center', gap: 2, marginLeft: 'auto' },
+  detailText: { fontSize: 10, fontWeight: '700', color: colors.blueDark },
+  serviceBtn: {
+    width: 34,
+    height: 34,
+    borderRadius: 12,
+    backgroundColor: '#eef4ff',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
 
   summaryRow: { flexDirection: 'row', gap: 10, marginBottom: 14 },
   summaryCard: { flex: 1, backgroundColor: colors.white, borderRadius: radius.lg, padding: 12 },

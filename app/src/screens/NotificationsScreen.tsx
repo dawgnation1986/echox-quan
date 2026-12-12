@@ -78,9 +78,11 @@ function NoticeRow({ item, onPress }: { item: NoticeItem; onPress: () => void })
             <View style={styles.metaRow}>
               <Text style={[styles.typeText, { color: conf.tint }]}>{conf.label}</Text>
               <Text style={[styles.time, { color: t.faint }]}>{timeAgo(item.created_at)}</Text>
-              {item.source_id > 0 ? (
+              {item.order_id > 0 || item.source_id > 0 ? (
                 <View style={styles.linkRow}>
-                  <Text style={[styles.link, { color: t.accent }]}>查看源码</Text>
+                  <Text style={[styles.link, { color: t.accent }]}>
+                    {item.order_id > 0 ? '查看订单' : '查看源码'}
+                  </Text>
                   <Ionicons name="chevron-forward" size={11} color={t.accent} />
                 </View>
               ) : null}
@@ -155,7 +157,9 @@ export function NotificationsScreen() {
       setUnread((prev) => Math.max(0, prev - 1));
       Api.readNotifications(item.id).catch(() => undefined);
     }
-    if (item.source_id > 0) {
+    if (item.order_id > 0) {
+      navigation.navigate('OrderDetail', { id: item.order_id });
+    } else if (item.source_id > 0) {
       navigation.navigate('SourceDetail', { id: item.source_id });
     } else if (item.type === 'order') {
       navigation.navigate('Orders');

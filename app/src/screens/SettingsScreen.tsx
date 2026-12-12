@@ -300,6 +300,15 @@ export function SettingsScreen() {
                 <Ionicons name="chevron-forward" size={16} color={t.faint} />
               </View>
             </Press>
+            <Press onPress={() => navigation.navigate('CustomerService')}>
+              <View style={[styles.infoRow, styles.linkInfoRow, { borderTopColor: t.line }]}>
+                <View>
+                  <Text style={[styles.infoLabel, { color: t.text }]}>联系客服</Text>
+                  <Text style={[styles.infoSub, { color: t.faint }]}>选择自己的订单咨询发货与售后</Text>
+                </View>
+                <Ionicons name="chevron-forward" size={16} color={t.faint} />
+              </View>
+            </Press>
             <View style={styles.linkRow}>
               <Press onPress={() => navigation.navigate('Feedback')} style={{ flex: 1 }}>
                 <View style={[styles.linkBtn, { backgroundColor: t.accentSoft, borderRadius: t.radius.control }]}>

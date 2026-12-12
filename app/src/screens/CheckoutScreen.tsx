@@ -29,7 +29,7 @@ export function CheckoutScreen() {
   const [pickerOpen, setPickerOpen] = useState(false);
   const [quantity, setQuantity] = useState(1);
   const [submitting, setSubmitting] = useState(false);
-  const [done, setDone] = useState<{ order_no: string; amount: number } | null>(null);
+  const [done, setDone] = useState<{ order_id: number; order_no: string; amount: number } | null>(null);
 
   const load = useCallback(async () => {
     try {
@@ -66,7 +66,7 @@ export function CheckoutScreen() {
     setSubmitting(true);
     try {
       const data = await Api.buyGoods(goods.id, { quantity, address_id: selected.id });
-      setDone({ order_no: data.order_no, amount: data.amount });
+      setDone({ order_id: data.order_id, order_no: data.order_no, amount: data.amount });
       await refresh();
     } catch (error) {
       toast.show(error instanceof ApiError ? error.message : '兑换失败');
@@ -103,11 +103,22 @@ export function CheckoutScreen() {
                 </Text>
               </View>
             </View>
-            <Btn label="查看我的订单" onPress={() => navigation.navigate('Orders')} style={{ marginTop: 20 }} />
+            <Btn
+              label="查看订单详情"
+              onPress={() => navigation.replace('OrderDetail', { id: done.order_id })}
+              style={{ marginTop: 20 }}
+            />
+            <Btn
+              label="联系客服"
+              variant="ghost"
+              icon="headset-outline"
+              onPress={() => navigation.replace('CustomerService', { orderId: done.order_id })}
+              style={{ marginTop: 10 }}
+            />
             <Btn
               label="返回商城"
               variant="ghost"
-              onPress={() => navigation.goBack()}
+              onPress={() => navigation.navigate('Shop')}
               style={{ marginTop: 10 }}
             />
           </View>

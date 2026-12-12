@@ -35,6 +35,14 @@
                     <input type="checkbox" name="update_force" value="1" @checked($config['update_force'] === '1')>
                     强制更新
                 </label>
+                <div class="field">
+                    <label>GitHub 仓库（APP 会优先读取这里的 Releases）</label>
+                    <input type="text" name="update_github_repo" value="{{ $config['update_github_repo'] }}" placeholder="owner/repo">
+                </div>
+                <p class="muted" style="line-height:1.7;">
+                    APP 启动时优先检测 GitHub 最新 Release（tag 形如 v1.1.0，附件为 APK），
+                    检测不到或新版本低于这里配置的版本时，再使用上面的后台更新配置。
+                </p>
 
                 <div class="section-title">加速镜像</div>
                 <label class="check" style="margin-bottom:10px;">
@@ -74,6 +82,46 @@
                     用于后台显示用户头像与源码封面，留空则回退到 ECHOX_API_BASE 或默认 http://127.0.0.1:8090。
                 </p>
                 <button class="btn" type="submit">保存接口地址</button>
+            </div>
+
+            <div class="card">
+                <div class="card-head">
+                    <h2>客服设置</h2>
+                    <span class="hint">APP 订单详情与「联系客服」页面展示</span>
+                </div>
+                <div class="form-row">
+                    <div class="field">
+                        <label>客服名称</label>
+                        <input type="text" name="service_title" value="{{ $config['service_title'] }}" placeholder="Echox 官方客服">
+                    </div>
+                    <div class="field">
+                        <label>服务时间</label>
+                        <input type="text" name="service_hours" value="{{ $config['service_hours'] }}" placeholder="每天 9:00 - 22:00">
+                    </div>
+                </div>
+                <div class="field">
+                    <label>客服说明</label>
+                    <textarea name="service_desc" style="min-height:70px;">{{ $config['service_desc'] }}</textarea>
+                </div>
+                <div class="form-row">
+                    <div class="field">
+                        <label>客服 QQ</label>
+                        <input type="text" name="service_qq" value="{{ $config['service_qq'] }}" placeholder="例如 123456789">
+                    </div>
+                    <div class="field">
+                        <label>客服微信</label>
+                        <input type="text" name="service_wechat" value="{{ $config['service_wechat'] }}" placeholder="例如 echox-service">
+                    </div>
+                </div>
+                <div class="field">
+                    <label>客服链接（可选，填写后 APP 优先打开）</label>
+                    <input type="text" name="service_link" value="{{ $config['service_link'] }}" placeholder="https://...">
+                </div>
+                <div class="field">
+                    <label>选择订单页提示语</label>
+                    <input type="text" name="service_notice" value="{{ $config['service_notice'] }}" placeholder="请选择需要咨询的订单，客服会按订单号为你处理">
+                </div>
+                <button class="btn" type="submit">保存客服设置</button>
             </div>
         </form>
 

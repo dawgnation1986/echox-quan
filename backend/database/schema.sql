@@ -201,6 +201,8 @@ CREATE TABLE `orders` (
   `status` TINYINT NOT NULL DEFAULT 0,
   `address` VARCHAR(255) NOT NULL DEFAULT '',
   `contact` VARCHAR(60) NOT NULL DEFAULT '',
+  `express_company` VARCHAR(30) NOT NULL DEFAULT '',
+  `tracking_no` VARCHAR(64) NOT NULL DEFAULT '',
   `created_at` DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
   PRIMARY KEY (`id`),
   UNIQUE KEY `uk_order_no` (`order_no`),

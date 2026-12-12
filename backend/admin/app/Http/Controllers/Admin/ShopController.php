@@ -84,15 +84,28 @@ class ShopController extends Controller
         if (!in_array($status, [0, 1, 2, 3], true)) {
             return back()->with('err', '订单状态不合法');
         }
-        DB::table('orders')->where('id', $id)->update(['status' => $status]);
+        $express = mb_substr(trim((string)$request->input('express_company')), 0, 30);
+        $tracking = mb_substr(trim((string)$request->input('tracking_no')), 0, 64);
+
+        DB::table('orders')->where('id', $id)->update([
+            'status' => $status,
+            'express_company' => $express,
+            'tracking_no' => $tracking,
+        ]);
         $labels = [0 => '待发货', 1 => '已发货', 2 => '已完成', 3 => '已取消'];
+        $content = '订单 ' . $order->order_no . ' · ' . $order->goods_name;
+        if ($tracking !== '') {
+            $content .= ' · ' . ($express !== '' ? $express . ' ' : '') . $tracking;
+        }
         $this->pushNotify(
             (int)$order->user_id,
             'order',
             '订单状态更新：' . $labels[$status],
-            '订单 ' . $order->order_no . ' · ' . $order->goods_name
+            $content,
+            0,
+            $id
         );
         $this->logAction($request, '订单状态', $order->order_no . ' -> ' . $labels[$status]);
-        return back()->with('ok', '订单状态已更新为' . $labels[$status]);
+        return back()->with('ok', '订单已更新为' . $labels[$status]);
     }
 }

@@ -76,6 +76,8 @@ $routes = [
     ['GET', '/me/sources', 'api_me_sources'],
     ['GET', '/me/favorites', 'api_favorite_list'],
     ['GET', '/me/orders', 'api_order_list'],
+    ['GET', '/orders/{id}', 'api_order_detail'],
+    ['GET', '/service', 'api_service_config'],
     ['GET', '/me/coin-logs', 'api_coin_logs'],
     ['GET', '/me/downloads', 'api_me_downloads'],
     ['GET', '/addresses', 'api_address_list'],

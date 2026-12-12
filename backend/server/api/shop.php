@@ -75,7 +75,39 @@ function api_goods_buy(int $goodsId): void
     db()->prepare('UPDATE goods SET stock = stock - ? WHERE id = ?')->execute([$quantity, $goodsId]);
     db()->prepare('UPDATE users SET coin = coin - ? WHERE id = ?')->execute([$amount, (int)$user['id']]);
     coin_log((int)$user['id'], 'shop', '兑换「' . body_preview((string)$goods['name'], 20) . '」x' . $quantity, -$amount, (int)$user['coin'] - $amount);
+    notify(
+        (int)$user['id'],
+        'order',
+        '兑换成功，等待发货',
+        '订单 ' . $orderNo . ' · ' . body_preview((string)$goods['name'], 20) . ' x' . $quantity,
+        0,
+        0,
+        0,
+        $orderId
+    );
     json_ok(['order_id' => $orderId, 'order_no' => $orderNo, 'amount' => $amount], '兑换成功，订单已提交');
+}
+
+/** 订单统一的输出结构（列表与详情共用） */
+function order_public(array $r): array
+{
+    return [
+        'id' => (int)$r['id'],
+        'order_no' => $r['order_no'],
+        'goods_id' => (int)$r['goods_id'],
+        'goods_name' => $r['goods_name'],
+        'cover' => upload_url($r['cover']),
+        'price' => (int)$r['price'],
+        'quantity' => (int)$r['quantity'],
+        'amount' => (int)$r['amount'],
+        'status' => (int)$r['status'],
+        'status_text' => ['待发货', '已发货', '已完成', '已取消'][(int)$r['status']] ?? '待发货',
+        'address' => $r['address'],
+        'contact' => $r['contact'],
+        'express_company' => $r['express_company'] ?? '',
+        'tracking_no' => $r['tracking_no'] ?? '',
+        'created_at' => $r['created_at'],
+    ];
 }
 
 function api_order_list(): void
@@ -85,22 +117,36 @@ function api_order_list(): void
     $stmt->execute([(int)$user['id']]);
     $list = [];
     foreach ($stmt->fetchAll() as $r) {
-        $list[] = [
-            'id' => (int)$r['id'],
-            'order_no' => $r['order_no'],
-            'goods_name' => $r['goods_name'],
-            'cover' => upload_url($r['cover']),
-            'price' => (int)$r['price'],
-            'quantity' => (int)$r['quantity'],
-            'amount' => (int)$r['amount'],
-            'status' => (int)$r['status'],
-            'status_text' => ['待发货', '已发货', '已完成'][(int)$r['status']] ?? '待发货',
-            'address' => $r['address'],
-            'contact' => $r['contact'],
-            'created_at' => $r['created_at'],
-        ];
+        $list[] = order_public($r);
     }
     json_ok(['list' => $list]);
+}
+
+/** 订单详情：只能查看自己的订单 */
+function api_order_detail(int $id): void
+{
+    $user = require_user();
+    $stmt = db()->prepare('SELECT * FROM orders WHERE id = ? AND user_id = ? LIMIT 1');
+    $stmt->execute([$id, (int)$user['id']]);
+    $order = $stmt->fetch();
+    if (!$order) {
+        json_fail('订单不存在或已被删除', 404, 404);
+    }
+    json_ok(['order' => order_public($order)]);
+}
+
+/** 客服配置：公开，未配置联系方式时前端只展示提示 */
+function api_service_config(): void
+{
+    json_ok([
+        'title' => app_config('service_title', 'Echox 官方客服'),
+        'desc' => app_config('service_desc', '下单、发货、物流与售后问题都可以联系我们'),
+        'hours' => app_config('service_hours', ''),
+        'qq' => app_config('service_qq', ''),
+        'wechat' => app_config('service_wechat', ''),
+        'link' => app_config('service_link', ''),
+        'notice' => app_config('service_notice', '请选择需要咨询的订单，客服会按订单号为你处理'),
+    ]);
 }
 
 function api_goods_detail(int $id): void

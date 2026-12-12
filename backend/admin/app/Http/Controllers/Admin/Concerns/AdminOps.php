@@ -26,7 +26,7 @@ trait AdminOps
     }
 
     /** 站内通知（与 APP 端 notifications 表一致） */
-    protected function pushNotify(int $userId, string $type, string $title, string $content = '', int $sourceId = 0): void
+    protected function pushNotify(int $userId, string $type, string $title, string $content = '', int $sourceId = 0, int $orderId = 0): void
     {
         if ($userId <= 0) {
             return;
@@ -39,6 +39,7 @@ trait AdminOps
             'content' => mb_substr($content, 0, 255),
             'source_id' => $sourceId,
             'comment_id' => 0,
+            'order_id' => $orderId,
             'is_read' => 0,
             'created_at' => now(),
         ]);

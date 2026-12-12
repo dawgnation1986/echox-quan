@@ -343,15 +343,16 @@ function notify(
     string $content = '',
     int $sourceId = 0,
     int $commentId = 0,
-    int $actorId = 0
+    int $actorId = 0,
+    int $orderId = 0
 ): void {
     if ($userId <= 0 || $userId === $actorId) {
         return;
     }
     try {
         db()->prepare(
-            'INSERT INTO notifications (user_id, actor_id, type, title, content, source_id, comment_id, created_at)
-             VALUES (?,?,?,?,?,?,?,NOW())'
+            'INSERT INTO notifications (user_id, actor_id, type, title, content, source_id, comment_id, order_id, created_at)
+             VALUES (?,?,?,?,?,?,?,?,NOW())'
         )->execute([
             $userId,
             $actorId,
@@ -360,6 +361,7 @@ function notify(
             mb_substr($content, 0, 255),
             $sourceId,
             $commentId,
+            $orderId,
         ]);
     } catch (Throwable $ex) {
         log_line('notify fail: ' . $ex->getMessage());

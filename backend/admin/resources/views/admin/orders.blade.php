@@ -41,6 +41,9 @@
                         <td style="max-width:220px;">
                             <div class="cell-sub">{{ $row->contact ?: '—' }}</div>
                             <div class="cell-sub">{{ $row->address ?: '—' }}</div>
+                            @if (!empty($row->tracking_no))
+                                <div class="cell-sub">物流：{{ $row->express_company }} {{ $row->tracking_no }}</div>
+                            @endif
                         </td>
                         <td>
                             <span class="badge {{ $labels[(int)$row->status][1] ?? '' }}">{{ $labels[(int)$row->status][0] ?? '未知' }}</span>
@@ -49,14 +52,20 @@
                         <td>
                             <form class="inline-form" method="post" action="/admin/orders/{{ $row->id }}/status">
                                 @csrf
-                                <div class="field" style="flex:0 1 110px;">
+                                <div class="field" style="flex:0 1 100px;">
                                     <select name="status">
                                         @foreach ($labels as $value => $meta)
                                             <option value="{{ $value }}" @selected((int)$row->status === $value)>{{ $meta[0] }}</option>
                                         @endforeach
                                     </select>
                                 </div>
-                                <button class="btn btn-sm" type="submit">更新</button>
+                                <div class="field" style="flex:0 1 100px;">
+                                    <input type="text" name="express_company" value="{{ $row->express_company }}" placeholder="快递公司">
+                                </div>
+                                <div class="field" style="flex:0 1 150px;">
+                                    <input type="text" name="tracking_no" value="{{ $row->tracking_no }}" placeholder="运单号">
+                                </div>
+                                <button class="btn btn-sm" type="submit">保存</button>
                             </form>
                         </td>
                     </tr>

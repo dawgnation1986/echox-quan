@@ -1,10 +1,10 @@
 name: Android Release
 
 # 推送到 main（且改动 app 目录）或手动触发时：
-# 1. 版本号自动递增：version=1.0.<run_number>，versionCode=<run_number>（构建时写入 app.json，不污染仓库）
+# 1. 版本号自动递增：version=1.1.<run_number>，versionCode=10100+<run_number>（构建时写入 app.json，不污染仓库）
 # 2. 构建 release APK
-# 3. 构建成功后创建 Release 并上传 APK
-# 4. 配置了 Secrets 时自动回调 /api/app/release-hook，APP 启动即可检测到更新
+# 3. 构建成功后创建 Release 并上传 APK（APP 启动会优先检测 GitHub Releases）
+# 4. 配置了 Secrets 时自动回调 /api/app/release-hook，后台版本配置与 GitHub 保持一致
 
 on:
   push:
@@ -29,6 +29,8 @@ jobs:
         working-directory: app
     env:
       ECHOX_API_BASE: ${{ secrets.ECHOX_API_BASE }}
+      # 写入安装包默认接口地址，避免退出 APP 后找不到后端
+      EXPO_PUBLIC_API_BASE: ${{ secrets.ECHOX_API_BASE }}
       ECHOX_RELEASE_TOKEN: ${{ secrets.ECHOX_RELEASE_TOKEN }}
 
     steps:
@@ -39,8 +41,8 @@ jobs:
         id: version
         working-directory: .
         run: |
-          NAME="1.0.${{ github.run_number }}"
-          CODE="${{ github.run_number }}"
+          NAME="1.1.${{ github.run_number }}"
+          CODE="$((10100 + ${{ github.run_number }}))"
           node -e "const fs=require('fs');const f='app/app.json';const j=JSON.parse(fs.readFileSync(f,'utf8'));j.expo.version='$NAME';j.expo.android.versionCode=$CODE;fs.writeFileSync(f,JSON.stringify(j,null,2)+'\n');"
           echo "name=$NAME" >> "$GITHUB_OUTPUT"
           echo "code=$CODE" >> "$GITHUB_OUTPUT"

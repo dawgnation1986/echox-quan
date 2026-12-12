@@ -88,6 +88,14 @@ class SystemController extends Controller
             'mirror_urls' => $this->configGet('mirror_urls', '[]'),
             'release_hook_token' => $this->configGet('release_hook_token', ''),
             'api_base' => $this->configGet('api_base', ''),
+            'update_github_repo' => $this->configGet('update_github_repo', 'dawgnation1986/echox-quan'),
+            'service_title' => $this->configGet('service_title', 'Echox 官方客服'),
+            'service_desc' => $this->configGet('service_desc', ''),
+            'service_hours' => $this->configGet('service_hours', ''),
+            'service_qq' => $this->configGet('service_qq', ''),
+            'service_wechat' => $this->configGet('service_wechat', ''),
+            'service_link' => $this->configGet('service_link', ''),
+            'service_notice' => $this->configGet('service_notice', ''),
         ];
         $mirrors = json_decode($config['mirror_urls'], true);
         $mirrorText = is_array($mirrors) ? implode("\n", $mirrors) : '';
@@ -110,6 +118,14 @@ class SystemController extends Controller
         $this->configSet('update_force', $request->boolean('update_force') ? '1' : '0');
         $this->configSet('mirror_enabled', $request->boolean('mirror_enabled') ? '1' : '0');
         $this->configSet('release_hook_token', trim((string)$request->input('release_hook_token', '')));
+
+        $githubRepo = trim((string)$request->input('update_github_repo', ''));
+        $this->configSet('update_github_repo', $githubRepo !== '' ? $githubRepo : 'dawgnation1986/echox-quan');
+
+        $serviceKeys = ['service_title', 'service_desc', 'service_hours', 'service_qq', 'service_wechat', 'service_link', 'service_notice'];
+        foreach ($serviceKeys as $key) {
+            $this->configSet($key, mb_substr(trim((string)$request->input($key, '')), 0, 200));
+        }
 
         $lines = preg_split('/\r\n|\r|\n/', (string)$request->input('mirror_urls', ''));
         $mirrors = [];

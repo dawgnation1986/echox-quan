@@ -1,8 +1,10 @@
 import AsyncStorage from '@react-native-async-storage/async-storage';
-import Constants from 'expo-constants';
 import { Ionicons } from '@expo/vector-icons';
-import React, { useCallback, useEffect, useMemo, useState } from 'react';
-import { Linking, Modal, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
+import Constants from 'expo-constants';
+import * as FileSystem from 'expo-file-system/legacy';
+import * as IntentLauncher from 'expo-intent-launcher';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { AppState, Linking, Modal, Platform, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
 
 import { Api, AppVersion } from './api';
 import { colors } from './theme';
@@ -96,19 +98,25 @@ export function mirrorLabel(prefix: string): string {
 
 export type UpdateResult = { info: AppVersion; hasUpdate: boolean };
 
-/** GitHub 仓库：后台不可用或没配版本时，直接从 Releases 兜底检测 */
+/** GitHub 仓库：后台没配置时使用这个默认仓库 */
 const GITHUB_REPO = 'dawgnation1986/echox-quan';
 
-function parseGithubCode(tag: string): number {
-  const matched = tag.match(/v?(\d+)\.(\d+)\.(\d+)/i);
-  return matched ? Number(matched[3]) : 0;
+/** 版本号统一换算成可比较的构建号：1.1.0 -> 10100 */
+function semverCode(name: string): number {
+  const matched = String(name).match(/(\d+)\.(\d+)\.(\d+)/);
+  return matched ? Number(matched[1]) * 10000 + Number(matched[2]) * 100 + Number(matched[3]) : 0;
 }
 
-async function checkGithubUpdate(): Promise<AppVersion | null> {
+/** 当前安装包用于比较 GitHub 版本的构建号 */
+function currentCompareCode(): number {
+  return Math.max(currentVersionCode(), semverCode(currentVersionName()));
+}
+
+async function checkGithubUpdate(repo = GITHUB_REPO): Promise<AppVersion | null> {
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), 8000);
   try {
-    const res = await fetch(`https://api.github.com/repos/${GITHUB_REPO}/releases/latest`, {
+    const res = await fetch(`https://api.github.com/repos/${repo}/releases/latest`, {
       headers: { Accept: 'application/vnd.github+json' },
       signal: controller.signal,
     });
@@ -123,7 +131,8 @@ async function checkGithubUpdate(): Promise<AppVersion | null> {
       String(item.name ?? '').toLowerCase().endsWith('.apk'),
     );
     if (!tag || !apk?.browser_download_url) return null;
-    const code = parseGithubCode(tag);
+    const code = semverCode(tag);
+    if (code <= 0) return null;
     return {
       enabled: true,
       latest_code: code,
@@ -131,7 +140,7 @@ async function checkGithubUpdate(): Promise<AppVersion | null> {
       notes: String(json.body ?? '').slice(0, 400),
       apk_url: apk.browser_download_url,
       force: false,
-      has_update: code > currentVersionCode(),
+      has_update: code > currentCompareCode(),
       mirror_enabled: true,
       mirrors: BUILTIN_MIRRORS,
       server_time: new Date().toISOString(),
@@ -143,7 +152,10 @@ async function checkGithubUpdate(): Promise<AppVersion | null> {
   }
 }
 
-/** 检查更新（服务端优先，取不到时回落 GitHub Releases，并缓存镜像列表） */
+/**
+ * 检查更新：GitHub 最新 Release 优先，其次使用后台配置的版本。
+ * 后台仍然可以强制更新、下发镜像线路与自定义仓库。
+ */
 export async function checkAppUpdate(): Promise<UpdateResult> {
   let info: AppVersion | null = null;
   try {
@@ -154,12 +166,24 @@ export async function checkAppUpdate(): Promise<UpdateResult> {
   } catch {
     info = null;
   }
+
+  const github = await checkGithubUpdate(
+    String(info?.github_repo ?? '').trim() || GITHUB_REPO,
+  );
+  if (github?.has_update) {
+    const force = Boolean(info?.force && info?.has_update);
+    return {
+      info: {
+        ...github,
+        force,
+        mirror_enabled: info?.mirror_enabled !== false,
+        mirrors: info?.mirrors?.length ? info.mirrors : github.mirrors,
+      },
+      hasUpdate: true,
+    };
+  }
   if (info?.has_update && info.apk_url) {
     return { info, hasUpdate: true };
-  }
-  const github = await checkGithubUpdate();
-  if (github?.has_update) {
-    return { info: github, hasUpdate: true };
   }
   if (!info) {
     throw new Error('暂时无法连接更新服务，请稍后再试');
@@ -167,13 +191,56 @@ export async function checkAppUpdate(): Promise<UpdateResult> {
   return { info, hasUpdate: false };
 }
 
-/** 打开更新下载：套用当前选中的加速镜像 */
-export async function openUpdate(info: AppVersion): Promise<void> {
-  const url = await applyMirror(info.apk_url);
-  await Linking.openURL(url);
+/* -------------------------------------------------------------- 应用内下载 */
+
+const DL_KEY = (code: number) => `echox:update_dl_${code}`;
+
+type SavedDownload = {
+  url: string;
+  fileUri: string;
+  resumeData?: string;
+  percent?: number;
+};
+
+async function readSavedDownload(code: number): Promise<SavedDownload | null> {
+  try {
+    const raw = await AsyncStorage.getItem(DL_KEY(code));
+    if (!raw) return null;
+    const data = JSON.parse(raw) as SavedDownload;
+    if (!data?.fileUri) return null;
+    const info = await FileSystem.getInfoAsync(data.fileUri);
+    return info.exists ? data : null;
+  } catch {
+    return null;
+  }
+}
+
+async function clearSavedDownload(code: number): Promise<void> {
+  await AsyncStorage.removeItem(DL_KEY(code)).catch(() => undefined);
+}
+
+/** 调起系统安装器（Android 需要用户允许安装未知应用） */
+async function installApk(fileUri: string): Promise<void> {
+  if (Platform.OS !== 'android') {
+    await Linking.openURL(fileUri);
+    return;
+  }
+  const contentUri = await FileSystem.getContentUriAsync(fileUri);
+  await IntentLauncher.startActivityAsync('android.intent.action.VIEW', {
+    data: contentUri,
+    type: 'application/vnd.android.package-archive',
+    flags: 1,
+  });
 }
 
 /* ------------------------------------------------------------------ 弹窗 */
+
+type Phase = 'idle' | 'downloading' | 'paused' | 'done' | 'error';
+
+function formatSize(bytes: number): string {
+  if (!bytes || bytes <= 0) return '0 MB';
+  return `${(bytes / 1024 / 1024).toFixed(1)} MB`;
+}
 
 export function UpdateModal({
   info,
@@ -184,9 +251,41 @@ export function UpdateModal({
 }) {
   const [active, setActive] = useState(DIRECT);
   const [mirrors, setMirrors] = useState<string[]>([]);
+  const [phase, setPhase] = useState<Phase>('idle');
+  const [percent, setPercent] = useState(0);
+  const [written, setWritten] = useState(0);
+  const [total, setTotal] = useState(0);
+  const [tip, setTip] = useState('');
+  const [saved, setSaved] = useState<SavedDownload | null>(null);
+  const [apkUri, setApkUri] = useState('');
+
+  const taskRef = useRef<FileSystem.DownloadResumable | null>(null);
+  const activeRef = useRef(DIRECT);
+  const pausedRef = useRef(false);
+  const percentRef = useRef(0);
+
+  useEffect(() => {
+    activeRef.current = active;
+  }, [active]);
+
+  useEffect(() => {
+    percentRef.current = percent;
+  }, [percent]);
 
   useEffect(() => {
     if (!info) return;
+    setPhase('idle');
+    setPercent(0);
+    setWritten(0);
+    setTotal(0);
+    setTip('');
+    setSaved(null);
+    setApkUri('');
+    pausedRef.current = false;
+    readSavedDownload(info.latest_code).then((data) => {
+      setSaved(data);
+      if (data?.percent) setPercent(data.percent);
+    });
     (async () => {
       const [custom, server, current] = await Promise.all([
         loadCustomMirrors(),
@@ -199,6 +298,27 @@ export function UpdateModal({
     })();
   }, [info]);
 
+  // 切到后台时自动暂停并保存断点，下次打开可以继续
+  useEffect(() => {
+    const sub = AppState.addEventListener('change', async (next) => {
+      if (next === 'active' || !taskRef.current || !info) return;
+      const task = taskRef.current;
+      pausedRef.current = true;
+      try {
+        const state = await task.pauseAsync();
+        await AsyncStorage.setItem(
+          DL_KEY(info.latest_code),
+          JSON.stringify({ ...state, percent: percentRef.current }),
+        );
+        setSaved({ ...state, percent: percentRef.current });
+        setPhase('paused');
+      } catch {
+        // 暂停失败时保持当前状态
+      }
+    });
+    return () => sub.remove();
+  }, [info]);
+
   if (!info) return null;
 
   const choose = async (prefix: string) => {
@@ -206,8 +326,96 @@ export function UpdateModal({
     await saveActiveMirror(prefix);
   };
 
+  const start = async (from?: SavedDownload) => {
+    setTip('');
+    setPhase('downloading');
+    pausedRef.current = false;
+    try {
+      const url = from?.url || (await applyMirror(info.apk_url, activeRef.current));
+      const fileUri =
+        from?.fileUri || `${FileSystem.documentDirectory}echox-update-${info.latest_code}.apk`;
+      const task = FileSystem.createDownloadResumable(
+        url,
+        fileUri,
+        {},
+        (progress) => {
+          const expected = progress.totalBytesExpectedToWrite;
+          const ratio =
+            expected > 0 ? Math.min(1, progress.totalBytesWritten / expected) : 0;
+          setPercent(ratio);
+          setWritten(progress.totalBytesWritten);
+          setTotal(expected);
+        },
+        from?.resumeData,
+      );
+      taskRef.current = task;
+      const result = await task.downloadAsync();
+      taskRef.current = null;
+      if (pausedRef.current) return;
+      if (!result?.uri) throw new Error('下载被中断，请重试');
+      await clearSavedDownload(info.latest_code);
+      setSaved(null);
+      setApkUri(result.uri);
+      setPercent(1);
+      setPhase('done');
+      await installApk(result.uri);
+    } catch (error: any) {
+      taskRef.current = null;
+      if (pausedRef.current) return;
+      setPhase('error');
+      setTip(error?.message || '下载失败，请切换线路后重试');
+    }
+  };
+
+  const pause = async () => {
+    const task = taskRef.current;
+    if (!task) return;
+    pausedRef.current = true;
+    try {
+      const state = await task.pauseAsync();
+      const data = { ...state, percent: percentRef.current };
+      await AsyncStorage.setItem(DL_KEY(info.latest_code), JSON.stringify(data));
+      setSaved(data);
+      setPhase('paused');
+      setTip('已暂停，下次可以继续下载');
+    } catch (error: any) {
+      pausedRef.current = false;
+      setTip(error?.message || '暂停失败，请稍后再试');
+    }
+  };
+
+  const cancel = async () => {
+    const task = taskRef.current;
+    pausedRef.current = true;
+    try {
+      await task?.pauseAsync();
+    } catch {
+      // 忽略取消时的异常
+    }
+    taskRef.current = null;
+    if (saved?.fileUri) {
+      await FileSystem.deleteAsync(saved.fileUri, { idempotent: true }).catch(() => undefined);
+    }
+    await clearSavedDownload(info.latest_code);
+    setSaved(null);
+    setPercent(0);
+    setWritten(0);
+    setTotal(0);
+    setTip('');
+    setPhase('idle');
+  };
+
+  const busy = phase === 'downloading';
+
   return (
-    <Modal transparent animationType="fade" visible onRequestClose={info.force ? undefined : onClose}>
+    <Modal
+      transparent
+      animationType="fade"
+      visible
+      onRequestClose={() => {
+        if (!info.force && !busy) onClose();
+      }}
+    >
       <View style={styles.mask}>
         <View style={styles.card}>
           <View style={styles.iconWrap}>
@@ -222,37 +430,85 @@ export function UpdateModal({
             </ScrollView>
           ) : null}
 
-          {info.mirror_enabled !== false ? (
-            <View style={styles.mirrorBlock}>
-              <Text style={styles.mirrorTitle}>下载线路</Text>
-              <View style={styles.mirrorRow}>
-                {[DIRECT, ...mirrors].map((prefix) => {
-                  const on = active === prefix;
-                  return (
-                    <Press key={prefix} onPress={() => choose(prefix)} hitSlop={4}>
-                      <View style={[styles.mirrorChip, on && styles.mirrorChipActive]}>
-                        <Text style={[styles.mirrorText, on && styles.mirrorTextActive]} numberOfLines={1}>
-                          {mirrorLabel(prefix)}
-                        </Text>
-                      </View>
-                    </Press>
-                  );
-                })}
+          {phase === 'idle' || phase === 'error' ? (
+            info.mirror_enabled !== false ? (
+              <View style={styles.mirrorBlock}>
+                <Text style={styles.mirrorTitle}>下载线路</Text>
+                <View style={styles.mirrorRow}>
+                  {[DIRECT, ...mirrors].map((prefix) => {
+                    const on = active === prefix;
+                    return (
+                      <Press key={prefix} onPress={() => choose(prefix)} hitSlop={4}>
+                        <View style={[styles.mirrorChip, on && styles.mirrorChipActive]}>
+                          <Text style={[styles.mirrorText, on && styles.mirrorTextActive]} numberOfLines={1}>
+                            {mirrorLabel(prefix)}
+                          </Text>
+                        </View>
+                      </Press>
+                    );
+                  })}
+                </View>
+                <Text style={styles.mirrorTip}>
+                  国内下载缓慢或失败时切换加速镜像，也可以在「设置 - 版本更新」里自定义镜像
+                </Text>
               </View>
-              <Text style={styles.mirrorTip}>
-                国内下载缓慢或失败时切换加速镜像，也可以在「设置 - 版本更新」里自定义镜像
+            ) : null
+          ) : null}
+
+          {phase === 'downloading' || phase === 'paused' || phase === 'done' ? (
+            <View style={styles.dlBlock}>
+              <View style={styles.dlHead}>
+                <Text style={styles.dlLabel}>
+                  {phase === 'done' ? '下载完成' : phase === 'paused' ? '已暂停' : '正在下载安装包'}
+                </Text>
+                <Text style={styles.dlPercent}>{Math.round(percent * 100)}%</Text>
+              </View>
+              <View style={styles.progressTrack}>
+                <View style={[styles.progressBar, { width: `${Math.max(2, Math.round(percent * 100))}%` as `${number}%` }]} />
+              </View>
+              <Text style={styles.dlMeta}>
+                {formatSize(written)} / {formatSize(total)}
               </Text>
             </View>
           ) : null}
 
-          <Btn
-            label={info.force ? '立即更新（必须升级）' : '立即更新'}
-            icon="download-outline"
-            onPress={() => openUpdate(info)}
-          />
-          {!info.force ? (
-            <Btn label="稍后再说" variant="ghost" onPress={onClose} style={{ marginTop: 10 }} />
-          ) : null}
+          {tip ? <Text style={styles.dlTip}>{tip}</Text> : null}
+
+          {phase === 'idle' ? (
+            <>
+              <Btn
+                label={saved ? `继续下载（${Math.round((saved.percent || 0) * 100)}%）` : info.force ? '立即更新（必须升级）' : '立即更新'}
+                icon="download-outline"
+                onPress={() => start(saved || undefined)}
+              />
+              {!info.force ? (
+                <Btn label="稍后再说" variant="ghost" onPress={onClose} style={{ marginTop: 10 }} />
+              ) : null}
+            </>
+          ) : phase === 'downloading' ? (
+            <Btn label="暂停下载" variant="ghost" icon="pause-outline" onPress={pause} />
+          ) : phase === 'paused' ? (
+            <>
+              <Btn label="继续下载" icon="play-outline" onPress={() => start(saved || undefined)} />
+              <Btn label="取消下载" variant="ghost" onPress={cancel} style={{ marginTop: 10 }} />
+              {!info.force ? (
+                <Btn label="稍后再说" variant="ghost" onPress={onClose} style={{ marginTop: 10 }} />
+              ) : null}
+            </>
+          ) : phase === 'error' ? (
+            <>
+              <Btn label="重新下载" icon="refresh-outline" onPress={() => start()} />
+              <Btn label="更换线路" variant="ghost" onPress={() => setPhase('idle')} style={{ marginTop: 10 }} />
+            </>
+          ) : (
+            <>
+              <Btn label="重新安装" icon="phone-portrait-outline" onPress={() => (apkUri ? installApk(apkUri) : start())} />
+              <Text style={styles.dlTip}>如果没有弹出安装界面，请在系统设置里允许「安装未知应用」后重试</Text>
+              {!info.force ? (
+                <Btn label="关闭" variant="ghost" onPress={onClose} style={{ marginTop: 10 }} />
+              ) : null}
+            </>
+          )}
         </View>
       </View>
     </Modal>
@@ -476,6 +732,15 @@ const styles = StyleSheet.create({
   mirrorText: { fontSize: 11.5, fontWeight: '600', color: colors.blueDark, maxWidth: 150 },
   mirrorTextActive: { color: colors.white },
   mirrorTip: { fontSize: 10.5, color: colors.faint, lineHeight: 16, marginTop: 8, marginBottom: 14 },
+
+  dlBlock: { marginTop: 16, marginBottom: 6 },
+  dlHead: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginBottom: 8 },
+  dlLabel: { fontSize: 12, fontWeight: '700', color: colors.body },
+  dlPercent: { fontSize: 12, fontWeight: '800', color: colors.blueDark },
+  progressTrack: { height: 8, borderRadius: 999, backgroundColor: '#eef2ff', overflow: 'hidden' },
+  progressBar: { height: 8, borderRadius: 999, backgroundColor: colors.blueDark },
+  dlMeta: { fontSize: 10.5, color: colors.faint, marginTop: 7 },
+  dlTip: { fontSize: 11, color: colors.muted, lineHeight: 17, marginTop: 10, marginBottom: 4 },
 
   panelRow: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', paddingVertical: 8 },
   panelLabel: { fontSize: 12.5 },

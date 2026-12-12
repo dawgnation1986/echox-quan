@@ -12,6 +12,7 @@ function notification_public(array $r): array
         'content' => $r['content'],
         'source_id' => (int)$r['source_id'],
         'comment_id' => (int)$r['comment_id'],
+        'order_id' => (int)($r['order_id'] ?? 0),
         'is_read' => (int)$r['is_read'] === 1,
         'created_at' => $r['created_at'],
         'actor' => user_brief([
@@ -104,6 +105,7 @@ function api_notification_delete(): void
         'has_update' => $enabled && $code > $current,
         'mirror_enabled' => app_config('mirror_enabled', '1') === '1',
         'mirrors' => $mirrors,
+        'github_repo' => app_config('update_github_repo', 'dawgnation1986/echox-quan'),
         'server_time' => date('Y-m-d H:i:s'),
     ]);
 }

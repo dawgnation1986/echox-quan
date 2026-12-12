@@ -2,6 +2,7 @@ import AsyncStorage from '@react-native-async-storage/async-storage';
 import Constants from 'expo-constants';
 
 const BASE_KEY = 'echox:api_base';
+const LAST_GOOD_KEY = 'echox:api_base_last_good';
 const TOKEN_KEY = 'echox:token';
 const USER_KEY = 'echox:user';
 
@@ -17,19 +18,77 @@ export class ApiError extends Error {
   }
 }
 
-function guessBase(): string {
+/** 当前 Expo 调试主机（局域网 IP 或隧道域名，不含协议） */
+function debugHost(): string {
   const hostUri =
     Constants.expoConfig?.hostUri ||
     (Constants as any).expoGoConfig?.debuggerHost ||
     (Constants as any).manifest2?.extra?.expoGo?.debuggerHost ||
     '';
-  const raw = String(hostUri)
+  return String(hostUri)
     .replace(/^\w+:\/\//, '')
     .split('/')[0];
-  if (!raw) return 'http://10.0.2.2:8081';
+}
+
+function guessBase(): string {
+  const raw = debugHost();
+  if (!raw) return '';
   // 直接复用 Metro 的主机和端口，/api 与 /uploads 由 metro.config.js 代理到 PHP
   const withPort = /:\d+$/.test(raw) || raw.endsWith('.exp.direct') ? raw : `${raw}:8081`;
   return `http://${withPort}`;
+}
+
+/** 局域网下 PHP 服务的直连地址（Metro 没启动时仍可访问） */
+function lanBase(): string {
+  const raw = debugHost();
+  if (!raw || raw.endsWith('.exp.direct')) return '';
+  const host = raw.split(':')[0];
+  if (!host || host === 'localhost' || host === '127.0.0.1') return '';
+  const port = Number((Constants.expoConfig?.extra as any)?.apiPort) || 8090;
+  return `http://${host}:${port}`;
+}
+
+function normalizeBase(value: string): string {
+  return String(value || '').trim().replace(/\/+$/, '');
+}
+
+/** 所有可能可用的接口地址（当前地址 → 环境变量 → 调试主机 → 局域网直连 → 本机兜底） */
+function baseCandidates(): string[] {
+  const list = [base, envBase(), guessBase(), lanBase(), DEFAULT_BASE].map(normalizeBase).filter(Boolean);
+  return Array.from(new Set(list));
+}
+
+/** 探测 /api/health，冷启动自动切到还在工作的地址 */
+async function probeHealth(origin: string, timeout = 2800): Promise<boolean> {
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), timeout);
+  try {
+    const res = await fetch(`${origin}/api/health`, { signal: controller.signal });
+    if (!res.ok) return false;
+    const json = await res.json();
+    return json?.success === true;
+  } catch {
+    return false;
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+/** 依次探测备用地址，第一个可用的会被记住 */
+async function findWorkingBase(exclude = ''): Promise<string> {
+  const current = normalizeBase(exclude);
+  for (const origin of baseCandidates()) {
+    if (origin === current) continue;
+    if (await probeHealth(origin)) {
+      base = origin;
+      await AsyncStorage.multiSet([
+        [BASE_KEY, origin],
+        [LAST_GOOD_KEY, origin],
+      ]).catch(() => undefined);
+      return origin;
+    }
+  }
+  return '';
 }
 
 let base = '';
@@ -60,7 +119,8 @@ export function alignApiScheme(url: string): string {
 }
 
 async function initApi(): Promise<void> {
-  const savedBase = await AsyncStorage.getItem(BASE_KEY);
+  const savedBase = normalizeBase((await AsyncStorage.getItem(BASE_KEY)) || '');
+  const lastGood = normalizeBase((await AsyncStorage.getItem(LAST_GOOD_KEY)) || '');
   const savedToken = await AsyncStorage.getItem(TOKEN_KEY);
   debugMode = (await AsyncStorage.getItem(DEBUG_KEY)) === '1';
   try {
@@ -69,8 +129,14 @@ async function initApi(): Promise<void> {
   } catch {
     logs = [];
   }
-  // 地址优先级：用户保存的地址 → 环境变量 → 本地兜底
-  base = savedBase || envBase() || DEFAULT_BASE;
+  // 地址优先级：用户保存的地址 → 上次可用地址 → 环境变量 → Expo 调试主机 → 本地兜底
+  base = savedBase || lastGood || envBase() || guessBase() || DEFAULT_BASE;
+  // 冷启动时隧道可能已过期或电脑 IP 变了，先探活一次，失败就自动切换并记住新地址
+  const alive = await probeHealth(base);
+  if (!alive) {
+    const next = await findWorkingBase(base);
+    if (next) base = next;
+  }
   token = savedToken || '';
 }
 
@@ -86,8 +152,11 @@ export function ensureReady(): Promise<void> {
 }
 
 export async function setApiBase(value: string): Promise<void> {
-  base = value.trim().replace(/\/+$/, '');
-  await AsyncStorage.setItem(BASE_KEY, base);
+  base = normalizeBase(value);
+  await AsyncStorage.multiSet([
+    [BASE_KEY, base],
+    [LAST_GOOD_KEY, base],
+  ]).catch(() => undefined);
 }
 
 export function getToken(): string {
@@ -202,12 +271,12 @@ async function requestInner<T = any>(path: string, options: Options = {}): Promi
   try {
     response = await send(apiBase());
   } catch (error: any) {
-    // 地址失效时自动回退到当前 Expo 调试主机，用户无需手动改设置
-    const fallback = guessBase();
-    if (fallback !== apiBase()) {
+    // 地址失效（隧道重启 / 电脑 IP 变化）时自动探测其它可用地址，用户无需手动改设置
+    const failed = apiBase();
+    const fallback = await findWorkingBase(failed);
+    if (fallback) {
       try {
         response = await send(fallback);
-        await setApiBase(fallback);
       } catch {
         const timedOut = error?.name === 'AbortError';
         throw new ApiError(
@@ -218,7 +287,7 @@ async function requestInner<T = any>(path: string, options: Options = {}): Promi
     } else {
       const timedOut = error?.name === 'AbortError';
       throw new ApiError(
-        timedOut ? `请求超时，无法连接 ${fallback}` : `连接不上服务器 ${fallback}`,
+        timedOut ? `请求超时，无法连接 ${failed}` : `连接不上服务器 ${failed}`,
         -1,
       );
     }
@@ -384,6 +453,7 @@ export type Goods = {
 export type Order = {
   id: number;
   order_no: string;
+  goods_id: number;
   goods_name: string;
   cover: string;
   price: number;
@@ -393,6 +463,8 @@ export type Order = {
   status_text: string;
   address: string;
   contact: string;
+  express_company: string;
+  tracking_no: string;
   created_at: string;
 };
 
@@ -442,9 +514,20 @@ export type NoticeItem = {
   content: string;
   source_id: number;
   comment_id: number;
+  order_id: number;
   is_read: boolean;
   created_at: string;
   actor: User;
+};
+
+export type ServiceInfo = {
+  title: string;
+  desc: string;
+  hours: string;
+  qq: string;
+  wechat: string;
+  link: string;
+  notice: string;
 };
 
 export type AppVersion = {
@@ -457,6 +540,7 @@ export type AppVersion = {
   has_update: boolean;
   mirror_enabled: boolean;
   mirrors: string[];
+  github_repo?: string;
   server_time: string;
 };
 
@@ -499,6 +583,10 @@ export const Api = {
   myFavorites: () => request<{ list: SourceItem[]; total: number }>('/me/favorites'),
 
   myOrders: () => request<{ list: Order[] }>('/me/orders'),
+
+  orderDetail: (id: number) => request<{ order: Order }>(`/orders/${id}`),
+
+  serviceInfo: () => request<ServiceInfo>('/service'),
 
   userProfile: (id: number) =>
     request<{ user: User; stats: Record<string, number>; is_following: boolean; is_self: boolean }>(
