@@ -1,6 +1,7 @@
 <?php
 
 use App\Http\Controllers\Admin\AuthController;
+use App\Http\Controllers\Admin\CategoryController;
 use App\Http\Controllers\Admin\CommentController;
 use App\Http\Controllers\Admin\ContentController;
 use App\Http\Controllers\Admin\DashboardController;
@@ -31,6 +32,12 @@ Route::prefix('admin')->middleware('admin.auth')->name('admin.')->group(function
     Route::post('/sources/{id}', [SourceController::class, 'update'])->name('sources.update')->whereNumber('id');
     Route::post('/sources/{id}/toggle', [SourceController::class, 'toggle'])->name('sources.toggle')->whereNumber('id');
     Route::post('/sources/{id}/delete', [SourceController::class, 'destroy'])->name('sources.delete')->whereNumber('id');
+
+    Route::get('/categories', [CategoryController::class, 'index'])->name('categories');
+    Route::post('/categories', [CategoryController::class, 'store'])->name('categories.store');
+    Route::post('/categories/{id}', [CategoryController::class, 'update'])->name('categories.update')->whereNumber('id');
+    Route::post('/categories/{id}/toggle', [CategoryController::class, 'toggle'])->name('categories.toggle')->whereNumber('id');
+    Route::post('/categories/{id}/delete', [CategoryController::class, 'destroy'])->name('categories.delete')->whereNumber('id');
 
     Route::get('/comments', [CommentController::class, 'index'])->name('comments');
     Route::post('/comments/{id}/toggle', [CommentController::class, 'toggle'])->name('comments.toggle')->whereNumber('id');

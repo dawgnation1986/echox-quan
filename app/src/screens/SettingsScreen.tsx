@@ -264,6 +264,15 @@ export function SettingsScreen() {
                 <Text style={[styles.infoValue, { color: t.text }]}>Echox 源码社区 v{currentVersionName()}</Text>
               </View>
             </Press>
+            <Press onPress={() => navigation.navigate('Debug')}>
+              <View style={[styles.infoRow, styles.linkInfoRow, { borderTopColor: t.line }]}>
+                <View>
+                  <Text style={[styles.infoLabel, { color: t.text }]}>开发者选项</Text>
+                  <Text style={[styles.infoSub, { color: t.faint }]}>调试模式与请求日志</Text>
+                </View>
+                <Ionicons name="chevron-forward" size={16} color={t.faint} />
+              </View>
+            </Press>
             <View style={styles.infoRow}>
               <Text style={[styles.infoLabel, { color: t.muted }]}>技术栈</Text>
               <Text style={[styles.infoValue, { color: t.text }]}>Expo + React Native</Text>
@@ -291,15 +300,6 @@ export function SettingsScreen() {
                 <Ionicons name="chevron-forward" size={16} color={t.faint} />
               </View>
             </Press>
-            {devUnlocked ? (
-              <Press onPress={() => navigation.navigate('Debug')}>
-                <View style={[styles.infoRow, styles.linkInfoRow, { borderTopColor: t.line }]}>
-                  <Text style={[styles.infoLabel, { color: t.accent }]}>开发者选项</Text>
-                  <Ionicons name="chevron-forward" size={16} color={t.faint} />
-                </View>
-              </Press>
-            ) : null}
-
             <View style={styles.linkRow}>
               <Press onPress={() => navigation.navigate('Feedback')} style={{ flex: 1 }}>
                 <View style={[styles.linkBtn, { backgroundColor: t.accentSoft, borderRadius: t.radius.control }]}>
@@ -400,6 +400,7 @@ const styles = StyleSheet.create({
   infoRow: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', paddingVertical: 9 },
   linkInfoRow: { borderTopWidth: StyleSheet.hairlineWidth },
   infoLabel: { fontSize: 12.5, color: colors.muted },
+  infoSub: { fontSize: 10.5, marginTop: 3 },
   infoValue: { fontSize: 12.5, fontWeight: '600', color: colors.ink, maxWidth: '62%', textAlign: 'right' },
   divider: { height: 1, backgroundColor: colors.line, marginVertical: 14 },
   subLabel: { fontSize: 12.5, fontWeight: '700', color: colors.ink, marginBottom: 12 },

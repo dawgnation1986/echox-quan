@@ -54,6 +54,7 @@ CREATE TABLE `types` (
   `slug` VARCHAR(32) NOT NULL,
   `color` VARCHAR(16) NOT NULL DEFAULT '#3b82f6',
   `sort` INT NOT NULL DEFAULT 0,
+  `active` TINYINT NOT NULL DEFAULT 1,
   PRIMARY KEY (`id`),
   UNIQUE KEY `uk_slug` (`slug`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;

@@ -48,6 +48,9 @@
             <a class="nav-item {{ request()->is('admin/sources*') ? 'active' : '' }}" href="/admin/sources">
                 <span class="nav-dot"></span>源码管理
             </a>
+            <a class="nav-item {{ request()->is('admin/categories*') ? 'active' : '' }}" href="/admin/categories">
+                <span class="nav-dot"></span>分类管理
+            </a>
             <a class="nav-item {{ request()->is('admin/comments*') ? 'active' : '' }}" href="/admin/comments">
                 <span class="nav-dot"></span>评论管理
             </a>

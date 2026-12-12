@@ -2,10 +2,11 @@ import { Ionicons } from '@expo/vector-icons';
 import { useNavigation } from '@react-navigation/native';
 import { NativeStackNavigationProp } from '@react-navigation/native-stack';
 import React, { useCallback, useEffect, useRef, useState } from 'react';
-import { ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
+import { Alert, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
+import { KeyboardAvoidingView } from 'react-native-keyboard-controller';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
-import { Api, ApiError, ChatMessage } from '../api';
+import { Api, ApiError, ChatMessage, ChatStats } from '../api';
 import { useAuth } from '../auth';
 import { useKeyboardHeight } from '../keyboard';
 import { RootStackParamList } from '../navigation';
@@ -21,17 +22,21 @@ export function ChatScreen() {
   const toast = useToast();
   const { user } = useAuth();
   const [messages, setMessages] = useState<ChatMessage[]>([]);
+  const [notice, setNotice] = useState('');
+  const [stats, setStats] = useState<ChatStats | null>(null);
   const [text, setText] = useState('');
   const [loading, setLoading] = useState(true);
   const [sending, setSending] = useState(false);
   const scrollRef = useRef<ScrollView>(null);
   const keyboardHeight = useKeyboardHeight();
-  const bottomPad = keyboardHeight > 0 ? keyboardHeight : Math.max(insets.bottom, 12);
+  const bottomPad = Math.max(insets.bottom, 12);
 
   const load = useCallback(async () => {
     try {
       const data = await Api.messages(0);
       setMessages(data.list);
+      setNotice(data.notice || '');
+      setStats(data.stats ?? null);
     } catch {
       // 忽略
     } finally {
@@ -65,15 +70,46 @@ export function ChatScreen() {
     }
   };
 
+  const like = async (item: ChatMessage) => {
+    if (!user) return navigation.navigate('Login');
+    try {
+      const data = await Api.likeMessage(item.id);
+      setMessages((prev) => prev.map((m) => (m.id === item.id ? { ...m, likes: data.likes, liked: data.liked } : m)));
+    } catch (error) {
+      toast.show(error instanceof ApiError ? error.message : '操作失败');
+    }
+  };
+
+  const remove = async (item: ChatMessage) => {
+    try {
+      await Api.deleteMessage(item.id);
+      setMessages((prev) => prev.filter((m) => m.id !== item.id));
+      setStats((prev) => (prev ? { ...prev, today: Math.max(prev.today - 1, 0) } : prev));
+      toast.show('已删除');
+    } catch (error) {
+      toast.show(error instanceof ApiError ? error.message : '删除失败');
+    }
+  };
+
+  const confirmDelete = (item: ChatMessage) => {
+    Alert.alert('删除消息', '删除这条消息？', [
+      { text: '取消', style: 'cancel' },
+      { text: '删除', style: 'destructive', onPress: () => remove(item) },
+    ]);
+  };
+
+  const subtitle =
+    stats && (stats.today > 0 || stats.active > 0)
+      ? `今日 ${stats.today} 条 · 最近 ${stats.active} 人发言`
+      : messages.length > 0
+        ? `最近 ${messages.length} 条消息`
+        : '和大家打个招呼';
+
   return (
     <View style={styles.root}>
       <Backdrop />
-      <TopBar
-        title="社区群聊"
-        subtitle={messages.length > 0 ? `最近 ${messages.length} 条消息` : '和大家打个招呼'}
-        onBack={() => navigation.goBack()}
-      />
-      <View style={{ flex: 1 }}>
+      <TopBar title="社区群聊" subtitle={subtitle} onBack={() => navigation.goBack()} />
+      <KeyboardAvoidingView behavior="padding" style={{ flex: 1 }}>
         {loading ? (
           <Loader text="进入群聊" />
         ) : (
@@ -85,6 +121,12 @@ export function ChatScreen() {
             keyboardDismissMode="on-drag"
             showsVerticalScrollIndicator={false}
           >
+            {notice ? (
+              <View style={styles.announce}>
+                <Ionicons name="megaphone" size={14} color={colors.blueDark} />
+                <Text style={styles.announceText}>{notice}</Text>
+              </View>
+            ) : null}
             <View style={styles.notice}>
               <Ionicons name="shield-checkmark-outline" size={14} color={colors.blueDark} />
               <Text style={styles.noticeText}>友善交流，请勿发布广告与违规内容</Text>
@@ -94,17 +136,39 @@ export function ChatScreen() {
               const mine = user?.id === item.user.id;
               return (
                 <View key={item.id} style={[styles.row, mine && styles.rowMine]}>
-                  {!mine ? <Avatar uri={item.user.avatar} name={item.user.nickname} size={34} /> : null}
+                  {!mine ? (
+                    <Press onPress={() => navigation.navigate('UserProfile', { id: item.user.id })} hitSlop={4}>
+                      <Avatar uri={item.user.avatar} name={item.user.nickname} size={34} />
+                    </Press>
+                  ) : null}
                   <View style={{ maxWidth: '76%', alignItems: mine ? 'flex-end' : 'flex-start' }}>
                     <View style={[styles.metaRow, mine && { flexDirection: 'row-reverse' }]}>
                       <Text style={styles.metaName}>{mine ? '我' : item.user.nickname}</Text>
                       <Text style={styles.metaTime}>{timeAgo(item.created_at)}</Text>
                     </View>
-                    <View style={[styles.bubble, mine ? styles.bubbleMine : styles.bubbleOther]}>
+                    <Pressable
+                      onLongPress={mine ? () => confirmDelete(item) : undefined}
+                      delayLongPress={350}
+                      style={[styles.bubble, mine ? styles.bubbleMine : styles.bubbleOther]}
+                    >
                       <Text style={[styles.bubbleText, mine && styles.bubbleTextMine]}>{item.content}</Text>
-                    </View>
+                    </Pressable>
+                    <Press onPress={() => like(item)} hitSlop={6}>
+                      <View style={styles.likeBtn}>
+                        <Ionicons
+                          name={item.liked ? 'heart' : 'heart-outline'}
+                          size={13}
+                          color={item.liked ? colors.danger : colors.faint}
+                        />
+                        <Text style={[styles.likeCount, item.liked && { color: colors.danger }]}>{item.likes}</Text>
+                      </View>
+                    </Press>
                   </View>
-                  {mine ? <Avatar uri={user?.avatar} name={user?.nickname} size={34} /> : null}
+                  {mine ? (
+                    <Press onPress={() => navigation.navigate('UserProfile', { id: user.id })} hitSlop={4}>
+                      <Avatar uri={user?.avatar} name={user?.nickname} size={34} />
+                    </Press>
+                  ) : null}
                 </View>
               );
             })}
@@ -128,7 +192,7 @@ export function ChatScreen() {
             </View>
           </Press>
         </View>
-      </View>
+      </KeyboardAvoidingView>
     </View>
   );
 }
@@ -147,6 +211,16 @@ const styles = StyleSheet.create({
     alignSelf: 'center',
   },
   noticeText: { fontSize: 10.5, color: colors.muted, fontWeight: '600' },
+  announce: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 7,
+    backgroundColor: colors.softBlue,
+    borderRadius: radius.md,
+    paddingVertical: 9,
+    paddingHorizontal: 12,
+  },
+  announceText: { flex: 1, fontSize: 11.5, color: colors.blueDark, fontWeight: '600', lineHeight: 17 },
   row: { flexDirection: 'row', alignItems: 'flex-start', gap: 10 },
   rowMine: { justifyContent: 'flex-end' },
   metaRow: { flexDirection: 'row', alignItems: 'center', gap: 6, marginBottom: 5, paddingHorizontal: 2 },
@@ -157,6 +231,17 @@ const styles = StyleSheet.create({
   bubbleMine: { backgroundColor: colors.blueDark, borderTopRightRadius: 5 },
   bubbleText: { fontSize: 13, color: colors.ink, lineHeight: 20 },
   bubbleTextMine: { color: colors.white },
+  likeBtn: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 3,
+    marginTop: 5,
+    paddingHorizontal: 8,
+    paddingVertical: 3,
+    borderRadius: radius.pill,
+    backgroundColor: 'rgba(255,255,255,0.72)',
+  },
+  likeCount: { fontSize: 10, color: colors.faint, fontWeight: '600' },
   inputBar: {
     flexDirection: 'row',
     alignItems: 'flex-end',

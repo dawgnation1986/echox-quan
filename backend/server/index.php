@@ -110,6 +110,8 @@ $routes = [
 
     ['GET', '/messages', 'api_message_list'],
     ['POST', '/messages', 'api_message_send'],
+    ['POST', '/messages/{id}/like', 'api_message_like'],
+    ['DELETE', '/messages/{id}', 'api_message_delete'],
 
     ['POST', '/feedback', 'api_feedback_create'],
     ['GET', '/feedback', 'api_feedback_list'],

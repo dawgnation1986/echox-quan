@@ -5,6 +5,9 @@ const BASE_KEY = 'echox:api_base';
 const TOKEN_KEY = 'echox:token';
 const USER_KEY = 'echox:user';
 
+/** 兜底地址：本地 PHP 服务默认端口 */
+const DEFAULT_BASE = 'http://127.0.0.1:8090';
+
 export class ApiError extends Error {
   code: number;
   constructor(message: string, code = 0) {
@@ -31,16 +34,17 @@ function guessBase(): string {
 
 let base = '';
 let token = '';
+let initPromise: Promise<void> | null = null;
 
 export function apiBase(): string {
-  return base || guessBase();
+  return base || envBase() || DEFAULT_BASE;
 }
 
-const hostOf = (value: string) =>
-  String(value)
-    .replace(/^\w+:\/\//, '')
-    .split('/')[0]
-    .split(':')[0];
+/** 环境变量里配置的接口地址（EXPO_PUBLIC_API_BASE），优先级低于用户手动保存的地址 */
+function envBase(): string {
+  const raw = process.env.EXPO_PUBLIC_API_BASE;
+  return typeof raw === 'string' ? raw.trim().replace(/\/+$/, '') : '';
+}
 
 /**
  * 把服务端返回的资源地址协议对齐到当前 API 地址。
@@ -55,7 +59,7 @@ export function alignApiScheme(url: string): string {
   return value.replace(/^https?:\/\//i, `${scheme.toLowerCase()}://`);
 }
 
-export async function bootstrapApi(): Promise<void> {
+async function initApi(): Promise<void> {
   const savedBase = await AsyncStorage.getItem(BASE_KEY);
   const savedToken = await AsyncStorage.getItem(TOKEN_KEY);
   debugMode = (await AsyncStorage.getItem(DEBUG_KEY)) === '1';
@@ -65,14 +69,20 @@ export async function bootstrapApi(): Promise<void> {
   } catch {
     logs = [];
   }
-  const guess = guessBase();
-  base = savedBase || guess;
-  // 同一台调试主机的地址可能随启动模式变化（8090 直连 / 8081 代理），统一采用最新地址
-  if (savedBase && hostOf(savedBase) === hostOf(guess) && savedBase !== guess) {
-    base = guess;
-    await AsyncStorage.setItem(BASE_KEY, guess);
-  }
+  // 地址优先级：用户保存的地址 → 环境变量 → 本地兜底
+  base = savedBase || envBase() || DEFAULT_BASE;
   token = savedToken || '';
+}
+
+/** 初始化只执行一次，重复调用复用同一个 Promise */
+export function bootstrapApi(): Promise<void> {
+  if (!initPromise) initPromise = initApi();
+  return initPromise;
+}
+
+/** 请求前等待初始化完成，避免首屏在拿到真实地址前就用默认地址发请求 */
+export function ensureReady(): Promise<void> {
+  return bootstrapApi();
 }
 
 export async function setApiBase(value: string): Promise<void> {
@@ -226,6 +236,8 @@ async function requestInner<T = any>(path: string, options: Options = {}): Promi
 }
 
 export async function request<T = any>(path: string, options: Options = {}): Promise<T> {
+  // 首次安装时初始化是异步的，这里先等地址与 token 就绪，否则会打到默认地址
+  await ensureReady();
   const started = Date.now();
   const method = options.method || 'GET';
   try {
@@ -376,8 +388,12 @@ export type ChatMessage = {
   content: string;
   type: string;
   created_at: string;
+  likes: number;
+  liked: boolean;
   user: User;
 };
+
+export type ChatStats = { today: number; active: number };
 
 export type Paged<T> = { list: T[]; total: number; has_more: boolean; page?: number; per?: number };
 
@@ -537,11 +553,13 @@ export const Api = {
   toggleFavorite: (id: number) =>
     request<{ favorited: boolean; favorites: number }>(`/sources/${id}/favorite`, { method: 'POST' }),
 
-  reward: (id: number, amount: number) =>
-    request<{ coin: number }>(`/sources/${id}/reward`, { method: 'POST', body: { amount } }),
+  reward: (id: number, amount: number, message = '') =>
+    request<{ coin: number }>(`/sources/${id}/reward`, { method: 'POST', body: { amount, message } }),
 
   rewards: (id: number) =>
-    request<{ list: { amount: number; created_at: string; user: User }[] }>(`/sources/${id}/rewards`),
+    request<{ list: { amount: number; message?: string; created_at: string; user: User }[] }>(
+      `/sources/${id}/rewards`,
+    ),
 
   rankUsers: (period = 'week') =>
     request<{ list: User[]; period: string }>(`/rank/users?period=${period}`),
@@ -576,9 +594,16 @@ export const Api = {
     request<{ order_no: string; amount: number }>(`/goods/${id}/buy`, { method: 'POST', body: payload }),
 
   messages: (afterId = 0) =>
-    request<{ list: ChatMessage[]; total: number }>(`/messages?after_id=${afterId}&limit=50`),
+    request<{ list: ChatMessage[]; total: number; notice: string; stats: ChatStats }>(
+      `/messages?after_id=${afterId}&limit=50`,
+    ),
 
   sendMessage: (content: string) => request<{ id: number }>('/messages', { method: 'POST', body: { content } }),
+
+  likeMessage: (id: number) =>
+    request<{ liked: boolean; likes: number }>(`/messages/${id}/like`, { method: 'POST' }),
+
+  deleteMessage: (id: number) => request(`/messages/${id}`, { method: 'DELETE' }),
 
   feedback: (payload: { type: string; content: string; contact?: string }) =>
     request('/feedback', { method: 'POST', body: payload }),

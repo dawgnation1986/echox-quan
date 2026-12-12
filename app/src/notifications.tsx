@@ -6,6 +6,7 @@ import { AppState } from 'react-native';
 import { Api, getToken } from './api';
 
 const LAST_KEY = 'echox:last_unread';
+const ASKED_KEY = 'echox:notify_asked';
 
 Notifications.setNotificationHandler({
   handleNotification: async () => ({
@@ -16,16 +17,28 @@ Notifications.setNotificationHandler({
   }),
 });
 
-/** 申请系统通知权限（Android 13+ 需要运行时授权） */
+/**
+ * 申请系统通知权限（Android 13+ 需要运行时授权）。
+ * 只有「尚未决定」时才弹系统框，用户拒绝后不再重复打扰，
+ * 用 echox:notify_asked 记录是否已经申请过。
+ */
 export async function ensureNotificationPermission(): Promise<boolean> {
   try {
     const current = await Notifications.getPermissionsAsync();
     if (current.granted) return true;
+    if (current.canAskAgain === false || current.status !== 'undetermined') return false;
+    if ((await AsyncStorage.getItem(ASKED_KEY)) === '1') return false;
+    await AsyncStorage.setItem(ASKED_KEY, '1');
     const asked = await Notifications.requestPermissionsAsync();
     return asked.granted;
   } catch {
     return false;
   }
+}
+
+/** 用户同意用户协议后调用：仅在从未申请过时弹一次系统授权框 */
+export async function askNotificationPermissionOnce(): Promise<boolean> {
+  return ensureNotificationPermission();
 }
 
 async function pushLocalNotice(title: string, body: string): Promise<void> {

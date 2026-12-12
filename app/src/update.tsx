@@ -348,10 +348,14 @@ export function UpdatePanel() {
       if (hasUpdate) {
         setPopup(info);
       } else {
-        setTip(`当前已是最新版本 ${currentVersionName()}`);
+        setTip(
+          `当前已是最新版本 ${info.latest_name || currentVersionName()}（构建号 ${
+            info.latest_code || currentVersionCode()
+          }）`,
+        );
       }
-    } catch {
-      setTip('检查失败，请确认服务器连接正常');
+    } catch (error: any) {
+      setTip(`检查失败：${error?.message || '网络异常，请稍后再试'}`);
     } finally {
       setChecking(false);
     }

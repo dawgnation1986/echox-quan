@@ -30,7 +30,7 @@ import { formatCount, formatSize, timeAgo } from '../utils';
 type Nav = NativeStackNavigationProp<RootStackParamList>;
 type DetailRoute = RouteProp<RootStackParamList, 'SourceDetail'>;
 
-const rewardOptions = [1, 5, 10, 20, 50, 100];
+const rewardOptions = [1, 5, 10, 20, 50];
 const screenWidth = Dimensions.get('window').width;
 
 export function SourceDetailScreen() {
@@ -46,6 +46,10 @@ export function SourceDetailScreen() {
   const [commentText, setCommentText] = useState('');
   const [sending, setSending] = useState(false);
   const [rewardOpen, setRewardOpen] = useState(false);
+  const [rewardPick, setRewardPick] = useState<number | null>(5);
+  const [rewardCustom, setRewardCustom] = useState('');
+  const [rewardMessage, setRewardMessage] = useState('');
+  const [rewarding, setRewarding] = useState(false);
   const [previewIndex, setPreviewIndex] = useState<number | null>(null);
   const [buyOpen, setBuyOpen] = useState(false);
   const [buying, setBuying] = useState(false);
@@ -153,18 +157,44 @@ export function SourceDetailScreen() {
     }
   };
 
-  const reward = async (amount: number) => {
+  const rewardValue = rewardCustom ? Number(rewardCustom) : rewardPick ?? 0;
+  const rewardValid = rewardValue >= 1 && rewardValue <= 9999;
+  const coinBalance = user?.coin ?? 0;
+  const rewardShort = rewardValid && rewardValue > coinBalance ? rewardValue - coinBalance : 0;
+
+  const openReward = () => {
+    if (!user) return navigation.navigate('Login');
+    setRewardCustom('');
+    setRewardMessage('');
+    setRewardPick(5);
+    setRewardOpen(true);
+  };
+
+  const closeReward = () => {
+    if (rewarding) return;
+    setRewardOpen(false);
+  };
+
+  const submitReward = async () => {
+    if (rewarding) return;
     if (!user) {
       setRewardOpen(false);
       return navigation.navigate('Login');
     }
     if (!source) return;
+    if (!rewardValid) return toast.show('请输入 1~9999 之间的回生点');
+    if (rewardShort > 0) return toast.show(`回生点不足，还差 ${rewardShort}`);
+    setRewarding(true);
     try {
-      const data = await Api.reward(source.id, amount);
-      toast.show(`已打赏 ${amount} 回生点，当前余额 ${data.coin}`);
+      const data = await Api.reward(source.id, rewardValue, rewardMessage.trim());
+      applyUser({ ...user, coin: data.coin });
       setRewardOpen(false);
+      toast.show('打赏成功，感谢支持');
+      load();
     } catch (error) {
       toast.show(error instanceof ApiError ? error.message : '打赏失败');
+    } finally {
+      setRewarding(false);
     }
   };
 
@@ -307,7 +337,7 @@ export function SourceDetailScreen() {
               onPress={toggleFavorite}
               loading={busy}
             />
-            <ActionBtn icon="gift-outline" label="打赏" onPress={() => setRewardOpen(true)} />
+            <ActionBtn icon="gift-outline" label="打赏" onPress={openReward} />
             <ActionBtn icon="share-social-outline" label="分享" onPress={share} />
             <View style={styles.actionMeta}>
               <Text style={styles.actionMetaText}>{formatSize(source.file_size)}</Text>
@@ -316,7 +346,25 @@ export function SourceDetailScreen() {
           </View>
         </FadeIn>
 
-        <FadeIn delay={100}>
+        <FadeIn delay={80}>
+          <Press onPress={() => navigation.navigate('UserProfile', { id: source.author.id })} style={{ marginHorizontal: 20, marginTop: 16 }}>
+            <View style={[styles.authorCard, shadow.card]}>
+              <Avatar uri={source.author.avatar} name={source.author.nickname} size={46} />
+              <View style={{ flex: 1 }}>
+                <Text style={styles.authorCardName}>{source.author.nickname}</Text>
+                <Text style={styles.authorCardBio} numberOfLines={1}>
+                  {source.author.bio || '这位开发者还没有留下简介'}
+                </Text>
+              </View>
+              <View style={styles.authorCardBtn}>
+                <Text style={styles.authorCardBtnText}>主页</Text>
+                <Ionicons name="chevron-forward" size={12} color={colors.blueDark} />
+              </View>
+            </View>
+          </Press>
+        </FadeIn>
+
+        <FadeIn delay={120}>
           <View style={styles.card}>
             <Text style={styles.cardLabel}>源码简介</Text>
             <Text style={styles.intro}>{source.intro}</Text>
@@ -356,24 +404,6 @@ export function SourceDetailScreen() {
             </View>
           </FadeIn>
         ) : null}
-
-        <FadeIn delay={180}>
-          <Press onPress={() => navigation.navigate('UserProfile', { id: source.author.id })} style={{ marginHorizontal: 20, marginTop: 22 }}>
-            <View style={[styles.authorCard, shadow.card]}>
-              <Avatar uri={source.author.avatar} name={source.author.nickname} size={46} />
-              <View style={{ flex: 1 }}>
-                <Text style={styles.authorCardName}>{source.author.nickname}</Text>
-                <Text style={styles.authorCardBio} numberOfLines={1}>
-                  {source.author.bio || '这位开发者还没有留下简介'}
-                </Text>
-              </View>
-              <View style={styles.authorCardBtn}>
-                <Text style={styles.authorCardBtnText}>主页</Text>
-                <Ionicons name="chevron-forward" size={12} color={colors.blueDark} />
-              </View>
-            </View>
-          </Press>
-        </FadeIn>
 
         <FadeIn delay={220}>
           <View style={styles.commentHead}>
@@ -497,29 +527,92 @@ export function SourceDetailScreen() {
         </View>
       </Modal>
 
-      <Modal visible={rewardOpen} transparent animationType="fade" onRequestClose={() => setRewardOpen(false)}>
-        <Press style={styles.modalMask} onPress={() => setRewardOpen(false)}>
-          <View style={styles.sheet}>
+      <Modal visible={rewardOpen} transparent animationType="fade" onRequestClose={closeReward}>
+        <View style={styles.modalMask}>
+          <Press style={StyleSheet.absoluteFill} onPress={closeReward}>
+            <View />
+          </Press>
+          <View style={[styles.sheet, { paddingBottom: Math.max(insets.bottom, 16) }]}>
             <View style={styles.sheetHandle} />
             <Text style={styles.sheetTitle}>打赏作者</Text>
-            <Text style={styles.sheetDesc}>
-              当前余额 {user?.coin ?? 0} 回生点，打赏将全部转给作者并提升其热度
-            </Text>
-            <View style={styles.rewardGrid}>
-              {rewardOptions.map((amount) => (
-                <Press key={amount} onPress={() => reward(amount)}>
-                  <View style={styles.rewardItem}>
-                    <Text style={styles.rewardAmount}>{amount}</Text>
-                    <Text style={styles.rewardUnit}>回生点</Text>
-                  </View>
-                </Press>
-              ))}
+            <Text style={styles.sheetDesc}>打赏将全部转给作者，并提升作者热度</Text>
+
+            <Text style={styles.rewardLabel}>快捷金额</Text>
+            <View style={styles.rewardOptions}>
+              {rewardOptions.map((amount) => {
+                const active = rewardCustom === '' && rewardPick === amount;
+                return (
+                  <Press
+                    key={amount}
+                    style={{ flex: 1 }}
+                    onPress={() => {
+                      setRewardPick(amount);
+                      setRewardCustom('');
+                    }}
+                  >
+                    <View style={[styles.rewardOption, active && styles.rewardOptionActive]}>
+                      <Text style={[styles.rewardOptionText, active && styles.rewardOptionTextActive]}>{amount}</Text>
+                    </View>
+                  </Press>
+                );
+              })}
             </View>
-            <Text style={styles.sheetCancel} onPress={() => setRewardOpen(false)}>
+
+            <Text style={styles.rewardLabel}>自定义金额</Text>
+            <View style={[styles.rewardField, rewardCustom !== '' && styles.rewardFieldActive]}>
+              <TextInput
+                value={rewardCustom}
+                onChangeText={(text) => setRewardCustom(text.replace(/[^0-9]/g, '').slice(0, 4))}
+                placeholder="1~9999"
+                placeholderTextColor={colors.faint}
+                keyboardType="number-pad"
+                maxLength={4}
+                style={styles.rewardInput}
+              />
+              <Text style={styles.rewardInputUnit}>回生点</Text>
+            </View>
+
+            <Text style={styles.rewardLabel}>留言（选填，最多 30 字）</Text>
+            <View style={styles.rewardField}>
+              <TextInput
+                value={rewardMessage}
+                onChangeText={setRewardMessage}
+                placeholder="说点什么支持一下"
+                placeholderTextColor={colors.faint}
+                maxLength={30}
+                style={styles.rewardInput}
+              />
+            </View>
+
+            <View style={styles.buyRows}>
+              <View style={styles.buyRow}>
+                <Text style={styles.buyRowLabel}>当前余额</Text>
+                <Text style={styles.buyRowValue}>{coinBalance} 回生点</Text>
+              </View>
+              <View style={styles.buyRow}>
+                <Text style={styles.buyRowLabel}>打赏后余额</Text>
+                <Text style={styles.buyRowValueStrong}>{Math.max(coinBalance - rewardValue, 0)} 回生点</Text>
+              </View>
+            </View>
+
+            {rewardShort > 0 ? <Text style={styles.rewardHint}>回生点不足，还差 {rewardShort}</Text> : null}
+
+            <Press onPress={submitReward} disabled={rewarding || !rewardValid || rewardShort > 0}>
+              <View style={[styles.buyConfirm, (!rewardValid || rewardShort > 0) && styles.buyConfirmDisabled]}>
+                {rewarding ? (
+                  <ActivityIndicator size="small" color={colors.white} />
+                ) : (
+                  <Text style={styles.buyConfirmText}>
+                    {rewardValid ? `确认打赏 · ${rewardValue} 回生点` : '请输入打赏金额'}
+                  </Text>
+                )}
+              </View>
+            </Press>
+            <Text style={styles.sheetCancel} onPress={closeReward}>
               取消
             </Text>
           </View>
-        </Press>
+        </View>
       </Modal>
 
       <Modal
@@ -823,18 +916,34 @@ const styles = StyleSheet.create({
   sheetHandle: { width: 40, height: 4, borderRadius: 2, backgroundColor: '#e2e8f0', alignSelf: 'center', marginBottom: 16 },
   sheetTitle: { fontSize: 17, fontWeight: '800', color: colors.ink, textAlign: 'center' },
   sheetDesc: { fontSize: 11.5, color: colors.muted, textAlign: 'center', marginTop: 8, lineHeight: 18 },
-  rewardGrid: { flexDirection: 'row', flexWrap: 'wrap', gap: 10, justifyContent: 'center', marginTop: 20 },
-  rewardItem: {
-    width: (screenWidth - 44 - 20) / 3,
-    paddingVertical: 14,
+  rewardLabel: { fontSize: 12, fontWeight: '700', color: colors.muted, marginTop: 18, marginBottom: 10 },
+  rewardOptions: { flexDirection: 'row', gap: 8 },
+  rewardOption: {
+    paddingVertical: 12,
     borderRadius: radius.md,
     backgroundColor: '#f4f8ff',
     borderWidth: 1,
     borderColor: '#dbe7ff',
     alignItems: 'center',
   },
-  rewardAmount: { fontSize: 17, fontWeight: '800', color: colors.blueDark },
-  rewardUnit: { fontSize: 10, color: colors.faint, marginTop: 2 },
+  rewardOptionActive: { borderColor: colors.blueDark, backgroundColor: '#eef4ff' },
+  rewardOptionText: { fontSize: 15, fontWeight: '800', color: colors.blueDark },
+  rewardOptionTextActive: { color: colors.blueDeep },
+  rewardField: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+    backgroundColor: '#f6f8fc',
+    borderRadius: radius.md,
+    paddingHorizontal: 14,
+    paddingVertical: 10,
+    borderWidth: 1,
+    borderColor: '#eef1f6',
+  },
+  rewardFieldActive: { borderColor: colors.blueDark, backgroundColor: '#f4f8ff' },
+  rewardInput: { flex: 1, fontSize: 14, color: colors.ink, fontWeight: '600', padding: 0 },
+  rewardInputUnit: { fontSize: 12, color: colors.faint, fontWeight: '600' },
+  rewardHint: { fontSize: 11.5, color: colors.danger, fontWeight: '600', marginTop: 12, textAlign: 'center' },
   sheetCancel: { textAlign: 'center', fontSize: 13, color: colors.muted, marginTop: 20, fontWeight: '600' },
 
   buySourceTitle: { fontSize: 14, fontWeight: '700', color: colors.ink, textAlign: 'center', marginTop: 10 },
@@ -863,6 +972,7 @@ const styles = StyleSheet.create({
     marginTop: 18,
   },
   buyConfirmText: { color: colors.white, fontSize: 15, fontWeight: '800' },
+  buyConfirmDisabled: { backgroundColor: '#c7d3e6' },
 
   previewMask: { flex: 1, backgroundColor: 'rgba(8,14,26,0.96)' },
   previewBar: {

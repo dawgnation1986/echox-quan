@@ -207,8 +207,9 @@ function api_source_reward(int $sourceId): void
     if (!$source) {
         json_fail('源码不存在', 404, 404);
     }
-    db()->prepare('INSERT INTO rewards (source_id, user_id, amount, created_at) VALUES (?,?,?,NOW())')
-        ->execute([$sourceId, (int)$user['id'], $amount]);
+    $message = mb_substr(trim((string)input('message')), 0, 60);
+    db()->prepare('INSERT INTO rewards (source_id, user_id, amount, message, created_at) VALUES (?,?,?,?,NOW())')
+        ->execute([$sourceId, (int)$user['id'], $amount, $message]);
     db()->prepare('UPDATE users SET coin = coin - ? WHERE id = ?')->execute([$amount, (int)$user['id']]);
     db()->prepare('UPDATE users SET coin = coin + ?, heat = heat + ? WHERE id = ?')
         ->execute([$amount, $amount * 2, (int)$source['user_id']]);
@@ -216,7 +217,7 @@ function api_source_reward(int $sourceId): void
         (int)$source['user_id'],
         'reward',
         ($user['nickname'] ?: $user['username']) . ' 打赏了 ' . $amount . ' 回生点',
-        '《' . body_preview((string)$source['title'], 30) . '》',
+        $message !== '' ? $message : '《' . body_preview((string)$source['title'], 30) . '》',
         $sourceId,
         0,
         (int)$user['id']
@@ -264,14 +265,19 @@ function api_rank_sources(): void
 function api_source_rewards(int $sourceId): void
 {
     $stmt = db()->prepare(
-        'SELECT r.amount, r.created_at, u.id, u.username, u.nickname, u.avatar, u.vip_level, u.heat
+        'SELECT r.amount, r.message, r.created_at, u.id, u.username, u.nickname, u.avatar, u.vip_level, u.heat
          FROM rewards r LEFT JOIN users u ON u.id = r.user_id
          WHERE r.source_id = ? ORDER BY r.id DESC LIMIT 20'
     );
     $stmt->execute([$sourceId]);
     $list = [];
     foreach ($stmt->fetchAll() as $r) {
-        $list[] = ['amount' => (int)$r['amount'], 'created_at' => $r['created_at'], 'user' => user_brief($r)];
+        $list[] = [
+            'amount' => (int)$r['amount'],
+            'message' => $r['message'] ?? '',
+            'created_at' => $r['created_at'],
+            'user' => user_brief($r),
+        ];
     }
     json_ok(['list' => $list]);
 }

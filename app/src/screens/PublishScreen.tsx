@@ -4,8 +4,8 @@ import { useNavigation } from '@react-navigation/native';
 import * as DocumentPicker from 'expo-document-picker';
 import { Image } from 'expo-image';
 import * as ImagePicker from 'expo-image-picker';
-import React, { useEffect, useRef, useState } from 'react';
-import { ScrollView, StyleSheet, Text, useWindowDimensions, View } from 'react-native';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
+import { ActivityIndicator, ScrollView, StyleSheet, Text, useWindowDimensions, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { Api, ApiError, SourceType } from '../api';
@@ -32,6 +32,8 @@ export function PublishScreen() {
   const [focusTick, setFocusTick] = useState(0);
 
   const [types, setTypes] = useState<SourceType[]>([]);
+  const [typesLoading, setTypesLoading] = useState(true);
+  const [typesError, setTypesError] = useState(false);
   const [typeId, setTypeId] = useState(0);
   const [title, setTitle] = useState('');
   const [pkg, setPkg] = useState('');
@@ -45,11 +47,24 @@ export function PublishScreen() {
   const [file, setFile] = useState<{ uri: string; name: string; type: string; size: number } | null>(null);
   const [submitting, setSubmitting] = useState(false);
 
-  useEffect(() => {
+  const loadTypes = useCallback(() => {
+    setTypesLoading(true);
+    setTypesError(false);
     Api.types()
-      .then((data) => setTypes(data.list.filter((item) => item.id !== 0)))
-      .catch(() => undefined);
+      .then((data) => {
+        setTypes((data.list || []).filter((item) => item.id !== 0));
+      })
+      .catch(() => {
+        setTypes([]);
+        setTypesError(true);
+      })
+      .finally(() => setTypesLoading(false));
   }, []);
+
+  // 分类只允许从后台维护的列表里单选，加载失败时给出重试入口，避免一直在“请选择分类”打转
+  useEffect(() => {
+    loadTypes();
+  }, [loadTypes]);
 
   // 键盘弹出或切换输入框时，把正在编辑的输入框滚到键盘上方
   useEffect(() => {
@@ -117,7 +132,7 @@ export function PublishScreen() {
       return;
     }
     if (title.trim().length < 2) return toast.show('请填写源码名称');
-    if (!typeId) return toast.show('请选择分类');
+    if (!typeId) return toast.show(types.length === 0 ? '暂时没有可用分类，请联系管理员' : '请选择分类');
     if (!file) return toast.show('请上传源码压缩包');
 
     const form = new FormData();
@@ -277,15 +292,34 @@ export function PublishScreen() {
                   />
                 </View>
                 <Text style={styles.fieldLabel}>分类</Text>
-                <View style={styles.typeWrap}>
-                  {types.map((item) => (
-                    <Press key={item.id} onPress={() => setTypeId(item.id)} hitSlop={4}>
-                      <View style={[styles.typeChip, typeId === item.id && styles.typeChipActive]}>
-                        <Text style={[styles.typeChipText, typeId === item.id && styles.typeChipTextActive]}>{item.name}</Text>
+                {typesLoading ? (
+                  <View style={styles.typeState}>
+                    <ActivityIndicator size="small" color={colors.blueDark} />
+                    <Text style={styles.typeStateText}>正在加载分类…</Text>
+                  </View>
+                ) : types.length === 0 ? (
+                  <View style={styles.typeState}>
+                    <Text style={styles.typeStateText}>
+                      {typesError ? '分类加载失败，请检查网络后重试' : '暂时没有可用分类，请联系管理员'}
+                    </Text>
+                    <Press onPress={loadTypes} hitSlop={6}>
+                      <View style={styles.typeRetry}>
+                        <Ionicons name="refresh" size={14} color={colors.blueDark} />
+                        <Text style={styles.typeRetryText}>重新加载分类</Text>
                       </View>
                     </Press>
-                  ))}
-                </View>
+                  </View>
+                ) : (
+                  <View style={styles.typeWrap}>
+                    {types.map((item) => (
+                      <Press key={item.id} onPress={() => setTypeId(item.id)} hitSlop={4}>
+                        <View style={[styles.typeChip, typeId === item.id && styles.typeChipActive]}>
+                          <Text style={[styles.typeChipText, typeId === item.id && styles.typeChipTextActive]}>{item.name}</Text>
+                        </View>
+                      </Press>
+                    ))}
+                  </View>
+                )}
                 <Field
                   label="一句话简介"
                   value={intro}
@@ -304,7 +338,7 @@ export function PublishScreen() {
                 />
                 <View style={styles.twoCol}>
                   <Field
-                    label="标签（逗号分隔）"
+                    label="标签（可选，逗号分隔）"
                     value={tags}
                     onChangeText={setTags}
                     onFocus={handleFieldFocus}
@@ -450,6 +484,31 @@ const styles = StyleSheet.create({
   thumbHint: { fontSize: 10.5, color: colors.faint },
 
   twoCol: { flexDirection: 'row', gap: 12 },
+  typeState: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    flexWrap: 'wrap',
+    gap: 8,
+    paddingVertical: 10,
+    paddingHorizontal: 12,
+    marginBottom: 18,
+    borderRadius: radius.md,
+    borderWidth: 1,
+    borderStyle: 'dashed',
+    borderColor: '#c7d7f2',
+    backgroundColor: '#f7faff',
+  },
+  typeStateText: { fontSize: 11.5, color: colors.muted, flexShrink: 1 },
+  typeRetry: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 4,
+    paddingHorizontal: 10,
+    paddingVertical: 5,
+    borderRadius: radius.pill,
+    backgroundColor: colors.softBlue,
+  },
+  typeRetryText: { fontSize: 11.5, fontWeight: '700', color: colors.blueDark },
   typeWrap: { flexDirection: 'row', flexWrap: 'wrap', gap: 8, marginBottom: 18 },
   typeChip: {
     paddingHorizontal: 14,

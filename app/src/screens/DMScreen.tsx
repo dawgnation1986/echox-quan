@@ -3,6 +3,7 @@ import { RouteProp, useNavigation, useRoute } from '@react-navigation/native';
 import { NativeStackNavigationProp } from '@react-navigation/native-stack';
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { ActivityIndicator, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
+import { KeyboardAvoidingView } from 'react-native-keyboard-controller';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { Api, ApiError, DMMessage, User } from '../api';
@@ -32,7 +33,7 @@ export function DMScreen() {
   const [sending, setSending] = useState(false);
   const scrollRef = useRef<ScrollView>(null);
   const keyboardHeight = useKeyboardHeight();
-  const bottomPad = keyboardHeight > 0 ? keyboardHeight : Math.max(insets.bottom, 12);
+  const bottomPad = Math.max(insets.bottom, 12);
 
   // 拉取会话消息时后端会把对方发来的消息标记为已读
   const load = useCallback(async () => {
@@ -84,7 +85,7 @@ export function DMScreen() {
     <View style={[styles.root, { backgroundColor: t.bg }]}>
       <Backdrop />
       <TopBar title={nickname} subtitle="私信" onBack={() => navigation.goBack()} />
-      <View style={{ flex: 1 }}>
+      <KeyboardAvoidingView behavior="padding" style={{ flex: 1 }}>
         {!user ? (
           <Empty
             icon="lock-closed-outline"
@@ -158,7 +159,7 @@ export function DMScreen() {
             </View>
           </Press>
         </View>
-      </View>
+      </KeyboardAvoidingView>
     </View>
   );
 }

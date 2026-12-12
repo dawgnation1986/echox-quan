@@ -235,6 +235,10 @@ function api_source_types(): void
     $rows = db()->query('SELECT * FROM types ORDER BY sort ASC, id ASC')->fetchAll();
     $types = [['id' => 0, 'name' => '全部', 'slug' => 'all', 'color' => '#0f172a']];
     foreach ($rows as $r) {
+        // 后台停用的分类不再下发给 APP；旧库没有 active 列时按启用处理
+        if (isset($r['active']) && (int)$r['active'] === 0) {
+            continue;
+        }
         $types[] = [
             'id' => (int)$r['id'],
             'name' => $r['name'],

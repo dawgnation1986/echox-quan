@@ -13,13 +13,41 @@ function api_message_list(): void
     $stmt = db()->prepare($sql);
     $stmt->execute([$afterId]);
     $rows = array_reverse($stmt->fetchAll());
+
+    // 点赞数与当前用户的点赞状态
+    $likeMap = [];
+    $likedMap = [];
+    $ids = array_map(fn($r) => (int)$r['id'], $rows);
+    if ($ids) {
+        $in = implode(',', $ids);
+        $likeRows = db()->query(
+            'SELECT message_id, COUNT(*) AS c FROM message_likes WHERE message_id IN (' . $in . ') GROUP BY message_id'
+        )->fetchAll();
+        foreach ($likeRows as $r) {
+            $likeMap[(int)$r['message_id']] = (int)$r['c'];
+        }
+        $me = current_user();
+        if ($me) {
+            $likedStmt = db()->prepare(
+                'SELECT message_id FROM message_likes WHERE user_id = ? AND message_id IN (' . $in . ')'
+            );
+            $likedStmt->execute([(int)$me['id']]);
+            foreach ($likedStmt->fetchAll() as $r) {
+                $likedMap[(int)$r['message_id']] = true;
+            }
+        }
+    }
+
     $list = [];
     foreach ($rows as $r) {
+        $mid = (int)$r['id'];
         $list[] = [
-            'id' => (int)$r['id'],
+            'id' => $mid,
             'content' => $r['content'],
             'type' => $r['type'],
             'created_at' => $r['created_at'],
+            'likes' => $likeMap[$mid] ?? 0,
+            'liked' => isset($likedMap[$mid]),
             'user' => (int)$r['user_id'] === 0
                 ? [
                     'id' => 0, 'username' => 'echox', 'nickname' => '官方', 'avatar' => '',
@@ -37,7 +65,60 @@ function api_message_list(): void
         ];
     }
     $total = (int)db()->query('SELECT COUNT(*) AS c FROM messages')->fetch()['c'];
-    json_ok(['list' => $list, 'total' => $total]);
+    $today = (int)db()->query('SELECT COUNT(*) AS c FROM messages WHERE created_at >= CURDATE()')->fetch()['c'];
+    $active = (int)db()->query(
+        'SELECT COUNT(DISTINCT user_id) AS c FROM messages
+         WHERE user_id > 0 AND created_at >= (NOW() - INTERVAL 10 MINUTE)'
+    )->fetch()['c'];
+    json_ok([
+        'list' => $list,
+        'total' => $total,
+        'notice' => trim(app_config('chat_notice')),
+        'stats' => ['today' => $today, 'active' => $active],
+    ]);
+}
+
+function api_message_like(int $messageId): void
+{
+    $user = require_user();
+    $stmt = db()->prepare('SELECT id FROM messages WHERE id = ? LIMIT 1');
+    $stmt->execute([$messageId]);
+    if (!$stmt->fetch()) {
+        json_fail('消息不存在', 404, 404);
+    }
+    $stmt = db()->prepare('SELECT id FROM message_likes WHERE message_id = ? AND user_id = ? LIMIT 1');
+    $stmt->execute([$messageId, (int)$user['id']]);
+    if ($stmt->fetch()) {
+        db()->prepare('DELETE FROM message_likes WHERE message_id = ? AND user_id = ?')
+            ->execute([$messageId, (int)$user['id']]);
+        $liked = false;
+        $message = '已取消点赞';
+    } else {
+        db()->prepare('INSERT INTO message_likes (message_id, user_id, created_at) VALUES (?,?,NOW())')
+            ->execute([$messageId, (int)$user['id']]);
+        $liked = true;
+        $message = '已点赞';
+    }
+    $countStmt = db()->prepare('SELECT COUNT(*) AS c FROM message_likes WHERE message_id = ?');
+    $countStmt->execute([$messageId]);
+    json_ok(['liked' => $liked, 'likes' => (int)($countStmt->fetch()['c'] ?? 0)], $message);
+}
+
+function api_message_delete(int $messageId): void
+{
+    $user = require_user();
+    $stmt = db()->prepare('SELECT user_id FROM messages WHERE id = ? LIMIT 1');
+    $stmt->execute([$messageId]);
+    $row = $stmt->fetch();
+    if (!$row) {
+        json_fail('消息不存在', 404, 404);
+    }
+    if ((int)$row['user_id'] !== (int)$user['id']) {
+        json_fail('只能删除自己的消息', 403, 403);
+    }
+    db()->prepare('DELETE FROM message_likes WHERE message_id = ?')->execute([$messageId]);
+    db()->prepare('DELETE FROM messages WHERE id = ?')->execute([$messageId]);
+    json_ok(['id' => $messageId], '已删除');
 }
 
 function api_message_send(): void
@@ -52,8 +133,9 @@ function api_message_send(): void
     }
     db()->prepare('INSERT INTO messages (user_id, content, created_at) VALUES (?,?,NOW())')
         ->execute([(int)$user['id'], $content]);
+    $messageId = (int)db()->lastInsertId();
     db()->prepare('UPDATE users SET heat = heat + 1 WHERE id = ?')->execute([(int)$user['id']]);
-    json_ok(['id' => (int)db()->lastInsertId()], '已发送');
+    json_ok(['id' => $messageId], '已发送');
 }
 
 function api_feedback_create(): void
