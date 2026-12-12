@@ -3,6 +3,9 @@ import { useFocusEffect, useNavigation } from '@react-navigation/native';
 import { NativeStackNavigationProp } from '@react-navigation/native-stack';
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
+  Animated,
+  NativeScrollEvent,
+  NativeSyntheticEvent,
   RefreshControl,
   ScrollView,
   StyleSheet,
@@ -47,6 +50,10 @@ export function HomeScreen() {
   const { t } = useTheme();
   const soft = t.mode === 'soft';
   const [unread, setUnread] = useState(user?.unread ?? 0);
+  const scrollRef = useRef<ScrollView>(null);
+  const topAnim = useRef(new Animated.Value(0)).current;
+  const topShown = useRef(false);
+  const [showTop, setShowTop] = useState(false);
 
   const [filter, setFilter] = useState('new');
   const [keyword, setKeyword] = useState('');
@@ -146,6 +153,27 @@ export function HomeScreen() {
     loadPage(page + 1, false);
   };
 
+  const handleScroll = useCallback(
+    (event: NativeSyntheticEvent<NativeScrollEvent>) => {
+      const { layoutMeasurement, contentOffset, contentSize } = event.nativeEvent;
+      if (layoutMeasurement.height + contentOffset.y >= contentSize.height - 240) {
+        onEndReached();
+      }
+      const next = contentOffset.y > 640;
+      if (next !== topShown.current) {
+        topShown.current = next;
+        setShowTop(next);
+        Animated.spring(topAnim, {
+          toValue: next ? 1 : 0,
+          speed: 18,
+          bounciness: 6,
+          useNativeDriver: true,
+        }).start();
+      }
+    },
+    [onEndReached, topAnim],
+  );
+
   const openShortcut = (key: string) => {
     if (key === 'rank') return navigation.navigate('Rank');
     if (key === 'shop') return navigation.navigate('Shop');
@@ -165,20 +193,15 @@ export function HomeScreen() {
   return (
     <View style={[styles.root, { backgroundColor: t.bg }]}>
       <Backdrop />
-      <ScrollView
-        contentContainerStyle={{ paddingTop: insets.top + 10, paddingBottom: 112 }}
-        showsVerticalScrollIndicator={false}
-        keyboardShouldPersistTaps="handled"
-        refreshControl={
-          <RefreshControl refreshing={refreshing} onRefresh={onRefresh} tintColor={t.faint} />
-        }
-        onScroll={({ nativeEvent }) => {
-          const { layoutMeasurement, contentOffset, contentSize } = nativeEvent;
-          if (layoutMeasurement.height + contentOffset.y >= contentSize.height - 240) {
-            onEndReached();
-          }
-        }}
-        scrollEventThrottle={120}
+      <View
+        style={[
+          styles.topBar,
+          {
+            paddingTop: insets.top + 10,
+            backgroundColor: t.bg,
+            borderBottomColor: t.line,
+          },
+        ]}
       >
         {/* 顶栏 */}
         <View style={styles.header}>
@@ -261,7 +284,19 @@ export function HomeScreen() {
             );
           })}
         </ScrollView>
+      </View>
 
+      <ScrollView
+        ref={scrollRef}
+        contentContainerStyle={{ paddingTop: 10, paddingBottom: 112 }}
+        showsVerticalScrollIndicator={false}
+        keyboardShouldPersistTaps="handled"
+        refreshControl={
+          <RefreshControl refreshing={refreshing} onRefresh={onRefresh} tintColor={t.faint} />
+        }
+        onScroll={handleScroll}
+        scrollEventThrottle={16}
+      >
         {/* 公告 */}
         {announcement ? (
           <View
@@ -384,12 +419,48 @@ export function HomeScreen() {
           <Text style={[styles.endText, { color: t.faint }]}>已经到底了</Text>
         ) : null}
       </ScrollView>
+
+      <Animated.View
+        pointerEvents={showTop ? 'auto' : 'none'}
+        style={[
+          styles.toTop,
+          {
+            opacity: topAnim,
+            transform: [
+              {
+                scale: topAnim.interpolate({ inputRange: [0, 1], outputRange: [0.82, 1] }),
+              },
+            ],
+          },
+        ]}
+      >
+        <Press onPress={() => scrollRef.current?.scrollTo({ y: 0, animated: true })} hitSlop={8}>
+          <View style={[styles.toTopBtn, { backgroundColor: t.card, borderColor: t.line }]}>
+            <Ionicons name="arrow-up" size={19} color={t.accent} />
+          </View>
+        </Press>
+      </Animated.View>
     </View>
   );
 }
 
 const styles = StyleSheet.create({
   root: { flex: 1, backgroundColor: colors.bg },
+
+  topBar: {
+    paddingBottom: 8,
+    borderBottomWidth: StyleSheet.hairlineWidth,
+    zIndex: 3,
+  },
+  toTop: { position: 'absolute', right: 18, bottom: 104 },
+  toTopBtn: {
+    width: 42,
+    height: 42,
+    borderRadius: 21,
+    borderWidth: StyleSheet.hairlineWidth,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
 
   header: { flexDirection: 'row', alignItems: 'center', paddingHorizontal: 16, gap: 10 },
   logo: {

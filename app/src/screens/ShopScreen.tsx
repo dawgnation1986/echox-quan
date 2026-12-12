@@ -3,11 +3,12 @@ import { useFocusEffect, useNavigation } from '@react-navigation/native';
 import { NativeStackNavigationProp } from '@react-navigation/native-stack';
 import { Image } from 'expo-image';
 import React, { useCallback, useEffect, useState } from 'react';
-import { Modal, ScrollView, StyleSheet, Text, TextInput, useWindowDimensions, View } from 'react-native';
+import { Modal, Platform, ScrollView, StyleSheet, Text, TextInput, useWindowDimensions, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { Api, ApiError, Goods } from '../api';
 import { useAuth } from '../auth';
+import { useKeyboardHeight } from '../keyboard';
 import { RootStackParamList } from '../navigation';
 import { colors, radius, shadow } from '../theme';
 import { Backdrop, Btn, Empty, FadeIn, Loader, Press, TopBar, useToast } from '../ui';
@@ -21,6 +22,7 @@ export function ShopScreen() {
   const toast = useToast();
   const { user, refresh } = useAuth();
   const { width } = useWindowDimensions();
+  const keyboardHeight = useKeyboardHeight();
   const [goods, setGoods] = useState<Goods[]>([]);
   const [categories, setCategories] = useState<string[]>([]);
   const [category, setCategory] = useState('全部');
@@ -147,7 +149,12 @@ export function ShopScreen() {
       </ScrollView>
 
       <Modal visible={!!active} transparent animationType="slide" onRequestClose={() => setActive(null)}>
-        <View style={styles.modalMask}>
+        <View
+          style={[
+            styles.modalMask,
+            Platform.OS === 'ios' && keyboardHeight > 0 ? { paddingBottom: keyboardHeight } : null,
+          ]}
+        >
           <View style={styles.sheet}>
             <View style={styles.sheetHead}>
               <Text style={styles.sheetTitle}>确认兑换</Text>
@@ -155,56 +162,63 @@ export function ShopScreen() {
                 <Ionicons name="close" size={20} color={colors.muted} />
               </Press>
             </View>
-            {active ? (
-              <View style={styles.buyRow}>
-                <Image source={{ uri: active.cover }} style={styles.buyCover} contentFit="cover" />
-                <View style={{ flex: 1 }}>
-                  <Text style={styles.buyName} numberOfLines={2}>
-                    {active.name}
-                  </Text>
-                  <Text style={styles.buyPrice}>{active.price} 回生点 / 件</Text>
-                  <View style={styles.stepper}>
-                    <Press onPress={() => setQuantity((q) => Math.max(1, q - 1))} hitSlop={6}>
-                      <View style={styles.stepBtn}>
-                        <Ionicons name="remove" size={14} color={colors.ink} />
-                      </View>
-                    </Press>
-                    <Text style={styles.stepValue}>{quantity}</Text>
-                    <Press onPress={() => setQuantity((q) => Math.min(5, q + 1))} hitSlop={6}>
-                      <View style={styles.stepBtn}>
-                        <Ionicons name="add" size={14} color={colors.ink} />
-                      </View>
-                    </Press>
-                    <Text style={styles.total}>合计 {active.price * quantity} 回生点</Text>
+            <ScrollView
+              style={styles.sheetScroll}
+              contentContainerStyle={styles.sheetScrollBody}
+              keyboardShouldPersistTaps="handled"
+              showsVerticalScrollIndicator={false}
+            >
+              {active ? (
+                <View style={styles.buyRow}>
+                  <Image source={{ uri: active.cover }} style={styles.buyCover} contentFit="cover" />
+                  <View style={{ flex: 1 }}>
+                    <Text style={styles.buyName} numberOfLines={2}>
+                      {active.name}
+                    </Text>
+                    <Text style={styles.buyPrice}>{active.price} 回生点 / 件</Text>
+                    <View style={styles.stepper}>
+                      <Press onPress={() => setQuantity((q) => Math.max(1, q - 1))} hitSlop={6}>
+                        <View style={styles.stepBtn}>
+                          <Ionicons name="remove" size={14} color={colors.ink} />
+                        </View>
+                      </Press>
+                      <Text style={styles.stepValue}>{quantity}</Text>
+                      <Press onPress={() => setQuantity((q) => Math.min(5, q + 1))} hitSlop={6}>
+                        <View style={styles.stepBtn}>
+                          <Ionicons name="add" size={14} color={colors.ink} />
+                        </View>
+                      </Press>
+                      <Text style={styles.total}>合计 {active.price * quantity} 回生点</Text>
+                    </View>
                   </View>
                 </View>
-              </View>
-            ) : null}
+              ) : null}
 
-            <Text style={styles.label}>收货联系人</Text>
-            <TextInput
-              value={contact}
-              onChangeText={setContact}
-              placeholder="姓名 / 手机号"
-              placeholderTextColor={colors.faint}
-              style={styles.input}
-              maxLength={40}
-            />
-            <Text style={styles.label}>收货地址</Text>
-            <TextInput
-              value={address}
-              onChangeText={setAddress}
-              placeholder="省市区 + 详细地址"
-              placeholderTextColor={colors.faint}
-              style={styles.input}
-              maxLength={120}
-            />
-            <Btn
-              label={active ? `确认兑换（${active.price * quantity} 回生点）` : '确认兑换'}
-              onPress={confirmBuy}
-              loading={buying}
-              style={{ marginTop: 20 }}
-            />
+              <Text style={styles.label}>收货联系人</Text>
+              <TextInput
+                value={contact}
+                onChangeText={setContact}
+                placeholder="姓名 / 手机号"
+                placeholderTextColor={colors.faint}
+                style={styles.input}
+                maxLength={40}
+              />
+              <Text style={styles.label}>收货地址</Text>
+              <TextInput
+                value={address}
+                onChangeText={setAddress}
+                placeholder="省市区 + 详细地址"
+                placeholderTextColor={colors.faint}
+                style={styles.input}
+                maxLength={120}
+              />
+              <Btn
+                label={active ? `确认兑换（${active.price * quantity} 回生点）` : '确认兑换'}
+                onPress={confirmBuy}
+                loading={buying}
+                style={{ marginTop: 20 }}
+              />
+            </ScrollView>
           </View>
         </View>
       </Modal>
@@ -248,7 +262,16 @@ const styles = StyleSheet.create({
   stock: { fontSize: 9.5, color: colors.faint },
 
   modalMask: { flex: 1, backgroundColor: 'rgba(15,23,42,0.42)', justifyContent: 'flex-end' },
-  sheet: { backgroundColor: colors.white, borderTopLeftRadius: 28, borderTopRightRadius: 28, padding: 22, paddingBottom: 34 },
+  sheet: {
+    backgroundColor: colors.white,
+    borderTopLeftRadius: 28,
+    borderTopRightRadius: 28,
+    padding: 22,
+    paddingBottom: 34,
+    maxHeight: '100%',
+  },
+  sheetScroll: { flexShrink: 1 },
+  sheetScrollBody: { paddingBottom: 2 },
   sheetHead: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginBottom: 14 },
   sheetTitle: { fontSize: 16.5, fontWeight: '800', color: colors.ink },
   buyRow: { flexDirection: 'row', gap: 12, marginBottom: 6 },

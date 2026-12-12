@@ -308,6 +308,7 @@ export function Field({
   maxLength,
   right,
   style,
+  onFocus,
 }: {
   label?: string;
   value: string;
@@ -320,6 +321,7 @@ export function Field({
   maxLength?: number;
   right?: React.ReactNode;
   style?: StyleProp<ViewStyle>;
+  onFocus?: () => void;
 }) {
   const { t } = useTheme();
   return (
@@ -347,6 +349,7 @@ export function Field({
           keyboardType={keyboardType}
           autoCapitalize={autoCapitalize}
           maxLength={maxLength}
+          onFocus={onFocus ? () => onFocus() : undefined}
           style={[styles.input, { color: t.text }, multiline && styles.inputMulti]}
         />
         {right}

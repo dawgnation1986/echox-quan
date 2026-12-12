@@ -2,7 +2,7 @@ import { Ionicons } from '@expo/vector-icons';
 import { RouteProp, useNavigation, useRoute } from '@react-navigation/native';
 import { NativeStackNavigationProp } from '@react-navigation/native-stack';
 import { Image } from 'expo-image';
-import React, { useCallback, useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import {
   ActivityIndicator,
   Dimensions,
@@ -13,12 +13,14 @@ import {
   StyleSheet,
   Text,
   TextInput,
+  useWindowDimensions,
   View,
 } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { Api, ApiError, Comment, SourceItem } from '../api';
 import { useAuth } from '../auth';
+import { scrollFocusedInputAboveKeyboard, useKeyboardHeight } from '../keyboard';
 import { RootStackParamList } from '../navigation';
 import { colors, radius, shadow } from '../theme';
 import { Avatar, Backdrop, Empty, FadeIn, Glass, Loader, Press, TopBar, useToast } from '../ui';
@@ -44,6 +46,11 @@ export function SourceDetailScreen() {
   const [sending, setSending] = useState(false);
   const [rewardOpen, setRewardOpen] = useState(false);
   const [busy, setBusy] = useState(false);
+  const [commentFocused, setCommentFocused] = useState(false);
+  const keyboardHeight = useKeyboardHeight();
+  const { height: windowHeight } = useWindowDimensions();
+  const scrollRef = useRef<ScrollView>(null);
+  const scrollOffset = useRef(0);
 
   const load = useCallback(async () => {
     try {
@@ -60,6 +67,20 @@ export function SourceDetailScreen() {
   useEffect(() => {
     load();
   }, [load]);
+
+  // 键盘弹出时把评论输入条滚到键盘上方，评论列表也不被挡住
+  useEffect(() => {
+    if (keyboardHeight <= 0 || !commentFocused) return;
+    const timer = setTimeout(() => {
+      scrollFocusedInputAboveKeyboard({
+        scrollTo: (y) => scrollRef.current?.scrollTo({ y, animated: true }),
+        offsetY: scrollOffset.current,
+        keyboardHeight,
+        screenHeight: windowHeight,
+      });
+    }, 120);
+    return () => clearTimeout(timer);
+  }, [commentFocused, keyboardHeight, windowHeight]);
 
   const toggleFavorite = async () => {
     if (!user) return navigation.navigate('Login');
@@ -171,7 +192,17 @@ export function SourceDetailScreen() {
         }
       />
 
-      <ScrollView contentContainerStyle={{ paddingBottom: 132 }} showsVerticalScrollIndicator={false}>
+      <ScrollView
+        ref={scrollRef}
+        contentContainerStyle={{ paddingBottom: keyboardHeight > 0 ? keyboardHeight + 96 : 132 }}
+        onScroll={(event) => {
+          scrollOffset.current = event.nativeEvent.contentOffset.y;
+        }}
+        scrollEventThrottle={16}
+        keyboardShouldPersistTaps="handled"
+        keyboardDismissMode="on-drag"
+        showsVerticalScrollIndicator={false}
+      >
         <FadeIn>
           <View style={[styles.hero, shadow.card]}>
             <Image source={{ uri: source.cover }} style={styles.cover} contentFit="cover" transition={260} />
@@ -305,6 +336,8 @@ export function SourceDetailScreen() {
                 style={styles.commentInput}
                 maxLength={300}
                 multiline
+                onFocus={() => setCommentFocused(true)}
+                onBlur={() => setCommentFocused(false)}
               />
               <Press onPress={sendComment} disabled={sending} hitSlop={6}>
                 <View style={styles.commentSend}>

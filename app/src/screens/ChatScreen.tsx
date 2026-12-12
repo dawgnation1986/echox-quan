@@ -2,11 +2,12 @@ import { Ionicons } from '@expo/vector-icons';
 import { useNavigation } from '@react-navigation/native';
 import { NativeStackNavigationProp } from '@react-navigation/native-stack';
 import React, { useCallback, useEffect, useRef, useState } from 'react';
-import { KeyboardAvoidingView, Platform, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
+import { ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { Api, ApiError, ChatMessage } from '../api';
 import { useAuth } from '../auth';
+import { useKeyboardHeight } from '../keyboard';
 import { RootStackParamList } from '../navigation';
 import { colors, radius, shadow } from '../theme';
 import { Avatar, Backdrop, Empty, Loader, Press, TopBar, useToast } from '../ui';
@@ -24,6 +25,8 @@ export function ChatScreen() {
   const [loading, setLoading] = useState(true);
   const [sending, setSending] = useState(false);
   const scrollRef = useRef<ScrollView>(null);
+  const keyboardHeight = useKeyboardHeight();
+  const bottomPad = keyboardHeight > 0 ? keyboardHeight : Math.max(insets.bottom, 12);
 
   const load = useCallback(async () => {
     try {
@@ -39,6 +42,13 @@ export function ChatScreen() {
   useEffect(() => {
     load();
   }, [load]);
+
+  // 键盘弹出后消息列表少了一块可视区域，重新贴到最后一条
+  useEffect(() => {
+    if (keyboardHeight <= 0) return;
+    const timer = setTimeout(() => scrollRef.current?.scrollToEnd({ animated: true }), 80);
+    return () => clearTimeout(timer);
+  }, [keyboardHeight]);
 
   const send = async () => {
     if (!user) return navigation.navigate('Login');
@@ -63,11 +73,7 @@ export function ChatScreen() {
         subtitle={messages.length > 0 ? `最近 ${messages.length} 条消息` : '和大家打个招呼'}
         onBack={() => navigation.goBack()}
       />
-      <KeyboardAvoidingView
-        behavior={Platform.OS === 'ios' ? 'padding' : undefined}
-        keyboardVerticalOffset={insets.top + 44}
-        style={{ flex: 1 }}
-      >
+      <View style={{ flex: 1 }}>
         {loading ? (
           <Loader text="进入群聊" />
         ) : (
@@ -75,6 +81,8 @@ export function ChatScreen() {
             ref={scrollRef}
             contentContainerStyle={{ padding: 16, paddingBottom: 24, gap: 14 }}
             onContentSizeChange={() => scrollRef.current?.scrollToEnd({ animated: true })}
+            keyboardShouldPersistTaps="handled"
+            keyboardDismissMode="on-drag"
             showsVerticalScrollIndicator={false}
           >
             <View style={styles.notice}>
@@ -103,7 +111,7 @@ export function ChatScreen() {
           </ScrollView>
         )}
 
-        <View style={[styles.inputBar, { paddingBottom: Math.max(insets.bottom, 12) }]}>
+        <View style={[styles.inputBar, { paddingBottom: bottomPad }]}>
           <TextInput
             value={text}
             onChangeText={setText}
@@ -120,7 +128,7 @@ export function ChatScreen() {
             </View>
           </Press>
         </View>
-      </KeyboardAvoidingView>
+      </View>
     </View>
   );
 }

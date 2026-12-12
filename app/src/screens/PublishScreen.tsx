@@ -4,12 +4,13 @@ import { useNavigation } from '@react-navigation/native';
 import * as DocumentPicker from 'expo-document-picker';
 import { Image } from 'expo-image';
 import * as ImagePicker from 'expo-image-picker';
-import React, { useEffect, useState } from 'react';
-import { ScrollView, StyleSheet, Text, View } from 'react-native';
+import React, { useEffect, useRef, useState } from 'react';
+import { ScrollView, StyleSheet, Text, useWindowDimensions, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { Api, ApiError, SourceType } from '../api';
 import { useAuth } from '../auth';
+import { scrollFocusedInputAboveKeyboard, useKeyboardHeight } from '../keyboard';
 import { RootStackParamList } from '../navigation';
 import { colors, radius, shadow } from '../theme';
 import { Backdrop, Btn, Field, FadeIn, Glass, Press, useToast } from '../ui';
@@ -24,6 +25,11 @@ export function PublishScreen() {
   const navigation = useNavigation<Nav>();
   const toast = useToast();
   const { user } = useAuth();
+  const keyboardHeight = useKeyboardHeight();
+  const { height: windowHeight } = useWindowDimensions();
+  const scrollRef = useRef<ScrollView>(null);
+  const scrollOffset = useRef(0);
+  const [focusTick, setFocusTick] = useState(0);
 
   const [types, setTypes] = useState<SourceType[]>([]);
   const [typeId, setTypeId] = useState(0);
@@ -44,6 +50,22 @@ export function PublishScreen() {
       .then((data) => setTypes(data.list.filter((item) => item.id !== 0)))
       .catch(() => undefined);
   }, []);
+
+  // 键盘弹出或切换输入框时，把正在编辑的输入框滚到键盘上方
+  useEffect(() => {
+    if (keyboardHeight <= 0) return;
+    const timer = setTimeout(() => {
+      scrollFocusedInputAboveKeyboard({
+        scrollTo: (y) => scrollRef.current?.scrollTo({ y, animated: true }),
+        offsetY: scrollOffset.current,
+        keyboardHeight,
+        screenHeight: windowHeight,
+      });
+    }, 120);
+    return () => clearTimeout(timer);
+  }, [focusTick, keyboardHeight, windowHeight]);
+
+  const handleFieldFocus = () => setFocusTick((tick) => tick + 1);
 
   const pickImage = async (target: 'cover' | 'screens') => {
     const permission = await ImagePicker.requestMediaLibraryPermissionsAsync();
@@ -143,7 +165,16 @@ export function PublishScreen() {
     <View style={styles.root}>
       <Backdrop />
       <ScrollView
-        contentContainerStyle={{ paddingTop: insets.top + 14, paddingBottom: 130 }}
+        ref={scrollRef}
+        contentContainerStyle={{
+          paddingTop: insets.top + 14,
+          paddingBottom: keyboardHeight > 0 ? keyboardHeight + 120 : 130,
+        }}
+        onScroll={(event) => {
+          scrollOffset.current = event.nativeEvent.contentOffset.y;
+        }}
+        scrollEventThrottle={16}
+        keyboardDismissMode="on-drag"
         showsVerticalScrollIndicator={false}
         keyboardShouldPersistTaps="handled"
       >
@@ -219,10 +250,31 @@ export function PublishScreen() {
             <FadeIn delay={90}>
               <View style={styles.section}>
                 <Text style={styles.sectionLabel}>基本信息</Text>
-                <Field label="源码名称" value={title} onChangeText={setTitle} placeholder="例如：悬浮时钟 Pro 完整源码" maxLength={40} />
+                <Field
+                  label="源码名称"
+                  value={title}
+                  onChangeText={setTitle}
+                  onFocus={handleFieldFocus}
+                  placeholder="例如：悬浮时钟 Pro 完整源码"
+                  maxLength={40}
+                />
                 <View style={styles.twoCol}>
-                  <Field label="包名" value={pkg} onChangeText={setPkg} placeholder="com.echox.app" style={{ flex: 1 }} />
-                  <Field label="版本号" value={version} onChangeText={setVersion} placeholder="1.0.0" style={{ width: 110 }} />
+                  <Field
+                    label="包名"
+                    value={pkg}
+                    onChangeText={setPkg}
+                    onFocus={handleFieldFocus}
+                    placeholder="com.echox.app"
+                    style={{ flex: 1 }}
+                  />
+                  <Field
+                    label="版本号"
+                    value={version}
+                    onChangeText={setVersion}
+                    onFocus={handleFieldFocus}
+                    placeholder="1.0.0"
+                    style={{ width: 110 }}
+                  />
                 </View>
                 <Text style={styles.fieldLabel}>分类</Text>
                 <View style={styles.typeWrap}>
@@ -238,6 +290,7 @@ export function PublishScreen() {
                   label="一句话简介"
                   value={intro}
                   onChangeText={setIntro}
+                  onFocus={handleFieldFocus}
                   placeholder="用一句话说清楚它是做什么的"
                   maxLength={120}
                 />
@@ -245,15 +298,24 @@ export function PublishScreen() {
                   label="详细介绍"
                   value={detail}
                   onChangeText={setDetail}
+                  onFocus={handleFieldFocus}
                   placeholder="技术栈、实现思路、使用说明……"
                   multiline
                 />
                 <View style={styles.twoCol}>
-                  <Field label="标签（逗号分隔）" value={tags} onChangeText={setTags} placeholder="工具,极简" style={{ flex: 1 }} />
+                  <Field
+                    label="标签（逗号分隔）"
+                    value={tags}
+                    onChangeText={setTags}
+                    onFocus={handleFieldFocus}
+                    placeholder="工具,极简"
+                    style={{ flex: 1 }}
+                  />
                   <Field
                     label="价格（回生点）"
                     value={price}
                     onChangeText={setPrice}
+                    onFocus={handleFieldFocus}
                     placeholder="0"
                     keyboardType="number-pad"
                     style={{ width: 120 }}
