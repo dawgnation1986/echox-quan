@@ -1,4 +1,5 @@
 import { Ionicons } from '@expo/vector-icons';
+import { Image } from 'expo-image';
 import { useFocusEffect, useNavigation } from '@react-navigation/native';
 import { NativeStackNavigationProp } from '@react-navigation/native-stack';
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
@@ -208,11 +209,11 @@ export function HomeScreen() {
           <View
             style={[
               styles.logo,
-              { backgroundColor: t.accent, borderRadius: soft ? 11 : 9 },
+              { borderRadius: soft ? 11 : 9 },
               soft ? t.floatShadow : null,
             ]}
           >
-            <Text style={styles.logoText}>E</Text>
+            <Image source={require('../../assets/icon.png')} style={styles.logoImage} contentFit="cover" />
           </View>
           <View style={{ flex: 1 }}>
             <Text style={[styles.brandName, { color: t.text }]}>Echox 源码社区</Text>
@@ -467,11 +468,11 @@ const styles = StyleSheet.create({
     width: 34,
     height: 34,
     borderRadius: 9,
-    backgroundColor: colors.blueDark,
+    overflow: 'hidden',
     alignItems: 'center',
     justifyContent: 'center',
   },
-  logoText: { color: colors.white, fontSize: 18, fontWeight: '700' },
+  logoImage: { width: 34, height: 34 },
   brandName: { fontSize: 16.5, fontWeight: '700', color: colors.ink, letterSpacing: -0.2 },
   brandSub: { fontSize: 11.5, color: colors.faint, marginTop: 2 },
   headerIcon: { width: 30, height: 30, alignItems: 'center', justifyContent: 'center' },

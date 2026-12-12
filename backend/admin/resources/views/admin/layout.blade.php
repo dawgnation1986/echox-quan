@@ -26,7 +26,7 @@
 <div class="shell">
     <aside class="sidebar" id="sidebar">
         <div class="brand">
-            <div class="brand-mark">EX</div>
+            <img class="brand-icon" src="{{ asset('assets/app-icon.png') }}" alt="Echox" width="34" height="34">
             <div class="brand-text">
                 <strong>Echox 控制台</strong>
                 <span>SOURCE COMMUNITY</span>

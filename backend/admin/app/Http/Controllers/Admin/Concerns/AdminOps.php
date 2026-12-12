@@ -54,7 +54,19 @@ trait AdminOps
         if (preg_match('#^https?://#i', $path)) {
             return $path;
         }
-        return rtrim((string)config('app.api_base'), '/') . '/uploads/' . ltrim($path, '/');
+
+        $base = trim($this->configGet('api_base', ''));
+        if ($base === '') {
+            $base = trim((string)config('app.api_base'));
+        }
+        if ($base === '') {
+            $base = trim((string)env('ECHOX_API_BASE'));
+        }
+        if (!preg_match('#^https?://#i', $base)) {
+            $base = 'http://127.0.0.1:8090';
+        }
+
+        return rtrim($base, '/') . '/uploads/' . ltrim($path, '/');
     }
 
     protected function configSet(string $key, string $value): void

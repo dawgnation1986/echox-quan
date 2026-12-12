@@ -87,6 +87,7 @@ class SystemController extends Controller
             'mirror_enabled' => $this->configGet('mirror_enabled', '1'),
             'mirror_urls' => $this->configGet('mirror_urls', '[]'),
             'release_hook_token' => $this->configGet('release_hook_token', ''),
+            'api_base' => $this->configGet('api_base', ''),
         ];
         $mirrors = json_decode($config['mirror_urls'], true);
         $mirrorText = is_array($mirrors) ? implode("\n", $mirrors) : '';
@@ -119,6 +120,12 @@ class SystemController extends Controller
             }
         }
         $this->configSet('mirror_urls', json_encode($mirrors, JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE));
+
+        $apiBase = rtrim(trim((string)$request->input('api_base', '')), '/');
+        if ($apiBase !== $this->configGet('api_base', '')) {
+            $this->configSet('api_base', $apiBase);
+            $this->logAction($request, '修改接口地址', $apiBase !== '' ? $apiBase : '留空，回退到默认接口地址');
+        }
 
         $this->logAction($request, '修改更新与镜像设置');
         return back()->with('ok', '设置已保存，APP 下次检查更新时生效');

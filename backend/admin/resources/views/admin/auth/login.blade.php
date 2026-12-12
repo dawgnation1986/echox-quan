@@ -10,7 +10,7 @@
 <div class="login-page">
     <div class="login-card">
         <div class="brand">
-            <div class="brand-mark">EX</div>
+            <img class="brand-icon brand-icon-lg" src="{{ asset('assets/app-icon.png') }}" alt="Echox" width="48" height="48">
             <div class="brand-text">
                 <strong>Echox 控制台</strong>
                 <span>SOURCE COMMUNITY</span>

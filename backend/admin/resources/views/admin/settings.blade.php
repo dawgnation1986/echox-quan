@@ -5,10 +5,10 @@
 
 @section('content')
     <div class="detail-grid">
-        <div class="card">
-            <div class="card-head"><h2>更新配置</h2></div>
-            <form method="post" action="/admin/settings">
-                @csrf
+        <form method="post" action="/admin/settings">
+            @csrf
+            <div class="card">
+                <div class="card-head"><h2>更新配置</h2></div>
                 <label class="check" style="margin-bottom:14px;">
                     <input type="checkbox" name="update_enabled" value="1" @checked($config['update_enabled'] === '1')>
                     开启 APP 更新提示
@@ -59,8 +59,23 @@
                     推送代码构建成功后会自动把新版本写入这里，APP 下次启动即可收到更新提示。
                 </p>
                 <button class="btn" type="submit">保存设置</button>
-            </form>
-        </div>
+            </div>
+
+            <div class="card">
+                <div class="card-head">
+                    <h2>接口服务</h2>
+                    <span class="hint">头像与源码封面的图片来源</span>
+                </div>
+                <div class="field">
+                    <label>接口地址</label>
+                    <input type="text" name="api_base" value="{{ $config['api_base'] }}" placeholder="https://api.example.com">
+                </div>
+                <p class="muted" style="line-height:1.7;margin-bottom:16px;">
+                    用于后台显示用户头像与源码封面，留空则回退到 ECHOX_API_BASE 或默认 http://127.0.0.1:8090。
+                </p>
+                <button class="btn" type="submit">保存接口地址</button>
+            </div>
+        </form>
 
         <div class="card">
             <div class="card-head"><h2>部署信息</h2></div>

@@ -50,15 +50,15 @@ a:hover { color: var(--blue-dark); }
 }
 
 .brand { display: flex; align-items: center; gap: 10px; padding: 0 6px 18px; }
-.brand-mark {
+.brand-icon {
     width: 34px; height: 34px; border-radius: 10px;
-    background: linear-gradient(140deg, #3b82f6, #1d4ed8);
-    color: #fff; font-weight: 800; font-size: 13px;
-    display: flex; align-items: center; justify-content: center;
-    letter-spacing: .5px;
+    object-fit: cover; display: block; flex: 0 0 auto;
+    background: var(--blue-soft); border: 1px solid var(--line);
 }
-.brand-text strong { display: block; font-size: 14px; color: var(--ink); font-weight: 800; }
-.brand-text span { display: block; font-size: 10.5px; color: var(--faint); letter-spacing: .6px; }
+.brand-icon-lg { width: 48px; height: 48px; border-radius: 10px; }
+.brand-text { min-width: 0; }
+.brand-text strong { display: block; font-size: 14px; color: var(--ink); font-weight: 800; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.brand-text span { display: block; font-size: 10.5px; color: var(--faint); letter-spacing: .6px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 
 .nav-group { margin-top: 14px; }
 .nav-title {
