@@ -1,9 +1,10 @@
 name: Android Release
 
 # 推送到 main（且改动 app 目录）或手动触发时：
-# 1. 构建 release APK
-# 2. 构建成功后自动创建 Release 并上传 APK
-# APP 端启动检测 /api/app/version，把 Release 里的 APK 地址填到后台「版本发布」即可。
+# 1. 版本号自动递增：version=1.0.<run_number>，versionCode=<run_number>（构建时写入 app.json，不污染仓库）
+# 2. 构建 release APK
+# 3. 构建成功后创建 Release 并上传 APK
+# 4. 配置了 Secrets 时自动回调 /api/app/release-hook，APP 启动即可检测到更新
 
 on:
   push:
@@ -34,14 +35,16 @@ jobs:
       - name: 检出代码
         uses: actions/checkout@v4
 
-      - name: 读取版本号
+      - name: 生成递增版本号
         id: version
         working-directory: .
         run: |
-          NAME=$(node -p "require('./app/app.json').expo.version")
-          CODE=$(node -p "require('./app/app.json').expo.android.versionCode || 1")
+          NAME="1.0.${{ github.run_number }}"
+          CODE="${{ github.run_number }}"
+          node -e "const fs=require('fs');const f='app/app.json';const j=JSON.parse(fs.readFileSync(f,'utf8'));j.expo.version='$NAME';j.expo.android.versionCode=$CODE;fs.writeFileSync(f,JSON.stringify(j,null,2)+'\n');"
           echo "name=$NAME" >> "$GITHUB_OUTPUT"
           echo "code=$CODE" >> "$GITHUB_OUTPUT"
+          echo "本次版本：v$NAME（versionCode $CODE）"
 
       - name: 安装 Node
         uses: actions/setup-node@v4
@@ -78,8 +81,8 @@ jobs:
         id: release
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: v${{ steps.version.outputs.name }}-${{ github.run_number }}
-          name: Echox v${{ steps.version.outputs.name }} (build ${{ github.run_number }})
+          tag_name: v${{ steps.version.outputs.name }}
+          name: Echox v${{ steps.version.outputs.name }}
           body: |
             Echox 源码社区 Android 安装包
             - 版本：v${{ steps.version.outputs.name }}
@@ -97,8 +100,9 @@ jobs:
             exit 0
           fi
           APK="echox-${{ steps.version.outputs.name }}-${{ steps.version.outputs.code }}.apk"
-          URL="${GITHUB_SERVER_URL}/${{ github.repository }}/releases/download/v${{ steps.version.outputs.name }}-${{ github.run_number }}/${APK}"
+          URL="${GITHUB_SERVER_URL}/${{ github.repository }}/releases/download/v${{ steps.version.outputs.name }}/${APK}"
           curl -sS -X POST "${ECHOX_API_BASE%/}/api/app/release-hook" \
             -H "Content-Type: application/json" \
             -H "X-Release-Token: ${ECHOX_RELEASE_TOKEN}" \
-            -d "{\"version_code\":${{ steps.version.outputs.code }},\"version_name\":\"${{ steps.version.outputs.name }}\",\"apk_url\":\"${URL}\",\"notes\":\"自动构建发布\"}"
+            -d "{\"version_code\":${{ steps.version.outputs.code }},\"version_name\":\"${{ steps.version.outputs.name }}\",\"apk_url\":\"${URL}\",\"notes\":\"自动构建 v${{ steps.version.outputs.name }}\"}" \
+            || echo "同步失败：请到后台「版本发布」手动填写 APK 地址"
