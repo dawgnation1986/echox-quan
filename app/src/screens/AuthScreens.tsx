@@ -130,7 +130,7 @@ export function RegisterScreen() {
         captcha_key: captcha.key,
         captcha_code: code.trim(),
       });
-      toast.show('注册成功，已赠送 100 牛币');
+      toast.show('注册成功，已赠送 100 回生点');
       navigation.goBack();
     } catch (error) {
       toast.show(error instanceof ApiError ? error.message : '注册失败');
@@ -152,7 +152,7 @@ export function RegisterScreen() {
         >
           <FadeIn>
             <Text style={styles.regTitle}>加入 Echox 源码社区</Text>
-            <Text style={styles.subtitle}>注册即送 100 牛币，用于打赏与商城兑换</Text>
+            <Text style={styles.subtitle}>注册即送 100 回生点，用于打赏与商城兑换</Text>
           </FadeIn>
 
           <FadeIn delay={70}>

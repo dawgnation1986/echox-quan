@@ -1,6 +1,6 @@
 <?php
 /**
- * 牛币商城
+ * 回生点商城
  */
 
 function api_goods_list(): void
@@ -45,7 +45,7 @@ function api_goods_buy(int $goodsId): void
     }
     $amount = (int)$goods['price'] * $quantity;
     if ((int)$user['coin'] < $amount) {
-        json_fail('牛币不足，当前余额 ' . (int)$user['coin']);
+        json_fail('回生点不足，当前余额 ' . (int)$user['coin']);
     }
     $address = mb_substr((string)input('address'), 0, 200);
     $contact = mb_substr((string)input('contact'), 0, 50);

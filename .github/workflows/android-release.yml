@@ -1,0 +1,104 @@
+name: Android Release
+
+# 推送到 main（且改动 app 目录）或手动触发时：
+# 1. 构建 release APK
+# 2. 构建成功后自动创建 Release 并上传 APK
+# APP 端启动检测 /api/app/version，把 Release 里的 APK 地址填到后台「版本发布」即可。
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'app/**'
+      - '.github/workflows/android-release.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: android-release-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: app
+    env:
+      ECHOX_API_BASE: ${{ secrets.ECHOX_API_BASE }}
+      ECHOX_RELEASE_TOKEN: ${{ secrets.ECHOX_RELEASE_TOKEN }}
+
+    steps:
+      - name: 检出代码
+        uses: actions/checkout@v4
+
+      - name: 读取版本号
+        id: version
+        working-directory: .
+        run: |
+          NAME=$(node -p "require('./app/app.json').expo.version")
+          CODE=$(node -p "require('./app/app.json').expo.android.versionCode || 1")
+          echo "name=$NAME" >> "$GITHUB_OUTPUT"
+          echo "code=$CODE" >> "$GITHUB_OUTPUT"
+
+      - name: 安装 Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: 20
+          cache: npm
+          cache-dependency-path: app/package-lock.json
+
+      - name: 安装 JDK 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 17
+
+      - name: 安装依赖
+        run: npm ci
+
+      - name: 生成原生工程
+        run: npx expo prebuild --platform android --no-install
+
+      - name: 构建 APK
+        run: |
+          cd android
+          chmod +x gradlew
+          ./gradlew assembleRelease --no-daemon
+
+      - name: 重命名产物
+        run: |
+          mkdir -p ../dist
+          cp android/app/build/outputs/apk/release/app-release.apk \
+             "../dist/echox-${{ steps.version.outputs.name }}-${{ steps.version.outputs.code }}.apk"
+
+      - name: 发布 Release
+        id: release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: v${{ steps.version.outputs.name }}-${{ github.run_number }}
+          name: Echox v${{ steps.version.outputs.name }} (build ${{ github.run_number }})
+          body: |
+            Echox 源码社区 Android 安装包
+            - 版本：v${{ steps.version.outputs.name }}
+            - 版本号：${{ steps.version.outputs.code }}
+            - 提交：${{ github.sha }}
+          files: dist/*.apk
+          generate_release_notes: true
+
+      - name: 同步版本到后台
+        if: env.ECHOX_API_BASE != ''
+        working-directory: .
+        run: |
+          if [ -z "$ECHOX_RELEASE_TOKEN" ]; then
+            echo "未配置 ECHOX_RELEASE_TOKEN，跳过自动同步"
+            exit 0
+          fi
+          APK="echox-${{ steps.version.outputs.name }}-${{ steps.version.outputs.code }}.apk"
+          URL="${GITHUB_SERVER_URL}/${{ github.repository }}/releases/download/v${{ steps.version.outputs.name }}-${{ github.run_number }}/${APK}"
+          curl -sS -X POST "${ECHOX_API_BASE%/}/api/app/release-hook" \
+            -H "Content-Type: application/json" \
+            -H "X-Release-Token: ${ECHOX_RELEASE_TOKEN}" \
+            -d "{\"version_code\":${{ steps.version.outputs.code }},\"version_name\":\"${{ steps.version.outputs.name }}\",\"apk_url\":\"${URL}\",\"notes\":\"自动构建发布\"}"

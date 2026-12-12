@@ -53,7 +53,7 @@ function api_me_avatar(): void
     if (!isset($_FILES['avatar']) || $_FILES['avatar']['error'] !== UPLOAD_ERR_OK) {
         json_fail('请选择头像图片');
     }
-    $path = save_upload($_FILES['avatar'], 'avatars', ['jpg', 'jpeg', 'png', 'webp'], 5 * 1024 * 1024);
+    $path = save_upload($_FILES['avatar'], 'avatars', ['jpg', 'jpeg', 'png', 'webp'], 12 * 1024 * 1024);
     db()->prepare('UPDATE users SET avatar = ? WHERE id = ?')->execute([$path, (int)$user['id']]);
     json_ok(['avatar' => upload_url($path)], '头像已更新');
 }
@@ -94,7 +94,7 @@ function api_me_signin(): void
         'coin' => $coin,
         'streak' => $streak,
         'user' => user_self($stmt->fetch()),
-    ], '签到成功，获得 ' . $coin . ' 牛币');
+    ], '签到成功，获得 ' . $coin . ' 回生点');
 }
 
 function api_me_sources(): void

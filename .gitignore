@@ -20,3 +20,17 @@ storage/logs/
 # reference snapshots (not part of the project)
 _ref/
 _ref_*.html
+
+# local toolchain (composer.phar etc.)
+.tools/
+
+# admin panel runtime
+admin/.env
+admin/vendor/
+admin/storage/*.key
+admin/storage/logs/*.log
+admin/storage/framework/cache/data/*
+admin/storage/framework/sessions/*
+admin/storage/framework/views/*
+admin/bootstrap/cache/*.php
+admin/public/releases/*.apk

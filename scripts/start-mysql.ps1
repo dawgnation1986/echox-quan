@@ -1,4 +1,4 @@
-# 启动项目自带的 MySQL 5.7 实例（端口 3307，数据目录 .mysql\data）
+﻿# 启动项目自带的 MySQL 5.7 实例（端口 3307，数据目录 .mysql\data）
 # 用法：右键“使用 PowerShell 运行”，或在项目根目录执行 powershell -ExecutionPolicy Bypass -File scripts\start-mysql.ps1
 
 $root = Split-Path -Parent $PSScriptRoot

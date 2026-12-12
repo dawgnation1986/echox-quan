@@ -1,0 +1,175 @@
+@extends('admin.layout')
+
+@section('title', '用户详情')
+@section('subtitle', 'ID {{ $user->id }} · {{ $user->username }}')
+
+@section('content')
+    <div class="detail-grid">
+        <div>
+            <div class="card">
+                <div class="card-head">
+                    <h2>资料编辑</h2>
+                    <a href="/admin/users" class="hint">返回用户列表</a>
+                </div>
+                <form method="post" action="/admin/users/{{ $user->id }}">
+                    @csrf
+                    <div class="form-row">
+                        <div class="field">
+                            <label>昵称</label>
+                            <input type="text" name="nickname" value="{{ $user->nickname }}">
+                        </div>
+                        <div class="field">
+                            <label>邮箱</label>
+                            <input type="email" name="email" value="{{ $user->email }}">
+                        </div>
+                    </div>
+                    <div class="field">
+                        <label>个人简介</label>
+                        <input type="text" name="bio" value="{{ $user->bio }}">
+                    </div>
+                    <div class="form-row">
+                        <div class="field">
+                            <label>回生点</label>
+                            <input type="number" name="coin" value="{{ $user->coin }}">
+                        </div>
+                        <div class="field">
+                            <label>人气值</label>
+                            <input type="number" name="heat" value="{{ $user->heat }}">
+                        </div>
+                        <div class="field">
+                            <label>VIP 等级</label>
+                            <input type="number" name="vip_level" value="{{ $user->vip_level }}" min="0" max="9">
+                        </div>
+                        <div class="field">
+                            <label>账号状态</label>
+                            <select name="status">
+                                <option value="1" @selected((int)$user->status === 1)>正常</option>
+                                <option value="0" @selected((int)$user->status === 0)>封禁</option>
+                            </select>
+                        </div>
+                    </div>
+                    <button class="btn" type="submit">保存资料</button>
+                </form>
+            </div>
+
+            <div class="card">
+                <div class="card-head">
+                    <h2>回生点调整</h2>
+                    <span class="hint">当前余额 {{ $user->coin }}</span>
+                </div>
+                <form class="inline-form" method="post" action="/admin/users/{{ $user->id }}/coin">
+                    @csrf
+                    <div class="field">
+                        <label>增减数量</label>
+                        <input type="number" name="delta" placeholder="正数增加 / 负数扣减">
+                    </div>
+                    <div class="field" style="flex:1 1 220px;">
+                        <label>调整原因</label>
+                        <input type="text" name="reason" placeholder="例如：活动奖励 / 违规扣除">
+                    </div>
+                    <button class="btn" type="submit">提交调整</button>
+                </form>
+                <p class="muted" style="margin:10px 0 0;">调整后会自动给该用户发送一条站内通知，余额最低为 0。</p>
+            </div>
+
+            <div class="card">
+                <div class="card-head">
+                    <h2>发送站内通知</h2>
+                    <span class="hint">会出现在 APP 消息通知里</span>
+                </div>
+                <form method="post" action="/admin/users/{{ $user->id }}/notify">
+                    @csrf
+                    <div class="field">
+                        <label>标题</label>
+                        <input type="text" name="title" placeholder="例如：你的作品被推荐到首页">
+                    </div>
+                    <div class="field">
+                        <label>内容</label>
+                        <textarea name="content" placeholder="通知正文，可留空"></textarea>
+                    </div>
+                    <button class="btn btn-soft" type="submit">发送通知</button>
+                </form>
+            </div>
+        </div>
+
+        <div>
+            <div class="card">
+                <div class="card-head"><h2>账号概况</h2></div>
+                <div class="kv"><span>用户 ID</span><span>{{ $user->id }}</span></div>
+                <div class="kv"><span>账号</span><span>{{ $user->username }}</span></div>
+                <div class="kv"><span>邮箱</span><span>{{ $user->email ?: '未填写' }}</span></div>
+                <div class="kv"><span>状态</span>
+                    <span>
+                        @if ((int)$user->status === 1)
+                            <span class="badge green">正常</span>
+                        @else
+                            <span class="badge red">封禁</span>
+                        @endif
+                    </span>
+                </div>
+                <div class="kv"><span>回生点</span><span>{{ $user->coin }}</span></div>
+                <div class="kv"><span>人气 / VIP</span><span>{{ $user->heat }} / {{ $user->vip_level }}</span></div>
+                <div class="kv"><span>连续签到</span><span>{{ $user->sign_streak }} 天</span></div>
+                <div class="kv"><span>注册时间</span><span>{{ $user->created_at }}</span></div>
+
+                <div class="section-title">内容统计</div>
+                <div class="kv"><span>发布源码</span><span>{{ $stat['sources'] }}</span></div>
+                <div class="kv"><span>评论</span><span>{{ $stat['comments'] }}</span></div>
+                <div class="kv"><span>收藏</span><span>{{ $stat['favorites'] }}</span></div>
+                <div class="kv"><span>订单</span><span>{{ $stat['orders'] }}</span></div>
+                <div class="kv"><span>笔记</span><span>{{ $stat['notes'] }}</span></div>
+            </div>
+
+            <div class="card">
+                <div class="card-head"><h2>账号操作</h2></div>
+                <form method="post" action="/admin/users/{{ $user->id }}/password" style="margin-bottom:12px;">
+                    @csrf
+                    <div class="field">
+                        <label>重置登录密码</label>
+                        <input type="text" name="password" placeholder="留空则重置为 123456">
+                    </div>
+                    <button class="btn btn-light btn-sm" type="submit">重置密码并踢下线</button>
+                </form>
+                <form method="post" action="/admin/users/{{ $user->id }}/ban" style="margin-bottom:12px;">
+                    @csrf
+                    <button class="btn btn-sm {{ (int)$user->status === 1 ? 'btn-danger' : 'btn-soft' }}" type="submit">
+                        {{ (int)$user->status === 1 ? '封禁该账号' : '解除封禁' }}
+                    </button>
+                </form>
+                <form method="post" action="/admin/users/{{ $user->id }}/delete"
+                      onsubmit="return confirm('删除后该用户的源码、评论、收藏、笔记都会一并清除，且无法恢复，确认删除？');">
+                    @csrf
+                    <button class="btn btn-danger btn-sm" type="submit">删除用户及全部内容</button>
+                </form>
+            </div>
+        </div>
+    </div>
+
+    <div class="card">
+        <div class="card-head"><h2>最近源码</h2></div>
+        <div class="table-wrap">
+            <table>
+                <thead><tr><th>标题</th><th>下载</th><th>浏览</th><th>状态</th><th>发布时间</th></tr></thead>
+                <tbody>
+                @forelse ($sources as $row)
+                    <tr>
+                        <td class="cell-title">{{ $row->title }}</td>
+                        <td>{{ $row->download_count }}</td>
+                        <td>{{ $row->view_count }}</td>
+                        <td>
+                            @if ((int)$row->status === 1)
+                                <span class="badge green">已上架</span>
+                            @else
+                                <span class="badge amber">已下架</span>
+                            @endif
+                        </td>
+                        <td class="muted nowrap">{{ $row->created_at }}</td>
+                    </tr>
+                @empty
+                    <tr><td colspan="5"><div class="empty">还没有发布源码</div></td></tr>
+                @endforelse
+                </tbody>
+            </table>
+        </div>
+    </div>
+@endsection

@@ -12,6 +12,7 @@ import { colors, radius } from '../theme';
 import { useTheme } from '../theme-mode';
 import { themes, ThemeMode } from '../themes';
 import { Backdrop, Btn, Field, FadeIn, Press, TopBar, useToast } from '../ui';
+import { UpdatePanel, currentVersionName } from '../update';
 
 type Nav = NativeStackNavigationProp<RootStackParamList>;
 
@@ -213,7 +214,7 @@ export function SettingsScreen() {
               </>
             ) : (
               <View style={{ paddingBottom: 4 }}>
-                <Text style={[styles.desc, { color: t.muted }]}>登录后可同步发布、收藏与牛币数据</Text>
+                <Text style={[styles.desc, { color: t.muted }]}>登录后可同步发布、收藏与回生点数据</Text>
                 <Btn label="去登录" onPress={() => navigation.navigate('Login')} style={{ marginTop: 14 }} />
               </View>
             )}
@@ -224,13 +225,25 @@ export function SettingsScreen() {
           <View style={[styles.card, cardChrome, soft ? t.cardShadow : null]}>
             <View style={styles.head}>
               <View style={[styles.headIcon, headIconChrome]}>
+                <Ionicons name="cloud-download-outline" size={17} color={t.accent} />
+              </View>
+              <Text style={[styles.headTitle, { color: t.text }]}>版本更新</Text>
+            </View>
+            <UpdatePanel />
+          </View>
+        </FadeIn>
+
+        <FadeIn delay={180}>
+          <View style={[styles.card, cardChrome, soft ? t.cardShadow : null]}>
+            <View style={styles.head}>
+              <View style={[styles.headIcon, headIconChrome]}>
                 <Ionicons name="information-circle-outline" size={17} color={t.accent} />
               </View>
               <Text style={[styles.headTitle, { color: t.text }]}>关于</Text>
             </View>
             <View style={styles.infoRow}>
               <Text style={[styles.infoLabel, { color: t.muted }]}>版本</Text>
-              <Text style={[styles.infoValue, { color: t.text }]}>Echox 源码社区 v1.0.0</Text>
+              <Text style={[styles.infoValue, { color: t.text }]}>Echox 源码社区 v{currentVersionName()}</Text>
             </View>
             <View style={styles.infoRow}>
               <Text style={[styles.infoLabel, { color: t.muted }]}>技术栈</Text>

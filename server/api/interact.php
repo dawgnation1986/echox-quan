@@ -54,17 +54,48 @@ function api_comment_create(int $sourceId): void
     if (mb_strlen($content) > 300) {
         json_fail('评论最多 300 字');
     }
-    $check = db()->prepare('SELECT id FROM sources WHERE id = ? AND status = 1 LIMIT 1');
+    $check = db()->prepare('SELECT id, user_id, title FROM sources WHERE id = ? AND status = 1 LIMIT 1');
     $check->execute([$sourceId]);
-    if (!$check->fetch()) {
+    $sourceRow = $check->fetch();
+    if (!$sourceRow) {
         json_fail('源码不存在', 404, 404);
     }
     $parentId = int_input('parent_id');
     db()->prepare('INSERT INTO comments (source_id, user_id, parent_id, content, created_at) VALUES (?,?,?,?,NOW())')
         ->execute([$sourceId, (int)$user['id'], $parentId, $content]);
+    $commentId = (int)db()->lastInsertId();
     db()->prepare('UPDATE sources SET comment_count = comment_count + 1 WHERE id = ?')->execute([$sourceId]);
     db()->prepare('UPDATE users SET heat = heat + 2 WHERE id = ?')->execute([(int)$user['id']]);
-    json_ok(['id' => (int)db()->lastInsertId()], '评论成功');
+
+    $actorName = $user['nickname'] ?: $user['username'];
+    if ($parentId > 0) {
+        $parentStmt = db()->prepare('SELECT user_id FROM comments WHERE id = ? LIMIT 1');
+        $parentStmt->execute([$parentId]);
+        $parentRow = $parentStmt->fetch();
+        if ($parentRow && (int)$parentRow['user_id'] !== (int)$user['id']) {
+            notify(
+                (int)$parentRow['user_id'],
+                'reply',
+                $actorName . ' 回复了你的评论',
+                body_preview($content, 60),
+                $sourceId,
+                $commentId,
+                (int)$user['id']
+            );
+        }
+    }
+    if ((int)$sourceRow['user_id'] !== (int)$user['id']) {
+        notify(
+            (int)$sourceRow['user_id'],
+            'comment',
+            $actorName . ' 评论了你的源码',
+            '《' . body_preview((string)$sourceRow['title'], 24) . '》' . body_preview($content, 50),
+            $sourceId,
+            $commentId,
+            (int)$user['id']
+        );
+    }
+    json_ok(['id' => $commentId], '评论成功');
 }
 
 function api_comment_like(int $commentId): void
@@ -80,6 +111,20 @@ function api_comment_like(int $commentId): void
         db()->prepare('INSERT INTO comment_likes (comment_id, user_id) VALUES (?, ?)')->execute([$commentId, (int)$user['id']]);
         db()->prepare('UPDATE comments SET like_count = like_count + 1 WHERE id = ?')->execute([$commentId]);
         $liked = true;
+        $ownerStmt = db()->prepare('SELECT user_id, source_id, content FROM comments WHERE id = ? LIMIT 1');
+        $ownerStmt->execute([$commentId]);
+        $owner = $ownerStmt->fetch();
+        if ($owner) {
+            notify(
+                (int)$owner['user_id'],
+                'like',
+                ($user['nickname'] ?: $user['username']) . ' 赞了你的评论',
+                body_preview((string)$owner['content'], 60),
+                (int)$owner['source_id'],
+                $commentId,
+                (int)$user['id']
+            );
+        }
     }
     $countStmt = db()->prepare('SELECT like_count FROM comments WHERE id = ?');
     $countStmt->execute([$commentId]);
@@ -101,6 +146,20 @@ function api_favorite_toggle(int $sourceId): void
         db()->prepare('UPDATE sources SET favorite_count = favorite_count + 1 WHERE id = ?')->execute([$sourceId]);
         $favorited = true;
         $message = '已加入收藏';
+        $ownerStmt = db()->prepare('SELECT user_id, title FROM sources WHERE id = ? LIMIT 1');
+        $ownerStmt->execute([$sourceId]);
+        $owner = $ownerStmt->fetch();
+        if ($owner) {
+            notify(
+                (int)$owner['user_id'],
+                'favorite',
+                ($user['nickname'] ?: $user['username']) . ' 收藏了你的源码',
+                '《' . body_preview((string)$owner['title'], 30) . '》',
+                $sourceId,
+                0,
+                (int)$user['id']
+            );
+        }
     }
     $countStmt = db()->prepare('SELECT favorite_count FROM sources WHERE id = ?');
     $countStmt->execute([$sourceId]);
@@ -140,7 +199,7 @@ function api_source_reward(int $sourceId): void
         json_fail('打赏数额不支持');
     }
     if ((int)$user['coin'] < $amount) {
-        json_fail('牛币不足，去商城或签到获取吧');
+        json_fail('回生点不足，去商城或签到获取吧');
     }
     $stmt = db()->prepare('SELECT user_id, title FROM sources WHERE id = ? LIMIT 1');
     $stmt->execute([$sourceId]);
@@ -153,6 +212,15 @@ function api_source_reward(int $sourceId): void
     db()->prepare('UPDATE users SET coin = coin - ? WHERE id = ?')->execute([$amount, (int)$user['id']]);
     db()->prepare('UPDATE users SET coin = coin + ?, heat = heat + ? WHERE id = ?')
         ->execute([$amount, $amount * 2, (int)$source['user_id']]);
+    notify(
+        (int)$source['user_id'],
+        'reward',
+        ($user['nickname'] ?: $user['username']) . ' 打赏了 ' . $amount . ' 回生点',
+        '《' . body_preview((string)$source['title'], 30) . '》',
+        $sourceId,
+        0,
+        (int)$user['id']
+    );
     json_ok(['coin' => (int)$user['coin'] - $amount], '打赏成功，感谢支持');
 }
 

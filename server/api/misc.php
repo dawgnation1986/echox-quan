@@ -20,14 +20,20 @@ function api_message_list(): void
             'content' => $r['content'],
             'type' => $r['type'],
             'created_at' => $r['created_at'],
-            'user' => user_brief([
-                'id' => $r['user_id'],
-                'username' => $r['username'] ?? '',
-                'nickname' => $r['nickname'] ?? '',
-                'avatar' => $r['avatar'] ?? '',
-                'heat' => $r['heat'] ?? 0,
-                'vip_level' => $r['vip_level'] ?? 0,
-            ]),
+            'user' => (int)$r['user_id'] === 0
+                ? [
+                    'id' => 0, 'username' => 'echox', 'nickname' => '官方', 'avatar' => '',
+                    'bio' => 'Echox 官方运营', 'coin' => 0, 'heat' => 0,
+                    'vip_level' => 9, 'vip_label' => '官方',
+                ]
+                : user_brief([
+                    'id' => $r['user_id'],
+                    'username' => $r['username'] ?? '',
+                    'nickname' => $r['nickname'] ?? '',
+                    'avatar' => $r['avatar'] ?? '',
+                    'heat' => $r['heat'] ?? 0,
+                    'vip_level' => $r['vip_level'] ?? 0,
+                ]),
         ];
     }
     $total = (int)db()->query('SELECT COUNT(*) AS c FROM messages')->fetch()['c'];

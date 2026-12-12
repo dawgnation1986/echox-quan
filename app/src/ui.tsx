@@ -21,6 +21,8 @@ import { colors, font, radius } from './theme';
 import { useTheme } from './theme-mode';
 import { formatCount, initialOf } from './utils';
 
+const AnimatedPressable = Animated.createAnimatedComponent(Pressable);
+
 type IconName = keyof typeof Ionicons.glyphMap;
 
 /* ------------------------------------------------------------------ Toast */
@@ -96,15 +98,25 @@ export function Press({
   disabled?: boolean;
   hitSlop?: number;
 }) {
+  const scale = useRef(new Animated.Value(1)).current;
+  const animate = (to: number) =>
+    Animated.spring(scale, {
+      toValue: to,
+      speed: 40,
+      bounciness: 4,
+      useNativeDriver: true,
+    }).start();
   return (
-    <Pressable
+    <AnimatedPressable
       onPress={onPress}
       disabled={disabled}
       hitSlop={hitSlop}
-      style={({ pressed }) => [style, pressed && !disabled ? { opacity: 0.72 } : null]}
+      onPressIn={() => !disabled && animate(0.965)}
+      onPressOut={() => animate(1)}
+      style={[style, { transform: [{ scale }] }]}
     >
       {children}
-    </Pressable>
+    </AnimatedPressable>
   );
 }
 
@@ -461,11 +473,73 @@ export function Empty({
 
 export function Loader({ text = '加载中' }: { text?: string }) {
   const { t } = useTheme();
+  const pulse = useRef(new Animated.Value(0)).current;
+
+  useEffect(() => {
+    const loop = Animated.loop(
+      Animated.sequence([
+        Animated.timing(pulse, { toValue: 1, duration: 620, easing: Easing.inOut(Easing.quad), useNativeDriver: true }),
+        Animated.timing(pulse, { toValue: 0, duration: 620, easing: Easing.inOut(Easing.quad), useNativeDriver: true }),
+      ]),
+    );
+    loop.start();
+    return () => loop.stop();
+  }, [pulse]);
+
   return (
     <View style={styles.loader}>
-      <ActivityIndicator color={t.accent} />
+      <Animated.View
+        style={{
+          opacity: pulse.interpolate({ inputRange: [0, 1], outputRange: [0.35, 1] }),
+          transform: [{ scale: pulse.interpolate({ inputRange: [0, 1], outputRange: [0.9, 1.08] }) }],
+        }}
+      >
+        <ActivityIndicator color={t.accent} />
+      </Animated.View>
       <Text style={[styles.loaderText, { color: t.muted }]}>{text}</Text>
     </View>
+  );
+}
+
+/** 骨架屏：在数据返回前占位，避免页面空白闪烁 */
+export function Skeleton({
+  width,
+  height,
+  radius: r = 8,
+  style,
+}: {
+  width?: number | `${number}%`;
+  height: number;
+  radius?: number;
+  style?: StyleProp<ViewStyle>;
+}) {
+  const { t } = useTheme();
+  const shimmer = useRef(new Animated.Value(0)).current;
+
+  useEffect(() => {
+    const loop = Animated.loop(
+      Animated.sequence([
+        Animated.timing(shimmer, { toValue: 1, duration: 760, easing: Easing.inOut(Easing.quad), useNativeDriver: true }),
+        Animated.timing(shimmer, { toValue: 0, duration: 760, easing: Easing.inOut(Easing.quad), useNativeDriver: true }),
+      ]),
+    );
+    loop.start();
+    return () => loop.stop();
+  }, [shimmer]);
+
+  return (
+    <Animated.View
+      style={[
+        {
+          width: width ?? '100%',
+          height,
+          borderRadius: r,
+          backgroundColor: t.mode === 'soft' ? t.sunken : '#eef0f4',
+          opacity: shimmer.interpolate({ inputRange: [0, 1], outputRange: [0.55, 1] }),
+        },
+        style,
+      ]}
+    />
   );
 }
 
@@ -544,7 +618,7 @@ export function SourceCard({
           <Image source={{ uri: item.cover }} style={styles.cardCover} contentFit="cover" transition={220} />
           {item.price > 0 ? (
             <View style={[styles.priceBadge, { backgroundColor: t.accent }]}>
-              <Text style={[styles.priceTagText, { color: colors.white }]}>{item.price} 牛币</Text>
+              <Text style={[styles.priceTagText, { color: colors.white }]}>{item.price} 回生点</Text>
             </View>
           ) : (
             <View style={[styles.priceBadge, { backgroundColor: t.mode === 'soft' ? 'rgba(255,255,255,0.88)' : '#ffffff' }]}>

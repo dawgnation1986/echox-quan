@@ -31,7 +31,7 @@ const menuGroups: { title: string; items: { key: string; label: string; icon: Ic
   {
     title: '社区',
     items: [
-      { key: 'Shop', label: '牛币商城', icon: 'gift-outline' },
+      { key: 'Shop', label: '回生点商城', icon: 'gift-outline' },
       { key: 'Rank', label: '排行榜', icon: 'trophy-outline' },
       { key: 'Orders', label: '我的订单', icon: 'receipt-outline' },
       { key: 'Chat', label: '加入群聊', icon: 'chatbubbles-outline' },
@@ -85,7 +85,7 @@ export function ProfileScreen() {
     try {
       const data = await Api.signin();
       applyUser(data.user);
-      toast.show(`签到成功，获得 ${data.coin} 牛币`);
+      toast.show(`签到成功，获得 ${data.coin} 回生点`);
     } catch (error) {
       toast.show(error instanceof ApiError ? error.message : '签到失败');
     } finally {
@@ -195,12 +195,12 @@ export function ProfileScreen() {
           <FadeIn delay={60}>
             <View style={[styles.coinCard, cardChrome, soft ? t.cardShadow : null]}>
               <View style={{ flex: 1 }}>
-                <Text style={[styles.coinLabel, { color: t.muted }]}>牛币余额</Text>
+                <Text style={[styles.coinLabel, { color: t.muted }]}>回生点余额</Text>
                 <Text style={[styles.coinValue, { color: t.text }]}>{formatCount(user.coin)}</Text>
                 <Text style={[styles.coinHint, { color: t.faint }]}>
                   {user.signed_today
                     ? `已连续签到 ${user.sign_streak ?? 1} 天`
-                    : '每日签到可得 5-15 牛币'}
+                    : '每日签到可得 5-15 回生点'}
                 </Text>
               </View>
               <Press onPress={signin} disabled={signing || user.signed_today}>

@@ -69,7 +69,7 @@ export function OrdersScreen() {
           <Empty
             icon="receipt-outline"
             title="还没有兑换记录"
-            desc="牛币可以在商城兑换周边与会员"
+            desc="回生点可以在商城兑换周边与会员"
             actionLabel="去商城看看"
             onAction={() => navigation.navigate('Shop')}
           />
@@ -97,7 +97,7 @@ export function OrdersScreen() {
                     </Text>
                     <View style={styles.priceRow}>
                       <Ionicons name="logo-bitcoin" size={12} color="#b45309" />
-                      <Text style={styles.price}>{item.amount} 牛币</Text>
+                      <Text style={styles.price}>{item.amount} 回生点</Text>
                       <Text style={styles.time}>{timeAgo(item.created_at)}</Text>
                     </View>
                   </View>

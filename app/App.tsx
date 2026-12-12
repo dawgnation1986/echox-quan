@@ -6,6 +6,7 @@ import { AuthProvider } from './src/auth';
 import { AppNavigator } from './src/navigation';
 import { ThemeProvider } from './src/theme-mode';
 import { ToastProvider } from './src/ui';
+import { UpdateGate } from './src/update';
 
 export default function App() {
   return (
@@ -15,6 +16,7 @@ export default function App() {
           <ToastProvider>
             <StatusBar style="dark" />
             <AppNavigator />
+            <UpdateGate />
           </ToastProvider>
         </AuthProvider>
       </ThemeProvider>

@@ -1,0 +1,85 @@
+@extends('admin.layout')
+
+@section('title', '更新与镜像')
+@section('subtitle', '控制 APP 更新提示与国内加速下载线路')
+
+@section('content')
+    <div class="detail-grid">
+        <div class="card">
+            <div class="card-head"><h2>更新配置</h2></div>
+            <form method="post" action="/admin/settings">
+                @csrf
+                <label class="check" style="margin-bottom:14px;">
+                    <input type="checkbox" name="update_enabled" value="1" @checked($config['update_enabled'] === '1')>
+                    开启 APP 更新提示
+                </label>
+                <div class="form-row">
+                    <div class="field">
+                        <label>最新版本号（数字）</label>
+                        <input type="number" name="update_version_code" value="{{ $config['update_version_code'] }}" min="1">
+                    </div>
+                    <div class="field">
+                        <label>最新版本名称</label>
+                        <input type="text" name="update_version_name" value="{{ $config['update_version_name'] }}">
+                    </div>
+                </div>
+                <div class="field">
+                    <label>更新说明</label>
+                    <textarea name="update_notes">{{ $config['update_notes'] }}</textarea>
+                </div>
+                <div class="field">
+                    <label>APK 下载地址</label>
+                    <input type="text" name="update_apk_url" value="{{ $config['update_apk_url'] }}" placeholder="https://github.com/.../app-release.apk">
+                </div>
+                <label class="check" style="margin-bottom:16px;">
+                    <input type="checkbox" name="update_force" value="1" @checked($config['update_force'] === '1')>
+                    强制更新
+                </label>
+
+                <div class="section-title">加速镜像</div>
+                <label class="check" style="margin-bottom:10px;">
+                    <input type="checkbox" name="mirror_enabled" value="1" @checked($config['mirror_enabled'] === '1')>
+                    在更新弹窗中展示镜像线路
+                </label>
+                <div class="field">
+                    <label>镜像前缀（每行一个，用户也可以自己添加）</label>
+                    <textarea name="mirror_urls" style="min-height:110px;" placeholder="https://ghproxy.net/">{{ $mirrorText }}</textarea>
+                </div>
+                <p class="muted" style="line-height:1.7;">
+                    镜像只是给下载地址加前缀，例如 https://ghproxy.net/ + https://github.com/xxx/app.apk。
+                    留空则只显示直连。
+                </p>
+                <div class="section-title">自动发布回调</div>
+                <div class="field">
+                    <label>发布密钥（GitHub Actions 构建完成后自动同步版本时使用）</label>
+                    <input type="text" name="release_hook_token" value="{{ $config['release_hook_token'] }}" placeholder="留空则关闭自动同步">
+                </div>
+                <p class="muted" style="line-height:1.7;margin-bottom:16px;">
+                    在仓库 Secrets 里配置 ECHOX_API_BASE（你的接口域名）和 ECHOX_RELEASE_TOKEN（与这里一致），
+                    推送代码构建成功后会自动把新版本写入这里，APP 下次启动即可收到更新提示。
+                </p>
+                <button class="btn" type="submit">保存设置</button>
+            </form>
+        </div>
+
+        <div class="card">
+            <div class="card-head"><h2>部署信息</h2></div>
+            <div class="kv"><span>后台目录</span><span class="mono">admin/</span></div>
+            <div class="kv"><span>框架</span><span>Laravel {{ app()->version() }}</span></div>
+            <div class="kv"><span>PHP</span><span>{{ PHP_VERSION }}</span></div>
+            <div class="kv"><span>数据库</span><span>{{ config('database.connections.mysql.database') }}</span></div>
+            <div class="kv"><span>运行环境</span><span>{{ app()->environment() }}</span></div>
+            <div class="section-title">部署到服务器</div>
+            <p class="muted" style="line-height:1.8;">
+                1. 把整个 admin 文件夹上传到服务器，网站根目录指向 admin/public；<br>
+                2. 修改 admin/.env 里的数据库地址、库名、账号密码，并把 APP_URL 改成你的域名；<br>
+                3. 给 storage、bootstrap/cache 目录写权限；<br>
+                4. APP 端把接口地址指向你的域名，后台就能直接管理全部数据。
+            </p>
+            <div class="section-title">安全提示</div>
+            <p class="muted" style="line-height:1.8;">
+                正式上线前请在「管理员」页面修改默认密码，并保持 APP_DEBUG=false。
+            </p>
+        </div>
+    </div>
+@endsection

@@ -101,7 +101,7 @@ export function SourceDetailScreen() {
     if (!source) return;
     try {
       const data = await Api.reward(source.id, amount);
-      toast.show(`已打赏 ${amount} 牛币，当前余额 ${data.coin}`);
+      toast.show(`已打赏 ${amount} 回生点，当前余额 ${data.coin}`);
       setRewardOpen(false);
     } catch (error) {
       toast.show(error instanceof ApiError ? error.message : '打赏失败');
@@ -185,7 +185,7 @@ export function SourceDetailScreen() {
                 </View>
                 {source.price > 0 ? (
                   <View style={[styles.versionChip, { backgroundColor: '#fff7ed' }]}>
-                    <Text style={[styles.versionText, { color: '#c2410c' }]}>{source.price} 牛币</Text>
+                    <Text style={[styles.versionText, { color: '#c2410c' }]}>{source.price} 回生点</Text>
                   </View>
                 ) : null}
               </View>
@@ -367,14 +367,14 @@ export function SourceDetailScreen() {
             <View style={styles.sheetHandle} />
             <Text style={styles.sheetTitle}>打赏作者</Text>
             <Text style={styles.sheetDesc}>
-              当前余额 {user?.coin ?? 0} 牛币，打赏将全部转给作者并提升其热度
+              当前余额 {user?.coin ?? 0} 回生点，打赏将全部转给作者并提升其热度
             </Text>
             <View style={styles.rewardGrid}>
               {rewardOptions.map((amount) => (
                 <Press key={amount} onPress={() => reward(amount)}>
                   <View style={styles.rewardItem}>
                     <Text style={styles.rewardAmount}>{amount}</Text>
-                    <Text style={styles.rewardUnit}>牛币</Text>
+                    <Text style={styles.rewardUnit}>回生点</Text>
                   </View>
                 </Press>
               ))}

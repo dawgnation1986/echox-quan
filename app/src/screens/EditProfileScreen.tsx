@@ -38,15 +38,22 @@ export function EditProfileScreen() {
       mediaTypes: ['images'],
       allowsEditing: true,
       aspect: [1, 1],
-      quality: 0.85,
+      quality: 0.7,
+      exif: false,
     });
     if (result.canceled || !result.assets?.length) return;
     const asset = result.assets[0];
+    if (asset.fileSize && asset.fileSize > 12 * 1024 * 1024) {
+      toast.show('图片太大了，请选择 12MB 以内的图片');
+      return;
+    }
+    const mime = asset.mimeType || 'image/jpeg';
+    const ext = mime.includes('png') ? 'png' : mime.includes('webp') ? 'webp' : 'jpg';
     const form = new FormData();
     form.append('avatar', {
       uri: asset.uri,
-      name: asset.fileName || `avatar-${Date.now()}.jpg`,
-      type: asset.mimeType || 'image/jpeg',
+      name: asset.fileName || `avatar-${Date.now()}.${ext}`,
+      type: mime,
     } as any);
 
     setUploading(true);
@@ -130,7 +137,7 @@ export function EditProfileScreen() {
             <View style={styles.coinRow}>
               <View style={styles.coinChip}>
                 <Ionicons name="cash-outline" size={13} color={colors.blueDark} />
-                <Text style={styles.coinChipText}>{user.coin} 牛币</Text>
+                <Text style={styles.coinChipText}>{user.coin} 回生点</Text>
               </View>
               <View style={styles.coinChip}>
                 <Ionicons name="flame-outline" size={13} color="#f97316" />

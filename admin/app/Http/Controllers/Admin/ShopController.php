@@ -1,0 +1,98 @@
+<?php
+
+namespace App\Http\Controllers\Admin;
+
+use App\Http\Controllers\Admin\Concerns\AdminOps;
+use App\Http\Controllers\Controller;
+use Illuminate\Http\Request;
+use Illuminate\Support\Facades\DB;
+
+class ShopController extends Controller
+{
+    use AdminOps;
+
+    public function goods(Request $request)
+    {
+        $rows = DB::table('goods')->orderByDesc('id')->get();
+        return view('admin.goods', compact('rows'));
+    }
+
+    public function goodsStore(Request $request)
+    {
+        $name = mb_substr(trim((string)$request->input('name')), 0, 60);
+        if ($name === '') {
+            return back()->with('err', '请填写商品名称');
+        }
+        $id = DB::table('goods')->insertGetId([
+            'name' => $name,
+            'description' => mb_substr(trim((string)$request->input('description')), 0, 300),
+            'cover' => trim((string)$request->input('cover')),
+            'price' => max(0, (int)$request->input('price')),
+            'stock' => max(0, (int)$request->input('stock')),
+            'category' => mb_substr(trim((string)$request->input('category')), 0, 20) ?: '实物',
+            'status' => 1,
+            'created_at' => now(),
+        ]);
+        $this->logAction($request, '新增商品', "#{$id} {$name}");
+        return back()->with('ok', '商品已上架');
+    }
+
+    public function goodsUpdate(Request $request, int $id)
+    {
+        $row = DB::table('goods')->where('id', $id)->first();
+        abort_if(!$row, 404);
+
+        DB::table('goods')->where('id', $id)->update([
+            'name' => mb_substr(trim((string)$request->input('name')), 0, 60),
+            'description' => mb_substr(trim((string)$request->input('description')), 0, 300),
+            'cover' => trim((string)$request->input('cover')),
+            'price' => max(0, (int)$request->input('price')),
+            'stock' => max(0, (int)$request->input('stock')),
+            'category' => mb_substr(trim((string)$request->input('category')), 0, 20),
+            'status' => (int)$request->input('status') === 1 ? 1 : 0,
+        ]);
+        $this->logAction($request, '编辑商品', "#{$id}");
+        return back()->with('ok', '商品已保存');
+    }
+
+    public function goodsDelete(Request $request, int $id)
+    {
+        DB::table('goods')->where('id', $id)->delete();
+        $this->logAction($request, '删除商品', "#{$id}");
+        return back()->with('ok', '商品已删除');
+    }
+
+    public function orders(Request $request)
+    {
+        $status = $request->query('status', '');
+        $query = DB::table('orders')
+            ->leftJoin('users', 'users.id', '=', 'orders.user_id')
+            ->select('orders.*', 'users.nickname', 'users.username');
+        if ($status !== '' && $status !== null) {
+            $query->where('orders.status', (int)$status);
+        }
+        $rows = $query->orderByDesc('orders.id')->limit(120)->get();
+        return view('admin.orders', compact('rows', 'status'));
+    }
+
+    public function orderStatus(Request $request, int $id)
+    {
+        $order = DB::table('orders')->where('id', $id)->first();
+        abort_if(!$order, 404);
+
+        $status = (int)$request->input('status');
+        if (!in_array($status, [0, 1, 2, 3], true)) {
+            return back()->with('err', '订单状态不合法');
+        }
+        DB::table('orders')->where('id', $id)->update(['status' => $status]);
+        $labels = [0 => '待发货', 1 => '已发货', 2 => '已完成', 3 => '已取消'];
+        $this->pushNotify(
+            (int)$order->user_id,
+            'order',
+            '订单状态更新：' . $labels[$status],
+            '订单 ' . $order->order_no . ' · ' . $order->goods_name
+        );
+        $this->logAction($request, '订单状态', $order->order_no . ' -> ' . $labels[$status]);
+        return back()->with('ok', '订单状态已更新为' . $labels[$status]);
+    }
+}

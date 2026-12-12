@@ -1,0 +1,70 @@
+<?php
+
+use App\Http\Controllers\Admin\AuthController;
+use App\Http\Controllers\Admin\CommentController;
+use App\Http\Controllers\Admin\ContentController;
+use App\Http\Controllers\Admin\DashboardController;
+use App\Http\Controllers\Admin\ShopController;
+use App\Http\Controllers\Admin\SourceController;
+use App\Http\Controllers\Admin\SystemController;
+use App\Http\Controllers\Admin\UserController;
+use Illuminate\Support\Facades\Route;
+
+Route::get('/admin/login', [AuthController::class, 'showLogin']);
+Route::post('/admin/login', [AuthController::class, 'login']);
+Route::post('/admin/logout', [AuthController::class, 'logout']);
+
+Route::prefix('admin')->middleware('admin.auth')->name('admin.')->group(function () {
+    Route::get('/', [DashboardController::class, 'index'])->name('dashboard');
+
+    Route::get('/users', [UserController::class, 'index'])->name('users');
+    Route::get('/users/{id}', [UserController::class, 'show'])->name('users.show')->whereNumber('id');
+    Route::post('/users/{id}', [UserController::class, 'update'])->name('users.update')->whereNumber('id');
+    Route::post('/users/{id}/coin', [UserController::class, 'coin'])->name('users.coin')->whereNumber('id');
+    Route::post('/users/{id}/ban', [UserController::class, 'ban'])->name('users.ban')->whereNumber('id');
+    Route::post('/users/{id}/password', [UserController::class, 'resetPassword'])->name('users.password')->whereNumber('id');
+    Route::post('/users/{id}/notify', [UserController::class, 'notify'])->name('users.notify')->whereNumber('id');
+    Route::post('/users/{id}/delete', [UserController::class, 'destroy'])->name('users.delete')->whereNumber('id');
+
+    Route::get('/sources', [SourceController::class, 'index'])->name('sources');
+    Route::post('/sources/{id}', [SourceController::class, 'update'])->name('sources.update')->whereNumber('id');
+    Route::post('/sources/{id}/toggle', [SourceController::class, 'toggle'])->name('sources.toggle')->whereNumber('id');
+    Route::post('/sources/{id}/delete', [SourceController::class, 'destroy'])->name('sources.delete')->whereNumber('id');
+
+    Route::get('/comments', [CommentController::class, 'index'])->name('comments');
+    Route::post('/comments/{id}/toggle', [CommentController::class, 'toggle'])->name('comments.toggle')->whereNumber('id');
+    Route::post('/comments/{id}/delete', [CommentController::class, 'destroy'])->name('comments.delete')->whereNumber('id');
+
+    Route::get('/announcements', [ContentController::class, 'announcements'])->name('announcements');
+    Route::post('/announcements', [ContentController::class, 'announcementStore'])->name('announcements.store');
+    Route::post('/announcements/{id}/delete', [ContentController::class, 'announcementDelete'])->name('announcements.delete')->whereNumber('id');
+
+    Route::get('/messages', [ContentController::class, 'messages'])->name('messages');
+    Route::post('/messages', [ContentController::class, 'messageStore'])->name('messages.store');
+    Route::post('/messages/{id}/delete', [ContentController::class, 'messageDelete'])->name('messages.delete')->whereNumber('id');
+
+    Route::get('/feedbacks', [ContentController::class, 'feedbacks'])->name('feedbacks');
+    Route::post('/feedbacks/{id}/reply', [ContentController::class, 'feedbackReply'])->name('feedbacks.reply')->whereNumber('id');
+
+    Route::get('/goods', [ShopController::class, 'goods'])->name('goods');
+    Route::post('/goods', [ShopController::class, 'goodsStore'])->name('goods.store');
+    Route::post('/goods/{id}', [ShopController::class, 'goodsUpdate'])->name('goods.update')->whereNumber('id');
+    Route::post('/goods/{id}/delete', [ShopController::class, 'goodsDelete'])->name('goods.delete')->whereNumber('id');
+
+    Route::get('/orders', [ShopController::class, 'orders'])->name('orders');
+    Route::post('/orders/{id}/status', [ShopController::class, 'orderStatus'])->name('orders.status')->whereNumber('id');
+
+    Route::get('/releases', [SystemController::class, 'releases'])->name('releases');
+    Route::post('/releases', [SystemController::class, 'releaseStore'])->name('releases.store');
+    Route::post('/releases/{id}/delete', [SystemController::class, 'releaseDelete'])->name('releases.delete')->whereNumber('id');
+
+    Route::get('/settings', [SystemController::class, 'settings'])->name('settings');
+    Route::post('/settings', [SystemController::class, 'settingsSave'])->name('settings.save');
+
+    Route::get('/admins', [SystemController::class, 'admins'])->name('admins');
+    Route::post('/admins', [SystemController::class, 'adminStore'])->name('admins.store');
+    Route::post('/admins/{id}/password', [SystemController::class, 'adminPassword'])->name('admins.password')->whereNumber('id');
+    Route::post('/admins/{id}/delete', [SystemController::class, 'adminDelete'])->name('admins.delete')->whereNumber('id');
+
+    Route::get('/logs', [SystemController::class, 'logs'])->name('logs');
+});

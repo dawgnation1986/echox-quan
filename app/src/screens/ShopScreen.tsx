@@ -90,8 +90,8 @@ export function ShopScreen() {
     <View style={styles.root}>
       <Backdrop />
       <TopBar
-        title="牛币商城"
-        subtitle="用牛币兑换周边与会员"
+        title="回生点商城"
+        subtitle="用回生点兑换周边与会员"
         onBack={() => navigation.goBack()}
         right={
           user ? (
@@ -162,7 +162,7 @@ export function ShopScreen() {
                   <Text style={styles.buyName} numberOfLines={2}>
                     {active.name}
                   </Text>
-                  <Text style={styles.buyPrice}>{active.price} 牛币 / 件</Text>
+                  <Text style={styles.buyPrice}>{active.price} 回生点 / 件</Text>
                   <View style={styles.stepper}>
                     <Press onPress={() => setQuantity((q) => Math.max(1, q - 1))} hitSlop={6}>
                       <View style={styles.stepBtn}>
@@ -175,7 +175,7 @@ export function ShopScreen() {
                         <Ionicons name="add" size={14} color={colors.ink} />
                       </View>
                     </Press>
-                    <Text style={styles.total}>合计 {active.price * quantity} 牛币</Text>
+                    <Text style={styles.total}>合计 {active.price * quantity} 回生点</Text>
                   </View>
                 </View>
               </View>
@@ -200,7 +200,7 @@ export function ShopScreen() {
               maxLength={120}
             />
             <Btn
-              label={active ? `确认兑换（${active.price * quantity} 牛币）` : '确认兑换'}
+              label={active ? `确认兑换（${active.price * quantity} 回生点）` : '确认兑换'}
               onPress={confirmBuy}
               loading={buying}
               style={{ marginTop: 20 }}

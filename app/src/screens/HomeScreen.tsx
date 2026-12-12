@@ -1,5 +1,5 @@
 import { Ionicons } from '@expo/vector-icons';
-import { useNavigation } from '@react-navigation/native';
+import { useFocusEffect, useNavigation } from '@react-navigation/native';
 import { NativeStackNavigationProp } from '@react-navigation/native-stack';
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
@@ -18,7 +18,7 @@ import { useAuth } from '../auth';
 import { RootStackParamList } from '../navigation';
 import { colors, radius } from '../theme';
 import { useTheme } from '../theme-mode';
-import { Backdrop, Btn, Empty, Loader, Press, SourceCard } from '../ui';
+import { Backdrop, Btn, Empty, FadeIn, Loader, Press, Skeleton, SourceCard } from '../ui';
 import { formatCount, greeting } from '../utils';
 
 type Nav = NativeStackNavigationProp<RootStackParamList>;
@@ -33,7 +33,7 @@ const filters = [
 
 const shortcuts: { key: string; label: string; icon: keyof typeof Ionicons.glyphMap }[] = [
   { key: 'rank', label: '排行榜', icon: 'trophy-outline' },
-  { key: 'shop', label: '牛币商城', icon: 'gift-outline' },
+  { key: 'shop', label: '回生点商城', icon: 'gift-outline' },
   { key: 'notes', label: '备忘录', icon: 'document-text-outline' },
   { key: 'websites', label: '我的网站', icon: 'globe-outline' },
   { key: 'chat', label: '加入群聊', icon: 'chatbubbles-outline' },
@@ -46,6 +46,7 @@ export function HomeScreen() {
   const { width } = useWindowDimensions();
   const { t } = useTheme();
   const soft = t.mode === 'soft';
+  const [unread, setUnread] = useState(user?.unread ?? 0);
 
   const [filter, setFilter] = useState('new');
   const [keyword, setKeyword] = useState('');
@@ -121,6 +122,18 @@ export function HomeScreen() {
     loadHead();
   }, [loadHead]);
 
+  useFocusEffect(
+    useCallback(() => {
+      if (!user) {
+        setUnread(0);
+        return;
+      }
+      Api.unreadCount()
+        .then((data) => setUnread(data.unread))
+        .catch(() => undefined);
+    }, [user]),
+  );
+
   const onRefresh = useCallback(async () => {
     setRefreshing(true);
     await Promise.all([loadPage(1, true), loadHead()]);
@@ -184,10 +197,14 @@ export function HomeScreen() {
               {user ? `${greeting()}，${user.nickname}` : '发现好源码 · 一起造点东西'}
             </Text>
           </View>
-          <Press onPress={() => (user ? navigation.navigate('Settings') : navigation.navigate('Login'))} hitSlop={10}>
+          <Press onPress={() => (user ? navigation.navigate('Notifications') : navigation.navigate('Login'))} hitSlop={10}>
             <View style={styles.headerIcon}>
               <Ionicons name="notifications-outline" size={21} color={t.text} />
-              <View style={[styles.dot, { backgroundColor: t.danger }]} />
+              {user && unread > 0 ? (
+                <View style={[styles.badge, { backgroundColor: t.danger, borderColor: t.bg }]}>
+                  <Text style={styles.badgeText}>{unread > 99 ? '99+' : unread}</Text>
+                </View>
+              ) : null}
             </View>
           </Press>
         </View>
@@ -309,7 +326,15 @@ export function HomeScreen() {
         </View>
 
         {loading ? (
-          <Loader text="正在加载" />
+          <View style={styles.grid}>
+            {[0, 1, 2, 3].map((key) => (
+              <View key={key} style={{ width: cardWidth }}>
+                <Skeleton height={cardWidth * 1.33} radius={t.radius.card} />
+                <Skeleton height={12} radius={4} style={{ marginTop: 10, width: '86%' }} />
+                <Skeleton height={10} radius={4} style={{ marginTop: 7, width: '52%', marginBottom: 12 }} />
+              </View>
+            ))}
+          </View>
         ) : error ? (
           <View
             style={[
@@ -341,14 +366,15 @@ export function HomeScreen() {
           />
         ) : (
           <View style={styles.grid}>
-            {list.map((item) => (
-              <SourceCard
-                key={item.id}
-                item={item}
-                width={cardWidth}
-                onPress={() => navigation.navigate('SourceDetail', { id: item.id })}
-                onAuthorPress={() => navigation.navigate('UserProfile', { id: item.author.id })}
-              />
+            {list.map((item, index) => (
+              <FadeIn key={item.id} delay={Math.min(index, 8) * 34}>
+                <SourceCard
+                  item={item}
+                  width={cardWidth}
+                  onPress={() => navigation.navigate('SourceDetail', { id: item.id })}
+                  onAuthorPress={() => navigation.navigate('UserProfile', { id: item.author.id })}
+                />
+              </FadeIn>
             ))}
           </View>
         )}
@@ -378,15 +404,19 @@ const styles = StyleSheet.create({
   brandName: { fontSize: 16.5, fontWeight: '700', color: colors.ink, letterSpacing: -0.2 },
   brandSub: { fontSize: 11.5, color: colors.faint, marginTop: 2 },
   headerIcon: { width: 30, height: 30, alignItems: 'center', justifyContent: 'center' },
-  dot: {
+  badge: {
     position: 'absolute',
-    top: 4,
-    right: 5,
-    width: 5,
-    height: 5,
-    borderRadius: 3,
-    backgroundColor: colors.danger,
+    top: -1,
+    right: -4,
+    minWidth: 16,
+    height: 16,
+    paddingHorizontal: 4,
+    borderRadius: 8,
+    borderWidth: 1.5,
+    alignItems: 'center',
+    justifyContent: 'center',
   },
+  badgeText: { color: colors.white, fontSize: 9, fontWeight: '700' },
 
   searchBar: {
     marginHorizontal: 16,

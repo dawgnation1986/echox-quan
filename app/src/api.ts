@@ -95,6 +95,7 @@ type Options = {
   method?: 'GET' | 'POST' | 'PUT' | 'DELETE';
   body?: unknown;
   form?: FormData;
+  timeout?: number;
 };
 
 export async function request<T = any>(path: string, options: Options = {}): Promise<T> {
@@ -109,9 +110,10 @@ export async function request<T = any>(path: string, options: Options = {}): Pro
     headers['Content-Type'] = 'application/json';
     payload = JSON.stringify(options.body);
   }
+  const limit = options.timeout ?? 12000;
   const send = async (origin: string) => {
     const controller = new AbortController();
-    const timer = setTimeout(() => controller.abort(), 12000);
+    const timer = setTimeout(() => controller.abort(), limit);
     try {
       return await fetch(`${origin}/api${path}`, {
         method: options.method || 'GET',
@@ -182,6 +184,7 @@ export type User = {
   favorite_sum?: number;
   favorite_count?: number;
   rank?: number;
+  unread?: number;
 };
 
 export type Stats = {
@@ -288,6 +291,31 @@ export type ChatMessage = {
 
 export type Paged<T> = { list: T[]; total: number; has_more: boolean; page?: number; per?: number };
 
+export type NoticeItem = {
+  id: number;
+  type: string;
+  title: string;
+  content: string;
+  source_id: number;
+  comment_id: number;
+  is_read: boolean;
+  created_at: string;
+  actor: User;
+};
+
+export type AppVersion = {
+  enabled: boolean;
+  latest_code: number;
+  latest_name: string;
+  notes: string;
+  apk_url: string;
+  force: boolean;
+  has_update: boolean;
+  mirror_enabled: boolean;
+  mirrors: string[];
+  server_time: string;
+};
+
 /* ------------------------------------------------------------------ api */
 
 export const Api = {
@@ -312,7 +340,8 @@ export const Api = {
   updateMe: (payload: { nickname?: string; bio?: string }) =>
     request<{ user: User }>('/me/update', { method: 'POST', body: payload }),
 
-  uploadAvatar: (form: FormData) => request<{ avatar: string }>('/me/avatar', { method: 'POST', form }),
+  uploadAvatar: (form: FormData) =>
+    request<{ avatar: string }>('/me/avatar', { method: 'POST', form, timeout: 60000 }),
 
   changePassword: (old_password: string, new_password: string) =>
     request('/me/password', { method: 'POST', body: { old_password, new_password } }),
@@ -417,4 +446,19 @@ export const Api = {
     request<{ list: { id: number; type: string; content: string; reply: string; status: number; status_text: string; created_at: string }[] }>(
       '/feedback',
     ),
+
+  notifications: (page = 1, per = 20) =>
+    request<{ list: NoticeItem[]; total: number; unread: number; has_more: boolean }>(
+      `/notifications?page=${page}&per=${per}`,
+    ),
+
+  unreadCount: () => request<{ unread: number }>('/notifications/unread'),
+
+  readNotifications: (id = 0) =>
+    request<{ unread: number }>('/notifications/read', { method: 'POST', body: { id } }),
+
+  clearNotifications: () => request<{ unread: number }>('/notifications/clear', { method: 'POST' }),
+
+  appVersion: (versionCode: number) =>
+    request<AppVersion>(`/app/version?version_code=${versionCode}`),
 };

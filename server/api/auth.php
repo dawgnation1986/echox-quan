@@ -85,7 +85,7 @@ function api_register(): void
     json_ok([
         'token' => issue_token($userId),
         'user' => user_self($user),
-    ], '注册成功，已赠送 100 牛币');
+    ], '注册成功，已赠送 100 回生点');
 }
 
 function api_login(): void

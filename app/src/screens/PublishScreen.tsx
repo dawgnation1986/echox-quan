@@ -166,7 +166,7 @@ export function PublishScreen() {
                 <Ionicons name="lock-closed-outline" size={22} color={colors.blueDark} />
               </View>
               <Text style={styles.loginTitle}>登录后才能发布源码</Text>
-              <Text style={styles.loginDesc}>登录即可获得 100 牛币，发布作品还能积累热度值</Text>
+              <Text style={styles.loginDesc}>登录即可获得 100 回生点，发布作品还能积累热度值</Text>
               <View style={{ flexDirection: 'row', gap: 12, marginTop: 18 }}>
                 <Btn label="去登录" onPress={() => navigation.navigate('Login')} style={{ flex: 1 }} />
                 <Btn label="注册账号" variant="ghost" onPress={() => navigation.navigate('Register')} style={{ flex: 1 }} />
@@ -251,7 +251,7 @@ export function PublishScreen() {
                 <View style={styles.twoCol}>
                   <Field label="标签（逗号分隔）" value={tags} onChangeText={setTags} placeholder="工具,极简" style={{ flex: 1 }} />
                   <Field
-                    label="价格（牛币）"
+                    label="价格（回生点）"
                     value={price}
                     onChangeText={setPrice}
                     placeholder="0"

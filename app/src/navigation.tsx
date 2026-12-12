@@ -2,8 +2,8 @@ import { Ionicons } from '@expo/vector-icons';
 import { BottomTabBarProps, createBottomTabNavigator } from '@react-navigation/bottom-tabs';
 import { DefaultTheme, NavigationContainer, NavigatorScreenParams } from '@react-navigation/native';
 import { createNativeStackNavigator } from '@react-navigation/native-stack';
-import React from 'react';
-import { StyleSheet, Text, View } from 'react-native';
+import React, { useEffect, useRef } from 'react';
+import { Animated, StyleSheet, Text, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { ChatScreen } from './screens/ChatScreen';
@@ -13,6 +13,7 @@ import { FeedbackScreen } from './screens/FeedbackScreen';
 import { HomeScreen } from './screens/HomeScreen';
 import { LoginScreen, RegisterScreen } from './screens/AuthScreens';
 import { MySourcesScreen } from './screens/MySourcesScreen';
+import { NotificationsScreen } from './screens/NotificationsScreen';
 import { NotesScreen } from './screens/NotesScreen';
 import { OrdersScreen } from './screens/OrdersScreen';
 import { ProfileScreen } from './screens/ProfileScreen';
@@ -42,6 +43,7 @@ export type RootStackParamList = {
   Feedback: undefined;
   Chat: undefined;
   Settings: undefined;
+  Notifications: undefined;
   EditProfile: undefined;
   UserProfile: { id: number };
 };
@@ -60,6 +62,33 @@ const tabMeta: Record<keyof TabParamList, { label: string; icon: keyof typeof Io
   Publish: { label: '发布', icon: 'add', active: 'add' },
   Profile: { label: '我的', icon: 'person-outline', active: 'person' },
 };
+
+function TabIcon({
+  name,
+  color,
+  focused,
+}: {
+  name: keyof typeof Ionicons.glyphMap;
+  color: string;
+  focused: boolean;
+}) {
+  const scale = useRef(new Animated.Value(focused ? 1.08 : 1)).current;
+
+  useEffect(() => {
+    Animated.spring(scale, {
+      toValue: focused ? 1.12 : 1,
+      friction: 5.5,
+      tension: 140,
+      useNativeDriver: true,
+    }).start();
+  }, [focused, scale]);
+
+  return (
+    <Animated.View style={{ transform: [{ scale }] }}>
+      <Ionicons name={name} size={21} color={color} />
+    </Animated.View>
+  );
+}
 
 function TabBar({ state, navigation }: BottomTabBarProps) {
   const insets = useSafeAreaInsets();
@@ -102,15 +131,10 @@ function TabBar({ state, navigation }: BottomTabBarProps) {
 
           return (
             <Press key={name} onPress={() => go(name, routeIndex, focused)} style={styles.tabItem}>
-              <Ionicons
-                name={focused ? meta.active : meta.icon}
-                size={21}
-                color={focused ? t.text : t.faint}
-              />
+              <TabIcon name={focused ? meta.active : meta.icon} color={focused ? t.text : t.faint} focused={focused} />
               <Text style={[styles.tabLabel, { color: focused ? t.text : t.faint }, focused && styles.tabLabelActive]}>
                 {meta.label}
-              </Text>
-            </Press>
+              </Text>            </Press>
           );
         })}
       </View>
@@ -188,6 +212,7 @@ export function AppNavigator() {
         <Stack.Screen name="Feedback" component={FeedbackScreen} />
         <Stack.Screen name="Chat" component={ChatScreen} />
         <Stack.Screen name="Settings" component={SettingsScreen} />
+        <Stack.Screen name="Notifications" component={NotificationsScreen} options={{ animation: 'fade_from_bottom' }} />
         <Stack.Screen name="EditProfile" component={EditProfileScreen} />
         <Stack.Screen name="UserProfile" component={UserProfileScreen} />
       </Stack.Navigator>

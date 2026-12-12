@@ -247,6 +247,7 @@ function user_self(array $row): array
     $base['last_signin'] = $row['last_signin'] ?? null;
     $base['vip_expire'] = $row['vip_expire'] ?? null;
     $base['signed_today'] = ($row['last_signin'] ?? null) === date('Y-m-d');
+    $base['unread'] = unread_notifications((int)$row['id']);
     return $base;
 }
 
@@ -314,6 +315,62 @@ function save_upload(array $file, string $subDir, array $allowExt, int $maxBytes
         json_fail('文件保存失败', 500, 500);
     }
     return $subDir . '/' . $name;
+}
+
+/** 站内通知：给某个用户写一条消息 */
+function notify(
+    int $userId,
+    string $type,
+    string $title,
+    string $content = '',
+    int $sourceId = 0,
+    int $commentId = 0,
+    int $actorId = 0
+): void {
+    if ($userId <= 0 || $userId === $actorId) {
+        return;
+    }
+    try {
+        db()->prepare(
+            'INSERT INTO notifications (user_id, actor_id, type, title, content, source_id, comment_id, created_at)
+             VALUES (?,?,?,?,?,?,?,NOW())'
+        )->execute([
+            $userId,
+            $actorId,
+            mb_substr($type, 0, 20),
+            mb_substr($title, 0, 80),
+            mb_substr($content, 0, 255),
+            $sourceId,
+            $commentId,
+        ]);
+    } catch (Throwable $ex) {
+        log_line('notify fail: ' . $ex->getMessage());
+    }
+}
+
+/** 未读通知数量 */
+function unread_notifications(int $userId): int
+{
+    try {
+        $stmt = db()->prepare('SELECT COUNT(*) AS c FROM notifications WHERE user_id = ? AND is_read = 0');
+        $stmt->execute([$userId]);
+        return (int)($stmt->fetch()['c'] ?? 0);
+    } catch (Throwable $ex) {
+        return 0;
+    }
+}
+
+/** 读取站点配置 */
+function app_config(string $key, string $default = ''): string
+{
+    try {
+        $stmt = db()->prepare('SELECT v FROM app_config WHERE k = ? LIMIT 1');
+        $stmt->execute([$key]);
+        $row = $stmt->fetch();
+        return $row ? (string)$row['v'] : $default;
+    } catch (Throwable $ex) {
+        return $default;
+    }
 }
 
 /** 写入运行日志（仅用于调试） */

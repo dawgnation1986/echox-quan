@@ -1,0 +1,175 @@
+<?php
+
+namespace App\Http\Controllers\Admin;
+
+use App\Http\Controllers\Admin\Concerns\AdminOps;
+use App\Http\Controllers\Controller;
+use Illuminate\Http\Request;
+use Illuminate\Support\Facades\DB;
+
+class UserController extends Controller
+{
+    use AdminOps;
+
+    public function index(Request $request)
+    {
+        $per = 20;
+        $page = max(1, (int)$request->query('page', 1));
+        $keyword = trim((string)$request->query('q', ''));
+        $status = $request->query('status', '');
+
+        $query = DB::table('users');
+        if ($keyword !== '') {
+            $query->where(function ($q) use ($keyword) {
+                $q->where('username', 'like', "%{$keyword}%")
+                    ->orWhere('nickname', 'like', "%{$keyword}%")
+                    ->orWhere('email', 'like', "%{$keyword}%")
+                    ->orWhere('id', $keyword);
+            });
+        }
+        if ($status !== '' && $status !== null) {
+            $query->where('status', (int)$status);
+        }
+
+        $total = (clone $query)->count();
+        $rows = $query->orderByDesc('id')->forPage($page, $per)->get();
+        $pager = $this->pagination($total, $per, $page);
+
+        $userIds = $rows->pluck('id')->all();
+        $sourceCounts = empty($userIds) ? collect() : DB::table('sources')
+            ->selectRaw('user_id, COUNT(*) as c')
+            ->whereIn('user_id', $userIds)
+            ->groupBy('user_id')
+            ->pluck('c', 'user_id');
+
+        return view('admin.users.index', compact('rows', 'pager', 'keyword', 'status', 'sourceCounts'));
+    }
+
+    public function show(int $id)
+    {
+        $user = DB::table('users')->where('id', $id)->first();
+        abort_if(!$user, 404);
+
+        $stat = [
+            'sources' => DB::table('sources')->where('user_id', $id)->count(),
+            'comments' => DB::table('comments')->where('user_id', $id)->count(),
+            'favorites' => DB::table('favorites')->where('user_id', $id)->count(),
+            'orders' => DB::table('orders')->where('user_id', $id)->count(),
+            'notes' => DB::table('notes')->where('user_id', $id)->count(),
+        ];
+        $sources = DB::table('sources')->where('user_id', $id)->orderByDesc('id')->limit(10)->get();
+        $orders = DB::table('orders')->where('user_id', $id)->orderByDesc('id')->limit(10)->get();
+        $notifications = DB::table('notifications')->where('user_id', $id)->orderByDesc('id')->limit(10)->get();
+
+        return view('admin.users.show', compact('user', 'stat', 'sources', 'orders', 'notifications'));
+    }
+
+    public function update(Request $request, int $id)
+    {
+        $user = DB::table('users')->where('id', $id)->first();
+        abort_if(!$user, 404);
+
+        $data = [
+            'nickname' => mb_substr(trim((string)$request->input('nickname')), 0, 20),
+            'email' => mb_substr(trim((string)$request->input('email')), 0, 80),
+            'bio' => mb_substr(trim((string)$request->input('bio')), 0, 100),
+            'coin' => max(0, (int)$request->input('coin')),
+            'heat' => max(0, (int)$request->input('heat')),
+            'vip_level' => max(0, min(9, (int)$request->input('vip_level'))),
+            'status' => (int)$request->input('status') === 1 ? 1 : 0,
+        ];
+        DB::table('users')->where('id', $id)->update($data);
+        if ($data['status'] === 0) {
+            DB::table('tokens')->where('user_id', $id)->delete();
+        }
+        $this->logAction($request, '修改用户资料', "用户 #{$id} " . ($user->username ?? ''));
+        return back()->with('ok', '用户资料已保存');
+    }
+
+    public function coin(Request $request, int $id)
+    {
+        $user = DB::table('users')->where('id', $id)->first();
+        abort_if(!$user, 404);
+
+        $delta = (int)$request->input('delta');
+        $reason = mb_substr(trim((string)$request->input('reason')), 0, 60) ?: '管理员调整';
+        if ($delta === 0) {
+            return back()->with('err', '请填写调整数量（正数增加，负数扣减）');
+        }
+        $next = max(0, (int)$user->coin + $delta);
+        DB::table('users')->where('id', $id)->update(['coin' => $next]);
+
+        $this->pushNotify(
+            $id,
+            'coin',
+            $delta > 0 ? '回生点到账' : '回生点调整',
+            ($delta > 0 ? '+' : '') . $delta . ' 回生点 · ' . $reason . '，当前余额 ' . $next
+        );
+        $this->logAction($request, '调整回生点', "用户 #{$id} {$delta} ({$reason})，余额 {$next}");
+        return back()->with('ok', '回生点已调整为 ' . $next);
+    }
+
+    public function ban(Request $request, int $id)
+    {
+        $user = DB::table('users')->where('id', $id)->first();
+        abort_if(!$user, 404);
+
+        $next = (int)$user->status === 1 ? 0 : 1;
+        DB::table('users')->where('id', $id)->update(['status' => $next]);
+        if ($next === 0) {
+            DB::table('tokens')->where('user_id', $id)->delete();
+            $this->pushNotify($id, 'system', '账号已被封禁', '如有疑问，请在反馈中心联系管理员');
+        } else {
+            $this->pushNotify($id, 'system', '账号已恢复正常', '欢迎回来，继续分享你的源码吧');
+        }
+        $this->logAction($request, $next === 0 ? '封禁用户' : '解封用户', "用户 #{$id} " . ($user->username ?? ''));
+        return back()->with('ok', $next === 0 ? '已封禁该用户' : '已解除封禁');
+    }
+
+    public function resetPassword(Request $request, int $id)
+    {
+        $user = DB::table('users')->where('id', $id)->first();
+        abort_if(!$user, 404);
+
+        $password = trim((string)$request->input('password')) ?: '123456';
+        if (mb_strlen($password) < 6) {
+            return back()->with('err', '密码至少 6 位');
+        }
+        DB::table('users')->where('id', $id)->update(['password' => password_hash($password, PASSWORD_DEFAULT)]);
+        DB::table('tokens')->where('user_id', $id)->delete();
+        $this->pushNotify($id, 'system', '登录密码已重置', '你的密码已被管理员重置，请尽快登录并修改');
+        $this->logAction($request, '重置用户密码', "用户 #{$id} " . ($user->username ?? ''));
+        return back()->with('ok', '密码已重置为：' . $password . '（该用户所有登录已失效）');
+    }
+
+    public function notify(Request $request, int $id)
+    {
+        $title = mb_substr(trim((string)$request->input('title')), 0, 80);
+        $content = mb_substr(trim((string)$request->input('content')), 0, 255);
+        if ($title === '') {
+            return back()->with('err', '请填写通知标题');
+        }
+        $this->pushNotify($id, 'system', $title, $content);
+        $this->logAction($request, '发送站内通知', "用户 #{$id}：{$title}");
+        return back()->with('ok', '通知已发送');
+    }
+
+    public function destroy(Request $request, int $id)
+    {
+        $user = DB::table('users')->where('id', $id)->first();
+        abort_if(!$user, 404);
+
+        DB::transaction(function () use ($id) {
+            DB::table('sources')->where('user_id', $id)->delete();
+            DB::table('comments')->where('user_id', $id)->delete();
+            DB::table('favorites')->where('user_id', $id)->delete();
+            DB::table('notes')->where('user_id', $id)->delete();
+            DB::table('websites')->where('user_id', $id)->delete();
+            DB::table('notifications')->where('user_id', $id)->delete();
+            DB::table('tokens')->where('user_id', $id)->delete();
+            DB::table('users')->where('id', $id)->delete();
+        });
+        $this->logAction($request, '删除用户', "用户 #{$id} " . ($user->username ?? ''));
+        return redirect('/admin/users')->with('ok', '用户及其内容已删除');
+    }
+}

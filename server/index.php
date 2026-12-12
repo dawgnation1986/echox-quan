@@ -12,6 +12,7 @@ require __DIR__ . '/api/profile.php';
 require __DIR__ . '/api/personal.php';
 require __DIR__ . '/api/shop.php';
 require __DIR__ . '/api/misc.php';
+require __DIR__ . '/api/notify.php';
 
 header('Access-Control-Allow-Origin: *');
 header('Access-Control-Allow-Headers: Content-Type, Authorization, X-Requested-With');
@@ -101,6 +102,14 @@ $routes = [
 
     ['POST', '/feedback', 'api_feedback_create'],
     ['GET', '/feedback', 'api_feedback_list'],
+
+    ['GET', '/notifications', 'api_notification_list'],
+    ['GET', '/notifications/unread', 'api_notification_unread'],
+    ['POST', '/notifications/read', 'api_notification_read'],
+    ['POST', '/notifications/clear', 'api_notification_delete'],
+
+    ['GET', '/app/version', 'api_app_version'],
+    ['POST', '/app/release-hook', 'api_app_release_hook'],
 ];
 
 $allow = [];
