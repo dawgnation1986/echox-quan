@@ -67,6 +67,9 @@
             <a class="nav-item {{ request()->is('admin/feedbacks*') ? 'active' : '' }}" href="/admin/feedbacks">
                 <span class="nav-dot"></span>用户反馈
             </a>
+            <a class="nav-item {{ request()->is('admin/service*') ? 'active' : '' }}" href="/admin/service">
+                <span class="nav-dot"></span>客服工作台
+            </a>
             <a class="nav-item {{ request()->is('admin/goods*') ? 'active' : '' }}" href="/admin/goods">
                 <span class="nav-dot"></span>商城商品
             </a>

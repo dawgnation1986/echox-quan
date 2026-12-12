@@ -105,22 +105,25 @@ export function CheckoutScreen() {
             </View>
             <Btn
               label="查看订单详情"
+              icon="receipt-outline"
               onPress={() => navigation.replace('OrderDetail', { id: done.order_id })}
-              style={{ marginTop: 20 }}
+              style={styles.successPrimary}
             />
-            <Btn
-              label="联系客服"
-              variant="ghost"
-              icon="headset-outline"
-              onPress={() => navigation.replace('CustomerService', { orderId: done.order_id })}
-              style={{ marginTop: 10 }}
-            />
-            <Btn
-              label="返回商城"
-              variant="ghost"
-              onPress={() => navigation.navigate('Shop')}
-              style={{ marginTop: 10 }}
-            />
+            <View style={styles.successActions}>
+              <Btn
+                label="联系客服"
+                variant="soft"
+                icon="headset-outline"
+                onPress={() => navigation.replace('CustomerService', { orderId: done.order_id })}
+                style={{ flex: 1 }}
+              />
+              <Btn
+                label="返回商城"
+                variant="ghost"
+                onPress={() => navigation.navigate('Shop')}
+                style={{ flex: 1 }}
+              />
+            </View>
           </View>
         </ScrollView>
       </View>
@@ -454,4 +457,6 @@ const styles = StyleSheet.create({
   successRow: { flexDirection: 'row', alignItems: 'flex-start', justifyContent: 'space-between', gap: 10 },
   successLabel: { fontSize: 12, color: colors.muted },
   successValue: { fontSize: 12, fontWeight: '600', color: colors.ink, maxWidth: '70%' },
+  successPrimary: { alignSelf: 'stretch', marginTop: 22 },
+  successActions: { flexDirection: 'row', alignSelf: 'stretch', gap: 10, marginTop: 10 },
 });

@@ -96,6 +96,7 @@ class SystemController extends Controller
             'service_wechat' => $this->configGet('service_wechat', ''),
             'service_link' => $this->configGet('service_link', ''),
             'service_notice' => $this->configGet('service_notice', ''),
+            'service_user_id' => $this->configGet('service_user_id', '1'),
         ];
         $mirrors = json_decode($config['mirror_urls'], true);
         $mirrorText = is_array($mirrors) ? implode("\n", $mirrors) : '';
@@ -125,6 +126,10 @@ class SystemController extends Controller
         $serviceKeys = ['service_title', 'service_desc', 'service_hours', 'service_qq', 'service_wechat', 'service_link', 'service_notice'];
         foreach ($serviceKeys as $key) {
             $this->configSet($key, mb_substr(trim((string)$request->input($key, '')), 0, 200));
+        }
+        $serviceUserId = (int)$request->input('service_user_id', 0);
+        if ($serviceUserId > 0) {
+            $this->configSet('service_user_id', (string)$serviceUserId);
         }
 
         $lines = preg_split('/\r\n|\r|\n/', (string)$request->input('mirror_urls', ''));

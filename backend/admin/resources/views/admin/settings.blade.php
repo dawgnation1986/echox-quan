@@ -118,6 +118,11 @@
                     <input type="text" name="service_link" value="{{ $config['service_link'] }}" placeholder="https://...">
                 </div>
                 <div class="field">
+                    <label>客服账号 ID（APP 在线客服用它收发私信）</label>
+                    <input type="text" name="service_user_id" value="{{ $config['service_user_id'] }}" placeholder="例如 5">
+                    <div class="hint">也可以在「客服工作台」直接选择账号</div>
+                </div>
+                <div class="field">
                     <label>选择订单页提示语</label>
                     <input type="text" name="service_notice" value="{{ $config['service_notice'] }}" placeholder="请选择需要咨询的订单，客服会按订单号为你处理">
                 </div>

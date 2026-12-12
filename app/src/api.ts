@@ -528,6 +528,8 @@ export type ServiceInfo = {
   wechat: string;
   link: string;
   notice: string;
+  user_id: number;
+  user: User | null;
 };
 
 export type AppVersion = {

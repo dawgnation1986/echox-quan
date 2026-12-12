@@ -3,28 +3,20 @@ import { RouteProp, useFocusEffect, useNavigation, useRoute } from '@react-navig
 import { NativeStackNavigationProp } from '@react-navigation/native-stack';
 import * as Clipboard from 'expo-clipboard';
 import { Image } from 'expo-image';
-import React, { useCallback, useEffect, useState } from 'react';
-import { Linking, ScrollView, StyleSheet, Text, View } from 'react-native';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
+import { ActivityIndicator, Linking, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
+import { KeyboardAvoidingView } from 'react-native-keyboard-controller';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
-import { Api, Order, ServiceInfo } from '../api';
+import { Api, ApiError, DMMessage, Order, ServiceInfo } from '../api';
 import { useAuth } from '../auth';
 import { RootStackParamList } from '../navigation';
 import { colors, radius, shadow } from '../theme';
-import { Backdrop, Btn, Empty, FadeIn, Loader, Press, TopBar, useToast } from '../ui';
+import { useTheme } from '../theme-mode';
+import { Avatar, Backdrop, Empty, Loader, Press, TopBar, useToast } from '../ui';
+import { timeAgo } from '../utils';
 
 type Nav = NativeStackNavigationProp<RootStackParamList>;
-
-function contactMessage(order: Order): string {
-  return [
-    '【订单咨询】',
-    `订单号：${order.order_no}`,
-    `商品：${order.goods_name} x${order.quantity}`,
-    `金额：${order.amount} 回生点`,
-    `状态：${order.status_text}`,
-    `下单时间：${order.created_at}`,
-  ].join('\n');
-}
 
 export function CustomerServiceScreen() {
   const navigation = useNavigation<Nav>();
@@ -32,26 +24,43 @@ export function CustomerServiceScreen() {
   const insets = useSafeAreaInsets();
   const toast = useToast();
   const { user } = useAuth();
+  const { t } = useTheme();
+  const orderId = route.params?.orderId ?? 0;
+
   const [service, setService] = useState<ServiceInfo | null>(null);
-  const [orders, setOrders] = useState<Order[]>([]);
-  const [selected, setSelected] = useState<number>(route.params?.orderId ?? 0);
+  const [order, setOrder] = useState<Order | null>(null);
+  const [messages, setMessages] = useState<DMMessage[]>([]);
+  const [text, setText] = useState('');
   const [loading, setLoading] = useState(true);
+  const [sending, setSending] = useState(false);
+  const scrollRef = useRef<ScrollView>(null);
+  const bottomPad = Math.max(insets.bottom, 12);
+
+  const serviceUserId = service?.user_id ?? 0;
+  const isServiceSelf = !!user && serviceUserId > 0 && user.id === serviceUserId;
 
   const load = useCallback(async () => {
-    setLoading(true);
     try {
-      const [info, mine] = await Promise.all([
-        Api.serviceInfo(),
-        user ? Api.myOrders() : Promise.resolve({ list: [] as Order[] }),
-      ]);
+      const info = await Api.serviceInfo();
       setService(info);
-      setOrders(mine.list);
-    } catch {
-      // 加载失败时保持空态，用户可下拉重试
+      if (user && info.user_id > 0) {
+        const data = await Api.dmMessages(info.user_id, 0);
+        setMessages(data.list);
+      }
+      if (user && orderId > 0) {
+        try {
+          const detail = await Api.orderDetail(orderId);
+          setOrder(detail.order);
+        } catch {
+          // 入口带来的订单被删除时不影响聊天
+        }
+      }
+    } catch (error) {
+      toast.show(error instanceof ApiError ? error.message : '加载客服失败');
     } finally {
       setLoading(false);
     }
-  }, [user]);
+  }, [orderId, toast, user]);
 
   useFocusEffect(
     useCallback(() => {
@@ -59,188 +68,238 @@ export function CustomerServiceScreen() {
     }, [load]),
   );
 
-  // 默认选中入口带来的订单，否则选中最近一笔
+  // 客服回复后自动拉到，用户不用手动刷新
   useEffect(() => {
-    if (!orders.length) {
-      setSelected(0);
-      return;
-    }
-    setSelected((prev) => (orders.some((item) => item.id === prev) ? prev : orders[0].id));
-  }, [orders]);
+    if (!user || serviceUserId <= 0) return;
+    const timer = setInterval(() => {
+      Api.dmMessages(serviceUserId, 0)
+        .then((data) => setMessages(data.list))
+        .catch(() => undefined);
+    }, 8000);
+    return () => clearInterval(timer);
+  }, [serviceUserId, user]);
 
-  const current = orders.find((item) => item.id === selected) || null;
+  useEffect(() => {
+    const timer = setTimeout(() => scrollRef.current?.scrollToEnd({ animated: false }), 120);
+    return () => clearTimeout(timer);
+  }, [messages.length, loading]);
 
-  const copy = async (text: string, tip: string) => {
-    if (!text) {
-      toast.show('客服还没有配置这个联系方式');
-      return;
+  const send = async () => {
+    if (!user) return navigation.navigate('Login');
+    const content = text.trim();
+    if (!content || sending || serviceUserId <= 0 || isServiceSelf) return;
+    setSending(true);
+    try {
+      await Api.dmSend(serviceUserId, content);
+      setText('');
+      const data = await Api.dmMessages(serviceUserId, 0);
+      setMessages(data.list);
+      setTimeout(() => scrollRef.current?.scrollToEnd({ animated: true }), 60);
+    } catch (error) {
+      toast.show(error instanceof ApiError ? error.message : '发送失败');
+    } finally {
+      setSending(false);
     }
-    await Clipboard.setStringAsync(text);
+  };
+
+  const copy = async (value: string, tip: string) => {
+    if (!value) return;
+    await Clipboard.setStringAsync(value);
     toast.show(tip);
   };
 
-  const hasContact = Boolean(service?.link || service?.qq || service?.wechat);
+  const hasContact = Boolean(service?.qq || service?.wechat || service?.link);
+  const title = service?.title || '在线客服';
+
+  const renderMessages = () =>
+    messages.map((item) => {
+      const mine = item.from_id === user?.id;
+      return (
+        <View key={item.id} style={[styles.row, mine && styles.rowMine]}>
+          {!mine ? <Avatar uri={service?.user?.avatar} name={service?.user?.nickname || title} size={32} /> : null}
+          <View style={{ maxWidth: '76%', alignItems: mine ? 'flex-end' : 'flex-start' }}>
+            <View style={[styles.metaRow, mine && { flexDirection: 'row-reverse' }]}>
+              <Text style={[styles.metaName, { color: t.muted }]}>{mine ? '我' : title}</Text>
+              <Text style={[styles.metaTime, { color: t.faint }]}>{timeAgo(item.created_at)}</Text>
+            </View>
+            <View
+              style={[
+                styles.bubble,
+                mine
+                  ? { backgroundColor: t.accent, borderTopRightRadius: 5 }
+                  : { backgroundColor: t.card, borderTopLeftRadius: 5, ...(shadow.card as object) },
+              ]}
+            >
+              <Text style={[styles.bubbleText, { color: mine ? colors.white : t.text }]}>{item.content}</Text>
+            </View>
+          </View>
+          {mine ? <Avatar uri={user?.avatar} name={user?.nickname} size={32} /> : null}
+        </View>
+      );
+    });
 
   return (
-    <View style={styles.root}>
+    <View style={[styles.root, { backgroundColor: t.bg }]}>
       <Backdrop />
-      <TopBar title="联系客服" subtitle={service?.title} onBack={() => navigation.goBack()} />
+      <TopBar title={title} subtitle={service?.hours || '官方客服'} onBack={() => navigation.goBack()} />
 
-      <ScrollView
-        contentContainerStyle={{ padding: 20, paddingBottom: insets.bottom + 40 }}
-        showsVerticalScrollIndicator={false}
-      >
-        {loading ? (
-          <Loader text="加载客服信息" />
-        ) : (
-          <FadeIn>
-            <View style={[styles.hero, shadow.card]}>
-              <View style={styles.heroIcon}>
-                <Ionicons name="headset-outline" size={24} color={colors.white} />
-              </View>
-              <View style={{ flex: 1 }}>
-                <Text style={styles.heroTitle}>{service?.title || '官方客服'}</Text>
-                {service?.desc ? (
-                  <Text style={styles.heroDesc} numberOfLines={3}>
-                    {service.desc}
-                  </Text>
-                ) : null}
-                {service?.hours ? (
-                  <View style={styles.hoursRow}>
-                    <Ionicons name="time-outline" size={12} color={colors.blueDark} />
-                    <Text style={styles.hours}>{service.hours}</Text>
-                  </View>
-                ) : null}
-              </View>
-            </View>
-
-            {service?.notice ? <Text style={styles.notice}>{service.notice}</Text> : null}
-
-            <View style={styles.sectionHead}>
-              <Text style={styles.sectionTitle}>选择咨询订单</Text>
-              <Text style={styles.sectionCount}>{orders.length} 笔可咨询</Text>
-            </View>
-
-            {!user ? (
-              <Empty
-                icon="lock-closed-outline"
-                title="登录后联系客服"
-                desc="客服需要根据订单号核实信息"
-                actionLabel="去登录"
-                onAction={() => navigation.navigate('Login')}
-              />
-            ) : orders.length === 0 ? (
-              <Empty
-                icon="receipt-outline"
-                title="还没有可咨询的订单"
-                desc="在回声商城兑换商品后，可以直接选择订单联系客服"
-                actionLabel="去商城看看"
-                onAction={() => navigation.navigate('Shop')}
-              />
-            ) : (
-              <View style={{ gap: 10 }}>
-                {orders.map((item) => {
-                  const on = item.id === selected;
-                  return (
-                    <Press key={item.id} onPress={() => setSelected(item.id)}>
-                      <View style={[styles.orderCard, shadow.card, on && styles.orderCardActive]}>
-                        <View style={[styles.radio, on && styles.radioActive]}>
-                          {on ? <Ionicons name="checkmark" size={12} color={colors.white} /> : null}
-                        </View>
-                        <Image source={{ uri: item.cover }} style={styles.cover} contentFit="cover" />
-                        <View style={{ flex: 1 }}>
-                          <Text style={styles.orderName} numberOfLines={1}>
-                            {item.goods_name}
-                          </Text>
-                          <Text style={styles.orderMeta}>订单号 {item.order_no}</Text>
-                          <View style={styles.orderBottom}>
-                            <Text style={styles.orderStatus}>{item.status_text}</Text>
-                            <Text style={styles.orderAmount}>{item.amount} 回生点</Text>
-                          </View>
-                        </View>
-                      </View>
-                    </Press>
-                  );
-                })}
-              </View>
-            )}
-
-            <View style={styles.sectionHead}>
-              <Text style={styles.sectionTitle}>客服联系方式</Text>
-            </View>
-
+      <KeyboardAvoidingView behavior="padding" style={{ flex: 1 }}>
+        {!user ? (
+          <Empty
+            icon="lock-closed-outline"
+            title="登录后联系客服"
+            desc="登录后可以直接和客服对话，并按订单处理售后"
+            actionLabel="去登录"
+            onAction={() => navigation.navigate('Login')}
+          />
+        ) : loading ? (
+          <Loader text="连接客服" />
+        ) : serviceUserId <= 0 ? (
+          <ScrollView contentContainerStyle={{ padding: 20, gap: 12 }}>
+            <Empty
+              icon="headset-outline"
+              title="客服暂时不在线"
+              desc="管理员还没有配置客服账号，可以先用站内反馈联系我们"
+              actionLabel="站内反馈"
+              onAction={() => navigation.navigate('Feedback')}
+            />
             {hasContact ? (
               <View style={[styles.contactCard, shadow.card]}>
                 {service?.qq ? (
-                  <Press onPress={() => copy(service.qq, '客服 QQ 已复制，请到 QQ 添加')}>
+                  <Press onPress={() => copy(service.qq, '客服 QQ 已复制')}>
                     <View style={styles.contactRow}>
-                      <View style={[styles.contactIcon, { backgroundColor: '#eef4ff' }]}>
-                        <Ionicons name="chatbubble-ellipses-outline" size={16} color={colors.blueDark} />
-                      </View>
-                      <View style={{ flex: 1 }}>
-                        <Text style={styles.contactLabel}>客服 QQ</Text>
-                        <Text style={styles.contactValue}>{service.qq}</Text>
-                      </View>
-                      <Text style={styles.contactAction}>复制</Text>
+                      <Ionicons name="chatbubble-ellipses-outline" size={16} color={colors.blueDark} />
+                      <Text style={styles.contactLabel}>客服 QQ</Text>
+                      <Text style={styles.contactValue}>{service.qq}</Text>
                     </View>
                   </Press>
                 ) : null}
                 {service?.wechat ? (
-                  <Press onPress={() => copy(service.wechat, '客服微信已复制，请到微信添加')}>
+                  <Press onPress={() => copy(service.wechat, '客服微信已复制')}>
                     <View style={styles.contactRow}>
-                      <View style={[styles.contactIcon, { backgroundColor: '#ecfdf5' }]}>
-                        <Ionicons name="logo-wechat" size={16} color="#047857" />
-                      </View>
-                      <View style={{ flex: 1 }}>
-                        <Text style={styles.contactLabel}>客服微信</Text>
-                        <Text style={styles.contactValue}>{service.wechat}</Text>
-                      </View>
-                      <Text style={styles.contactAction}>复制</Text>
+                      <Ionicons name="logo-wechat" size={16} color="#047857" />
+                      <Text style={styles.contactLabel}>客服微信</Text>
+                      <Text style={styles.contactValue}>{service.wechat}</Text>
                     </View>
                   </Press>
                 ) : null}
                 {service?.link ? (
                   <Press onPress={() => Linking.openURL(service.link).catch(() => toast.show('客服链接打不开'))}>
                     <View style={[styles.contactRow, { borderBottomWidth: 0 }]}>
-                      <View style={[styles.contactIcon, { backgroundColor: '#fdf3e6' }]}>
-                        <Ionicons name="open-outline" size={16} color="#b45309" />
-                      </View>
-                      <View style={{ flex: 1 }}>
-                        <Text style={styles.contactLabel}>在线客服</Text>
-                        <Text style={styles.contactValue} numberOfLines={1}>
-                          {service.link}
-                        </Text>
-                      </View>
-                      <Text style={styles.contactAction}>打开</Text>
+                      <Ionicons name="open-outline" size={16} color="#b45309" />
+                      <Text style={styles.contactLabel}>在线客服</Text>
+                      <Text style={styles.contactValue} numberOfLines={1}>
+                        {service.link}
+                      </Text>
                     </View>
                   </Press>
                 ) : null}
               </View>
-            ) : (
-              <View style={[styles.contactCard, shadow.card]}>
-                <Text style={styles.noContact}>管理员还没有配置客服联系方式，可以先用站内反馈联系我们。</Text>
-              </View>
-            )}
-
-            {current ? (
-              <Btn
-                label="复制订单信息发给客服"
-                icon="copy-outline"
-                onPress={() => copy(contactMessage(current), '订单信息已复制，粘贴给客服即可')}
-                style={{ marginTop: 16 }}
-              />
             ) : null}
-            <Btn
-              label="站内反馈"
-              variant="ghost"
-              icon="chatbubble-outline"
-              onPress={() => navigation.navigate('Feedback')}
-              style={{ marginTop: 10 }}
-            />
-            <Text style={styles.bottomTip}>客服只会处理你本人订单的问题，请勿向他人透露订单号</Text>
-          </FadeIn>
+          </ScrollView>
+        ) : (
+          <ScrollView
+            ref={scrollRef}
+            contentContainerStyle={{ padding: 16, paddingBottom: 24, gap: 12 }}
+            keyboardShouldPersistTaps="handled"
+            keyboardDismissMode="on-drag"
+            showsVerticalScrollIndicator={false}
+          >
+            <View style={[styles.hero, shadow.card]}>
+              <View style={styles.heroIcon}>
+                <Ionicons name="headset-outline" size={20} color={colors.white} />
+              </View>
+              <View style={{ flex: 1 }}>
+                <Text style={[styles.heroTitle, { color: t.text }]}>{title}</Text>
+                <Text style={[styles.heroDesc, { color: t.muted }]} numberOfLines={2}>
+                  {service?.desc || '下单、发货、物流与售后问题都可以在这里问'}
+                </Text>
+              </View>
+            </View>
+
+            {order ? (
+              <Press onPress={() => navigation.navigate('OrderDetail', { id: order.id })}>
+                <View style={[styles.orderCard, shadow.card]}>
+                  <Image source={{ uri: order.cover }} style={styles.orderCover} contentFit="cover" />
+                  <View style={{ flex: 1 }}>
+                    <Text style={[styles.orderName, { color: t.text }]} numberOfLines={1}>
+                      {order.goods_name} x{order.quantity}
+                    </Text>
+                    <Text style={[styles.orderMeta, { color: t.faint }]}>订单号 {order.order_no}</Text>
+                    <View style={styles.orderBottom}>
+                      <Text style={styles.orderStatus}>{order.status_text}</Text>
+                      <Text style={styles.orderAmount}>{order.amount} 回生点</Text>
+                    </View>
+                  </View>
+                  <Ionicons name="chevron-forward" size={14} color={t.faint} />
+                </View>
+              </Press>
+            ) : null}
+
+            {hasContact ? (
+              <View style={styles.contactChips}>
+                {service?.qq ? (
+                  <Press onPress={() => copy(service.qq, '客服 QQ 已复制')}>
+                    <View style={styles.chip}>
+                      <Ionicons name="chatbubble-ellipses-outline" size={12} color={t.muted} />
+                      <Text style={[styles.chipText, { color: t.muted }]}>QQ {service.qq}</Text>
+                    </View>
+                  </Press>
+                ) : null}
+                {service?.wechat ? (
+                  <Press onPress={() => copy(service.wechat, '客服微信已复制')}>
+                    <View style={styles.chip}>
+                      <Ionicons name="logo-wechat" size={12} color={t.muted} />
+                      <Text style={[styles.chipText, { color: t.muted }]}>微信 {service.wechat}</Text>
+                    </View>
+                  </Press>
+                ) : null}
+              </View>
+            ) : null}
+
+            {messages.length === 0 ? (
+              <View style={styles.emptyChat}>
+                <Ionicons name="chatbubble-ellipses-outline" size={26} color={t.faint} />
+                <Text style={[styles.emptyChatTitle, { color: t.muted }]}>
+                  {isServiceSelf ? '当前登录的就是客服账号' : '有问题直接发消息'}
+                </Text>
+                <Text style={[styles.emptyChatDesc, { color: t.faint }]}>
+                  {isServiceSelf
+                    ? '请到管理后台「客服工作台」回复用户咨询'
+                    : order
+                      ? `客服会根据订单 ${order.order_no} 为你处理`
+                      : '客服上线后会尽快回复你'}
+                </Text>
+              </View>
+            ) : (
+              renderMessages()
+            )}
+          </ScrollView>
         )}
-      </ScrollView>
+
+        {user && serviceUserId > 0 && !isServiceSelf ? (
+          <View style={[styles.inputBar, { paddingBottom: bottomPad, backgroundColor: t.card, borderTopColor: t.line }]}>
+            <TextInput
+              value={text}
+              onChangeText={setText}
+              placeholder="描述一下遇到的问题"
+              placeholderTextColor={t.faint}
+              style={[styles.input, { backgroundColor: t.sunken, color: t.text }]}
+              maxLength={500}
+              multiline
+            />
+            <Press onPress={send} disabled={sending} hitSlop={6}>
+              <View style={[styles.sendBtn, { backgroundColor: t.accent }]}>
+                {sending ? (
+                  <ActivityIndicator size="small" color={colors.white} />
+                ) : (
+                  <Ionicons name="send" size={16} color={colors.white} />
+                )}
+              </View>
+            </Press>
+          </View>
+        ) : null}
+      </KeyboardAvoidingView>
     </View>
   );
 }
@@ -249,34 +308,22 @@ const styles = StyleSheet.create({
   root: { flex: 1, backgroundColor: colors.bg },
   hero: {
     flexDirection: 'row',
+    alignItems: 'center',
     gap: 12,
     backgroundColor: colors.white,
     borderRadius: radius.lg,
-    padding: 16,
+    padding: 14,
   },
   heroIcon: {
-    width: 46,
-    height: 46,
-    borderRadius: 15,
+    width: 40,
+    height: 40,
+    borderRadius: 13,
     backgroundColor: colors.blueDark,
     alignItems: 'center',
     justifyContent: 'center',
   },
-  heroTitle: { fontSize: 15, fontWeight: '800', color: colors.ink },
-  heroDesc: { fontSize: 11.5, color: colors.muted, lineHeight: 18, marginTop: 5 },
-  hoursRow: { flexDirection: 'row', alignItems: 'center', gap: 4, marginTop: 7 },
-  hours: { fontSize: 10.5, color: colors.blueDark, fontWeight: '700' },
-  notice: { fontSize: 11, color: colors.faint, lineHeight: 18, marginTop: 12, marginBottom: 4 },
-
-  sectionHead: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    marginTop: 20,
-    marginBottom: 10,
-  },
-  sectionTitle: { fontSize: 13, fontWeight: '800', color: colors.ink },
-  sectionCount: { fontSize: 10.5, color: colors.faint },
+  heroTitle: { fontSize: 14, fontWeight: '800', color: colors.ink },
+  heroDesc: { fontSize: 11, lineHeight: 17, marginTop: 4 },
 
   orderCard: {
     flexDirection: 'row',
@@ -285,40 +332,67 @@ const styles = StyleSheet.create({
     backgroundColor: colors.white,
     borderRadius: radius.lg,
     padding: 12,
-    borderWidth: 1,
-    borderColor: 'rgba(255,255,255,0.9)',
   },
-  orderCardActive: { borderColor: colors.blueDark, borderWidth: 1.5 },
-  radio: {
-    width: 18,
-    height: 18,
-    borderRadius: 9,
-    borderWidth: 1.5,
-    borderColor: '#cbd5e1',
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  radioActive: { backgroundColor: colors.blueDark, borderColor: colors.blueDark },
-  cover: { width: 44, height: 56, borderRadius: 8, backgroundColor: colors.softBlue },
+  orderCover: { width: 46, height: 58, borderRadius: 8, backgroundColor: colors.softBlue },
   orderName: { fontSize: 12.5, fontWeight: '700', color: colors.ink },
-  orderMeta: { fontSize: 10, color: colors.faint, marginTop: 4 },
+  orderMeta: { fontSize: 10, marginTop: 4 },
   orderBottom: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginTop: 5 },
   orderStatus: { fontSize: 10, fontWeight: '700', color: colors.blueDark },
   orderAmount: { fontSize: 10.5, fontWeight: '800', color: '#b45309' },
+
+  contactChips: { flexDirection: 'row', flexWrap: 'wrap', gap: 8 },
+  chip: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 5,
+    backgroundColor: 'rgba(255,255,255,0.86)',
+    paddingHorizontal: 10,
+    paddingVertical: 6,
+    borderRadius: radius.pill,
+    borderWidth: 1,
+    borderColor: colors.line,
+  },
+  chipText: { fontSize: 10.5, fontWeight: '600' },
+
+  emptyChat: { alignItems: 'center', paddingVertical: 34, gap: 8 },
+  emptyChatTitle: { fontSize: 13, fontWeight: '700' },
+  emptyChatDesc: { fontSize: 11 },
+
+  row: { flexDirection: 'row', alignItems: 'flex-start', gap: 9 },
+  rowMine: { justifyContent: 'flex-end' },
+  metaRow: { flexDirection: 'row', alignItems: 'center', gap: 6, marginBottom: 5, paddingHorizontal: 2 },
+  metaName: { fontSize: 10.5, fontWeight: '700', maxWidth: 140 },
+  metaTime: { fontSize: 9.5 },
+  bubble: { paddingHorizontal: 13, paddingVertical: 10, borderRadius: 16 },
+  bubbleText: { fontSize: 13, lineHeight: 20 },
+
+  inputBar: {
+    flexDirection: 'row',
+    alignItems: 'flex-end',
+    gap: 10,
+    paddingHorizontal: 16,
+    paddingTop: 10,
+    borderTopWidth: 1,
+  },
+  input: {
+    flex: 1,
+    borderRadius: radius.lg,
+    paddingHorizontal: 14,
+    paddingVertical: 10,
+    fontSize: 13,
+    maxHeight: 96,
+  },
+  sendBtn: { width: 40, height: 40, borderRadius: 20, alignItems: 'center', justifyContent: 'center' },
 
   contactCard: { backgroundColor: colors.white, borderRadius: radius.lg, paddingHorizontal: 14 },
   contactRow: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 11,
+    gap: 10,
     paddingVertical: 13,
     borderBottomWidth: StyleSheet.hairlineWidth,
     borderBottomColor: colors.line,
   },
-  contactIcon: { width: 32, height: 32, borderRadius: 10, alignItems: 'center', justifyContent: 'center' },
-  contactLabel: { fontSize: 10.5, color: colors.faint },
-  contactValue: { fontSize: 12.5, fontWeight: '700', color: colors.ink, marginTop: 3 },
-  contactAction: { fontSize: 11, fontWeight: '700', color: colors.blueDark },
-  noContact: { fontSize: 11.5, color: colors.faint, lineHeight: 19, paddingVertical: 14 },
-  bottomTip: { fontSize: 10, color: colors.faint, textAlign: 'center', marginTop: 14, lineHeight: 16 },
+  contactLabel: { fontSize: 11, color: colors.faint },
+  contactValue: { flex: 1, textAlign: 'right', fontSize: 12, fontWeight: '700', color: colors.ink },
 });

@@ -18,10 +18,10 @@ import {
   View,
 } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { KeyboardAvoidingView } from 'react-native-keyboard-controller';
 
 import { Api, ApiError, Comment, SourceItem } from '../api';
 import { useAuth } from '../auth';
-import { scrollFocusedInputAboveKeyboard, useKeyboardHeight } from '../keyboard';
 import { RootStackParamList } from '../navigation';
 import { colors, radius, shadow } from '../theme';
 import { Avatar, Backdrop, Empty, FadeIn, Glass, Loader, Press, TopBar, useToast } from '../ui';
@@ -54,12 +54,9 @@ export function SourceDetailScreen() {
   const [buyOpen, setBuyOpen] = useState(false);
   const [buying, setBuying] = useState(false);
   const [busy, setBusy] = useState(false);
-  const [commentFocused, setCommentFocused] = useState(false);
-  const keyboardHeight = useKeyboardHeight();
   const { height: windowHeight } = useWindowDimensions();
   const scrollRef = useRef<ScrollView>(null);
   const previewRef = useRef<ScrollView>(null);
-  const scrollOffset = useRef(0);
 
   const load = useCallback(async () => {
     try {
@@ -76,20 +73,6 @@ export function SourceDetailScreen() {
   useEffect(() => {
     load();
   }, [load]);
-
-  // 键盘弹出时把评论输入条滚到键盘上方，评论列表也不被挡住
-  useEffect(() => {
-    if (keyboardHeight <= 0 || !commentFocused) return;
-    const timer = setTimeout(() => {
-      scrollFocusedInputAboveKeyboard({
-        scrollTo: (y) => scrollRef.current?.scrollTo({ y, animated: true }),
-        offsetY: scrollOffset.current,
-        keyboardHeight,
-        screenHeight: windowHeight,
-      });
-    }, 120);
-    return () => clearTimeout(timer);
-  }, [commentFocused, keyboardHeight, windowHeight]);
 
   const toggleFavorite = async () => {
     if (!user) return navigation.navigate('Login');
@@ -264,13 +247,10 @@ export function SourceDetailScreen() {
         }
       />
 
+      <KeyboardAvoidingView behavior="padding" style={{ flex: 1 }}>
       <ScrollView
         ref={scrollRef}
-        contentContainerStyle={{ paddingBottom: keyboardHeight > 0 ? keyboardHeight + 96 : 132 }}
-        onScroll={(event) => {
-          scrollOffset.current = event.nativeEvent.contentOffset.y;
-        }}
-        scrollEventThrottle={16}
+        contentContainerStyle={{ paddingBottom: 24 }}
         keyboardShouldPersistTaps="handled"
         keyboardDismissMode="on-drag"
         showsVerticalScrollIndicator={false}
@@ -413,33 +393,7 @@ export function SourceDetailScreen() {
         <FadeIn delay={220}>
           <View style={styles.commentHead}>
             <Text style={styles.sectionTitle}>评论</Text>
-            <Text style={styles.commentCount}>{comments.length} 条</Text>
-          </View>
-
-          <View style={styles.commentInputRow}>
-            <Avatar uri={user?.avatar} name={user?.nickname} size={32} />
-            <View style={styles.commentInputWrap}>
-              <TextInput
-                value={commentText}
-                onChangeText={setCommentText}
-                placeholder={user ? '友善评论，一起交流' : '登录后参与评论'}
-                placeholderTextColor={colors.faint}
-                style={styles.commentInput}
-                maxLength={300}
-                multiline
-                onFocus={() => setCommentFocused(true)}
-                onBlur={() => setCommentFocused(false)}
-              />
-              <Press onPress={sendComment} disabled={sending} hitSlop={6}>
-                <View style={styles.commentSend}>
-                  {sending ? (
-                    <ActivityIndicator size="small" color={colors.white} />
-                  ) : (
-                    <Ionicons name="arrow-up" size={16} color={colors.white} />
-                  )}
-                </View>
-              </Press>
-            </View>
+            <Text style={styles.commentCount}>{source.comments} 条</Text>
           </View>
 
           {comments.length === 0 ? (
@@ -463,6 +417,30 @@ export function SourceDetailScreen() {
           )}
         </FadeIn>
       </ScrollView>
+
+      <View style={styles.commentBar}>
+        <Avatar uri={user?.avatar} name={user?.nickname} size={32} />
+        <View style={styles.commentInputWrap}>
+          <TextInput
+            value={commentText}
+            onChangeText={setCommentText}
+            placeholder={user ? '友善评论，一起交流' : '登录后参与评论'}
+            placeholderTextColor={colors.faint}
+            style={styles.commentInput}
+            maxLength={300}
+            multiline
+          />
+          <Press onPress={sendComment} disabled={sending} hitSlop={6}>
+            <View style={styles.commentSend}>
+              {sending ? (
+                <ActivityIndicator size="small" color={colors.white} />
+              ) : (
+                <Ionicons name="arrow-up" size={16} color={colors.white} />
+              )}
+            </View>
+          </Press>
+        </View>
+      </View>
 
       <View style={[styles.bottomBar, { paddingBottom: Math.max(insets.bottom, 12) }]}>
         <Press onPress={toggleFavorite} disabled={busy}>
@@ -490,6 +468,7 @@ export function SourceDetailScreen() {
           </View>
         </Press>
       </View>
+      </KeyboardAvoidingView>
 
       <Modal visible={buyOpen} transparent animationType="fade" onRequestClose={() => setBuyOpen(false)}>
         <View style={styles.modalMask}>
@@ -841,7 +820,17 @@ const styles = StyleSheet.create({
     marginTop: 26,
   },
   commentCount: { fontSize: 11, color: colors.faint, marginBottom: 3 },
-  commentInputRow: { flexDirection: 'row', gap: 10, paddingHorizontal: 20, marginTop: 6, alignItems: 'flex-start' },
+  commentBar: {
+    flexDirection: 'row',
+    gap: 10,
+    paddingHorizontal: 20,
+    paddingTop: 10,
+    paddingBottom: 8,
+    alignItems: 'flex-start',
+    backgroundColor: 'rgba(255,255,255,0.96)',
+    borderTopWidth: 1,
+    borderTopColor: colors.line,
+  },
   commentInputWrap: {
     flex: 1,
     flexDirection: 'row',
@@ -873,10 +862,6 @@ const styles = StyleSheet.create({
   commentContent: { fontSize: 13, color: colors.body, lineHeight: 20, marginTop: 6 },
 
   bottomBar: {
-    position: 'absolute',
-    left: 0,
-    right: 0,
-    bottom: 0,
     flexDirection: 'row',
     alignItems: 'center',
     gap: 12,

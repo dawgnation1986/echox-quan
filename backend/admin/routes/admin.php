@@ -5,6 +5,7 @@ use App\Http\Controllers\Admin\CategoryController;
 use App\Http\Controllers\Admin\CommentController;
 use App\Http\Controllers\Admin\ContentController;
 use App\Http\Controllers\Admin\DashboardController;
+use App\Http\Controllers\Admin\ServiceController;
 use App\Http\Controllers\Admin\ShopController;
 use App\Http\Controllers\Admin\SourceController;
 use App\Http\Controllers\Admin\SystemController;
@@ -53,6 +54,10 @@ Route::prefix('admin')->middleware('admin.auth')->name('admin.')->group(function
 
     Route::get('/feedbacks', [ContentController::class, 'feedbacks'])->name('feedbacks');
     Route::post('/feedbacks/{id}/reply', [ContentController::class, 'feedbackReply'])->name('feedbacks.reply')->whereNumber('id');
+
+    Route::get('/service', [ServiceController::class, 'index'])->name('service');
+    Route::post('/service/reply', [ServiceController::class, 'reply'])->name('service.reply');
+    Route::post('/service/account', [ServiceController::class, 'account'])->name('service.account');
 
     Route::get('/goods', [ShopController::class, 'goods'])->name('goods');
     Route::post('/goods', [ShopController::class, 'goodsStore'])->name('goods.store');

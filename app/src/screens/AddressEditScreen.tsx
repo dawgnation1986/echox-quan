@@ -15,6 +15,53 @@ import { Backdrop, Btn, Press, TopBar, useToast } from '../ui';
 type Nav = NativeStackNavigationProp<RootStackParamList>;
 type Route = RouteProp<RootStackParamList, 'AddressEdit'>;
 
+type Region = { province: string; city: string; district: string; detail: string };
+
+function withTimeout<T>(task: Promise<T>, ms: number): Promise<T> {
+  return new Promise((resolve, reject) => {
+    const timer = setTimeout(() => reject(new Error('timeout')), ms);
+    task.then(
+      (value) => {
+        clearTimeout(timer);
+        resolve(value);
+      },
+      (error) => {
+        clearTimeout(timer);
+        reject(error);
+      },
+    );
+  });
+}
+
+/**
+ * 国内 Android 设备普遍没有 Google 服务，expo 的逆地理编码会直接失败或超时，
+ * 这里用 OpenStreetMap Nominatim 兜底，保证至少能填出省市区。
+ */
+async function reverseByOsm(latitude: number, longitude: number): Promise<Region | null> {
+  try {
+    const response = await withTimeout(
+      fetch(
+        `https://nominatim.openstreetmap.org/reverse?format=jsonv2&zoom=18&addressdetails=1&accept-language=zh-CN&lat=${latitude}&lon=${longitude}`,
+        { headers: { Accept: 'application/json', 'User-Agent': 'EchoxApp/1.0' } },
+      ),
+      6000,
+    );
+    if (!response.ok) return null;
+    const data = (await response.json()) as { address?: Record<string, string> };
+    const address = data.address || {};
+    const province = address.state || address.province || '';
+    const city = address.city || address.town || address.municipality || address.county || '';
+    const district =
+      address.city_district || address.district || address.county || address.suburb || address.township || '';
+    const road = address.road || address.pedestrian || address.neighbourhood || '';
+    const detail = [road, address.house_number].filter(Boolean).join(' ');
+    if (!province && !city && !district && !detail) return null;
+    return { province, city, district, detail };
+  } catch {
+    return null;
+  }
+}
+
 export function AddressEditScreen() {
   const navigation = useNavigation<Nav>();
   const route = useRoute<Route>();
@@ -55,28 +102,77 @@ export function AddressEditScreen() {
   }, [editId]);
 
   const locate = async () => {
+    if (locating) return;
     setLocating(true);
     try {
       const permission = await Location.requestForegroundPermissionsAsync();
       if (permission.status !== 'granted') {
-        toast.show('未获得定位权限，请手动填写地址');
+        toast.show(
+          permission.canAskAgain
+            ? '未获得定位权限，请手动填写地址'
+            : '定位权限已被关闭，请到系统设置里打开后再试',
+        );
         return;
       }
-      const position = await Location.getCurrentPositionAsync({ accuracy: Location.Accuracy.Balanced });
-      const result = await Location.reverseGeocodeAsync({
-        latitude: position.coords.latitude,
-        longitude: position.coords.longitude,
-      });
-      const place = result[0];
-      if (!place) {
-        toast.show('没有解析到地址，请手动填写');
+
+      let coords: { latitude: number; longitude: number } | null = null;
+      // 先用缓存定位快速出结果，拿不到再等实时定位
+      try {
+        const last = await withTimeout(
+          Location.getLastKnownPositionAsync({ maxAge: 600000, requiredAccuracy: 5000 }),
+          2500,
+        );
+        if (last) coords = last.coords;
+      } catch {
+        // 忽略，继续走实时定位
+      }
+      if (!coords) {
+        try {
+          const position = await withTimeout(
+            Location.getCurrentPositionAsync({ accuracy: Location.Accuracy.Balanced }),
+            10000,
+          );
+          coords = position.coords;
+        } catch {
+          // 定位服务没开或信号差
+        }
+      }
+      if (!coords) {
+        toast.show('没能获取到定位，请确认手机定位已开启后重试');
         return;
       }
-      setProvince(place.region || place.subregion || '');
-      setCity(place.city || place.subregion || '');
-      setDistrict(place.district || place.name || '');
-      const street = [place.street, place.streetNumber].filter(Boolean).join(' ');
-      setDetail(street || place.name || '');
+
+      let region: Region | null = null;
+      try {
+        const result = await withTimeout(
+          Location.reverseGeocodeAsync({ latitude: coords.latitude, longitude: coords.longitude }),
+          4000,
+        );
+        const place = result[0];
+        if (place) {
+          const street = [place.street, place.streetNumber].filter(Boolean).join(' ');
+          region = {
+            province: place.region || place.subregion || '',
+            city: place.city || place.subregion || '',
+            district: place.district || place.name || '',
+            detail: street || place.name || '',
+          };
+        }
+      } catch {
+        // 国内设备多数没有 Google 服务，交给 OSM 兜底
+      }
+      if (!region) {
+        region = await reverseByOsm(coords.latitude, coords.longitude);
+      }
+      if (!region) {
+        toast.show('已定位到坐标，但地址解析失败，请手动填写省市区');
+        return;
+      }
+
+      setProvince(region.province);
+      setCity(region.city || region.province);
+      setDistrict(region.district);
+      if (region.detail) setDetail(region.detail);
       toast.show('已按当前位置填写，可继续补充门牌号');
     } catch {
       toast.show('定位失败，请检查定位服务后重试');
@@ -134,7 +230,9 @@ export function AddressEditScreen() {
             </View>
             <View style={{ flex: 1 }}>
               <Text style={styles.locateTitle}>{locating ? '正在获取当前位置' : '使用当前位置自动填写'}</Text>
-              <Text style={styles.locateDesc}>打开定位后自动识别省市区，门牌号可手动补充</Text>
+              <Text style={styles.locateDesc}>
+                {locating ? '正在读取定位与省市区，请稍候' : '打开定位后自动识别省市区，门牌号可手动补充'}
+              </Text>
             </View>
             <Ionicons name="chevron-forward" size={16} color={colors.faint} />
           </View>

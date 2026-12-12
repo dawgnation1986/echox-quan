@@ -135,9 +135,21 @@ function api_order_detail(int $id): void
     json_ok(['order' => order_public($order)]);
 }
 
-/** 客服配置：公开，未配置联系方式时前端只展示提示 */
+/** 客服配置：公开，未配置客服账号时退化为联系方式展示 */
 function api_service_config(): void
 {
+    $serviceUserId = (int)app_config('service_user_id', '1');
+    $serviceUser = null;
+    if ($serviceUserId > 0) {
+        $stmt = db()->prepare('SELECT id, username, nickname, avatar, bio, coin, heat, vip_level FROM users WHERE id = ? AND status = 1 LIMIT 1');
+        $stmt->execute([$serviceUserId]);
+        $row = $stmt->fetch();
+        if ($row) {
+            $serviceUser = user_brief($row);
+        } else {
+            $serviceUserId = 0;
+        }
+    }
     json_ok([
         'title' => app_config('service_title', 'Echox 官方客服'),
         'desc' => app_config('service_desc', '下单、发货、物流与售后问题都可以联系我们'),
@@ -146,6 +158,8 @@ function api_service_config(): void
         'wechat' => app_config('service_wechat', ''),
         'link' => app_config('service_link', ''),
         'notice' => app_config('service_notice', '请选择需要咨询的订单，客服会按订单号为你处理'),
+        'user_id' => $serviceUserId,
+        'user' => $serviceUser,
     ]);
 }
 

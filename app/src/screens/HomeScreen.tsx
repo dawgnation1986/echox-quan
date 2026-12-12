@@ -18,7 +18,7 @@ import {
 } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
-import { Api, ApiError, SourceItem, apiBase } from '../api';
+import { Api, ApiError, SourceItem, SourceType, apiBase } from '../api';
 import { useAuth } from '../auth';
 import { RootStackParamList } from '../navigation';
 import { colors, radius } from '../theme';
@@ -28,12 +28,9 @@ import { formatCount, greeting } from '../utils';
 
 type Nav = NativeStackNavigationProp<RootStackParamList>;
 
-const filters = [
+const baseFilters = [
   { key: 'new', label: '最新', type: 'all', sort: 'new' },
   { key: 'hot', label: '推荐', type: 'all', sort: 'hot' },
-  { key: 'game', label: '游戏', type: 'game', sort: 'new' },
-  { key: 'tool', label: '工具', type: 'tool', sort: 'new' },
-  { key: 'life', label: '生活', type: 'life', sort: 'new' },
 ];
 
 const shortcuts: { key: string; label: string; icon: keyof typeof Ionicons.glyphMap }[] = [
@@ -59,6 +56,7 @@ export function HomeScreen() {
   const [showTop, setShowTop] = useState(false);
 
   const [filter, setFilter] = useState('new');
+  const [types, setTypes] = useState<SourceType[]>([]);
   const [keyword, setKeyword] = useState('');
   const [searching, setSearching] = useState('');
   const [list, setList] = useState<SourceItem[]>([]);
@@ -76,12 +74,26 @@ export function HomeScreen() {
   const [signing, setSigning] = useState(false);
 
   const cardWidth = useMemo(() => (width - 32 - 12) / 2, [width]);
+  // 分类以后台配置为准：最新、推荐固定在前，其余按后台排序拼接
+  const filters = useMemo(
+    () => [
+      ...baseFilters,
+      ...types
+        .filter((item) => item.slug && item.slug !== 'all')
+        .map((item) => ({ key: item.slug, label: item.name, type: item.slug, sort: 'new' })),
+    ],
+    [types],
+  );
   const current = filters.find((item) => item.key === filter) || filters[0];
   const loadingRef = useRef(false);
 
   const loadHead = useCallback(async () => {
     try {
-      const [overviewData, announcementData] = await Promise.all([Api.overview(), Api.announcements()]);
+      const [overviewData, announcementData, typeData] = await Promise.all([
+        Api.overview(),
+        Api.announcements(),
+        Api.types(),
+      ]);
       setOverview({
         sources: overviewData.sources,
         users: overviewData.users,
@@ -89,6 +101,7 @@ export function HomeScreen() {
         today: overviewData.today,
       });
       setAnnouncements(announcementData.list || []);
+      setTypes(typeData.list || []);
     } catch {
       // 顶部装饰信息失败不阻塞列表
     }

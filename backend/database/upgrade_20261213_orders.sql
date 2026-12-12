@@ -40,5 +40,6 @@ INSERT INTO `app_config` (`k`, `v`) VALUES
   ('service_wechat', ''),
   ('service_link', ''),
   ('service_notice', '请选择需要咨询的订单，客服会按订单号为你处理'),
+  ('service_user_id', '1'),
   ('update_github_repo', 'dawgnation1986/echox-quan')
 ON DUPLICATE KEY UPDATE `k` = `k`;
