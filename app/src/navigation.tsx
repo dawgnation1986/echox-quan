@@ -6,10 +6,16 @@ import React, { useEffect, useRef } from 'react';
 import { Animated, StyleSheet, Text, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
+import { Goods } from './api';
+import { AddressEditScreen } from './screens/AddressEditScreen';
+import { AddressesScreen } from './screens/AddressesScreen';
 import { ChatScreen } from './screens/ChatScreen';
+import { CheckoutScreen } from './screens/CheckoutScreen';
+import { CoinScreen } from './screens/CoinScreen';
 import { ConversationsScreen } from './screens/ConversationsScreen';
 import { DebugScreen } from './screens/DebugScreen';
 import { DMScreen } from './screens/DMScreen';
+import { DownloadsScreen } from './screens/DownloadsScreen';
 import { EditProfileScreen } from './screens/EditProfileScreen';
 import { FavoritesScreen } from './screens/FavoritesScreen';
 import { FeedbackScreen } from './screens/FeedbackScreen';
@@ -19,7 +25,6 @@ import { LegalScreen } from './screens/LegalScreen';
 import { LoginScreen, RegisterScreen } from './screens/AuthScreens';
 import { MySourcesScreen } from './screens/MySourcesScreen';
 import { NotificationsScreen } from './screens/NotificationsScreen';
-import { NotesScreen } from './screens/NotesScreen';
 import { OrdersScreen } from './screens/OrdersScreen';
 import { ProfileScreen } from './screens/ProfileScreen';
 import { PurchasesScreen } from './screens/PurchasesScreen';
@@ -41,10 +46,14 @@ export type RootStackParamList = {
   Register: undefined;
   MySources: undefined;
   Favorites: undefined;
-  Notes: undefined;
+  Downloads: undefined;
   Websites: undefined;
   Shop: undefined;
+  Checkout: { goods: Goods };
   Orders: undefined;
+  Coin: undefined;
+  Addresses: undefined;
+  AddressEdit: { id?: number } | undefined;
   Rank: undefined;
   Feedback: undefined;
   Chat: undefined;
@@ -216,10 +225,14 @@ export function AppNavigator() {
         <Stack.Screen name="Register" component={RegisterScreen} />
         <Stack.Screen name="MySources" component={MySourcesScreen} />
         <Stack.Screen name="Favorites" component={FavoritesScreen} />
-        <Stack.Screen name="Notes" component={NotesScreen} />
+        <Stack.Screen name="Downloads" component={DownloadsScreen} />
         <Stack.Screen name="Websites" component={WebsitesScreen} />
         <Stack.Screen name="Shop" component={ShopScreen} />
+        <Stack.Screen name="Checkout" component={CheckoutScreen} />
         <Stack.Screen name="Orders" component={OrdersScreen} />
+        <Stack.Screen name="Coin" component={CoinScreen} />
+        <Stack.Screen name="Addresses" component={AddressesScreen} />
+        <Stack.Screen name="AddressEdit" component={AddressEditScreen} />
         <Stack.Screen name="Rank" component={RankScreen} />
         <Stack.Screen name="Feedback" component={FeedbackScreen} />
         <Stack.Screen name="Chat" component={ChatScreen} />

@@ -5,6 +5,7 @@ import { NativeStackNavigationProp } from '@react-navigation/native-stack';
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   Animated,
+  Modal,
   NativeScrollEvent,
   NativeSyntheticEvent,
   RefreshControl,
@@ -22,7 +23,7 @@ import { useAuth } from '../auth';
 import { RootStackParamList } from '../navigation';
 import { colors, radius } from '../theme';
 import { useTheme } from '../theme-mode';
-import { Backdrop, Btn, Empty, FadeIn, Loader, Press, Skeleton, SourceCard } from '../ui';
+import { Backdrop, Btn, Empty, FadeIn, Loader, Press, Skeleton, SourceCard, useToast } from '../ui';
 import { formatCount, greeting } from '../utils';
 
 type Nav = NativeStackNavigationProp<RootStackParamList>;
@@ -38,7 +39,7 @@ const filters = [
 const shortcuts: { key: string; label: string; icon: keyof typeof Ionicons.glyphMap }[] = [
   { key: 'rank', label: '排行榜', icon: 'trophy-outline' },
   { key: 'shop', label: '回生点商城', icon: 'gift-outline' },
-  { key: 'notes', label: '备忘录', icon: 'document-text-outline' },
+  { key: 'downloads', label: '下载记录', icon: 'cloud-download-outline' },
   { key: 'websites', label: '我的网站', icon: 'globe-outline' },
   { key: 'chat', label: '加入群聊', icon: 'chatbubbles-outline' },
 ];
@@ -46,7 +47,8 @@ const shortcuts: { key: string; label: string; icon: keyof typeof Ionicons.glyph
 export function HomeScreen() {
   const insets = useSafeAreaInsets();
   const navigation = useNavigation<Nav>();
-  const { user } = useAuth();
+  const toast = useToast();
+  const { user, applyUser } = useAuth();
   const { width } = useWindowDimensions();
   const { t } = useTheme();
   const soft = t.mode === 'soft';
@@ -67,7 +69,11 @@ export function HomeScreen() {
   const [loadingMore, setLoadingMore] = useState(false);
   const [error, setError] = useState('');
   const [overview, setOverview] = useState({ sources: 0, users: 0, downloads: 0, today: 0 });
-  const [announcement, setAnnouncement] = useState<{ title: string; content: string } | null>(null);
+  const [announcements, setAnnouncements] = useState<
+    { id: number; title: string; content: string; level: string; created_at: string }[]
+  >([]);
+  const [noticeOpen, setNoticeOpen] = useState(false);
+  const [signing, setSigning] = useState(false);
 
   const cardWidth = useMemo(() => (width - 32 - 12) / 2, [width]);
   const current = filters.find((item) => item.key === filter) || filters[0];
@@ -82,7 +88,7 @@ export function HomeScreen() {
         downloads: overviewData.downloads,
         today: overviewData.today,
       });
-      setAnnouncement(announcementData.list[0] || null);
+      setAnnouncements(announcementData.list || []);
     } catch {
       // 顶部装饰信息失败不阻塞列表
     }
@@ -182,11 +188,26 @@ export function HomeScreen() {
       if (!user) return navigation.navigate('Login');
       return navigation.navigate('Websites');
     }
-    if (key === 'notes') {
+    if (key === 'downloads') {
       if (!user) return navigation.navigate('Login');
-      return navigation.navigate('Notes');
+      return navigation.navigate('Downloads');
     }
     return navigation.navigate('Chat');
+  };
+
+  const signin = async () => {
+    if (!user) return navigation.navigate('Login');
+    if (user.signed_today || signing) return;
+    setSigning(true);
+    try {
+      const data = await Api.signin();
+      applyUser(data.user);
+      toast.show(`签到成功，获得 ${data.coin} 回生点`);
+    } catch (err) {
+      toast.show(err instanceof ApiError ? err.message : '签到失败');
+    } finally {
+      setSigning(false);
+    }
   };
 
   const hasStats = overview.sources > 0 || overview.users > 0;
@@ -221,6 +242,26 @@ export function HomeScreen() {
               {user ? `${greeting()}，${user.nickname}` : '发现好源码 · 一起造点东西'}
             </Text>
           </View>
+          <Press onPress={signin} disabled={signing} hitSlop={8}>
+            <View
+              style={[
+                styles.signChip,
+                {
+                  backgroundColor: user?.signed_today ? t.sunken : t.accentSoft,
+                  borderRadius: 999,
+                },
+              ]}
+            >
+              <Ionicons
+                name={user?.signed_today ? 'checkmark-circle' : 'calendar-outline'}
+                size={13}
+                color={user?.signed_today ? t.faint : t.accent}
+              />
+              <Text style={[styles.signChipText, { color: user?.signed_today ? t.faint : t.accent }]}>
+                {user?.signed_today ? '已签' : signing ? '签到中' : '签到'}
+              </Text>
+            </View>
+          </Press>
           <Press onPress={() => (user ? navigation.navigate('Notifications') : navigation.navigate('Login'))} hitSlop={10}>
             <View style={styles.headerIcon}>
               <Ionicons name="notifications-outline" size={21} color={t.text} />
@@ -299,33 +340,35 @@ export function HomeScreen() {
         scrollEventThrottle={16}
       >
         {/* 公告 */}
-        {announcement ? (
-          <View
-            style={[
-              styles.notice,
-              {
-                backgroundColor: t.card,
-                borderWidth: soft ? 0 : StyleSheet.hairlineWidth,
-                borderColor: t.line,
-                borderRadius: t.radius.card,
-              },
-              soft ? t.cardShadow : null,
-            ]}
-          >
-            <Ionicons name="megaphone-outline" size={15} color={t.accent} />
-            <Text
+        {announcements.length > 0 ? (
+          <Press onPress={() => setNoticeOpen(true)}>
+            <View
               style={[
-                styles.noticeLabel,
-                { color: t.accent, backgroundColor: t.accentSoft, borderRadius: soft ? 6 : 3 },
+                styles.notice,
+                {
+                  backgroundColor: t.card,
+                  borderWidth: soft ? 0 : StyleSheet.hairlineWidth,
+                  borderColor: t.line,
+                  borderRadius: t.radius.card,
+                },
+                soft ? t.cardShadow : null,
               ]}
             >
-              公告
-            </Text>
-            <Text style={[styles.noticeText, { color: t.body }]} numberOfLines={1}>
-              {announcement.title}
-            </Text>
-            <Ionicons name="chevron-forward" size={13} color={t.faint} />
-          </View>
+              <Ionicons name="megaphone-outline" size={15} color={t.accent} />
+              <Text
+                style={[
+                  styles.noticeLabel,
+                  { color: t.accent, backgroundColor: t.accentSoft, borderRadius: soft ? 6 : 3 },
+                ]}
+              >
+                公告
+              </Text>
+              <Text style={[styles.noticeText, { color: t.body }]} numberOfLines={1}>
+                {announcements[0].title}
+              </Text>
+              <Ionicons name="chevron-forward" size={13} color={t.faint} />
+            </View>
+          </Press>
         ) : null}
 
         {/* 统计 */}
@@ -441,6 +484,39 @@ export function HomeScreen() {
           </View>
         </Press>
       </Animated.View>
+
+      <Modal visible={noticeOpen} transparent animationType="fade" onRequestClose={() => setNoticeOpen(false)}>
+        <View style={styles.noticeMask}>
+          <Press style={{ flex: 1 }} onPress={() => setNoticeOpen(false)}>
+            <View style={{ flex: 1 }} />
+          </Press>
+          <View style={[styles.noticeSheet, { backgroundColor: t.card }]}>
+            <View style={styles.noticeSheetHead}>
+              <Text style={[styles.noticeSheetTitle, { color: t.text }]}>社区公告</Text>
+              <Press onPress={() => setNoticeOpen(false)} hitSlop={10}>
+                <Ionicons name="close" size={20} color={t.muted} />
+              </Press>
+            </View>
+            <ScrollView style={{ maxHeight: 420 }} showsVerticalScrollIndicator={false}>
+              {announcements.map((item) => (
+                <View key={item.id} style={[styles.noticeItem, { borderColor: t.line }]}>
+                  <View style={styles.noticeItemHead}>
+                    <Text style={[styles.noticeItemTitle, { color: t.text }]}>{item.title}</Text>
+                    {item.level === 'important' ? (
+                      <View style={[styles.noticeTag, { backgroundColor: t.accentSoft }]}>
+                        <Text style={[styles.noticeTagText, { color: t.accent }]}>重要</Text>
+                      </View>
+                    ) : null}
+                  </View>
+                  <Text style={[styles.noticeItemTime, { color: t.faint }]}>{item.created_at}</Text>
+                  <Text style={[styles.noticeItemBody, { color: t.body }]}>{item.content}</Text>
+                </View>
+              ))}
+            </ScrollView>
+            <Btn label="知道了" onPress={() => setNoticeOpen(false)} style={{ marginTop: 12 }} />
+          </View>
+        </View>
+      </Modal>
     </View>
   );
 }
@@ -464,6 +540,25 @@ const styles = StyleSheet.create({
   },
 
   header: { flexDirection: 'row', alignItems: 'center', paddingHorizontal: 16, gap: 10 },
+  signChip: { flexDirection: 'row', alignItems: 'center', gap: 3, paddingHorizontal: 8, paddingVertical: 5 },
+  signChipText: { fontSize: 10.5, fontWeight: '700' },
+  noticeMask: { flex: 1, backgroundColor: 'rgba(15,23,42,0.42)', justifyContent: 'flex-end' },
+  noticeSheet: {
+    borderTopLeftRadius: 24,
+    borderTopRightRadius: 24,
+    paddingHorizontal: 20,
+    paddingTop: 18,
+    paddingBottom: 26,
+  },
+  noticeSheetHead: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginBottom: 10 },
+  noticeSheetTitle: { fontSize: 16, fontWeight: '800' },
+  noticeItem: { borderBottomWidth: StyleSheet.hairlineWidth, paddingVertical: 14 },
+  noticeItemHead: { flexDirection: 'row', alignItems: 'center', gap: 8 },
+  noticeItemTitle: { fontSize: 14, fontWeight: '700', flexShrink: 1 },
+  noticeTag: { paddingHorizontal: 6, paddingVertical: 1, borderRadius: 4 },
+  noticeTagText: { fontSize: 9, fontWeight: '700' },
+  noticeItemTime: { fontSize: 10, marginTop: 5 },
+  noticeItemBody: { fontSize: 12.5, lineHeight: 20, marginTop: 8 },
   logo: {
     width: 34,
     height: 34,

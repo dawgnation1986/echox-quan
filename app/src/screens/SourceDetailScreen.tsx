@@ -164,6 +164,8 @@ export function SourceDetailScreen() {
 
   const openReward = () => {
     if (!user) return navigation.navigate('Login');
+    if (!source) return;
+    if (source.is_owner) return toast.show('不能给自己的源码打赏');
     setRewardCustom('');
     setRewardMessage('');
     setRewardPick(5);
@@ -182,6 +184,7 @@ export function SourceDetailScreen() {
       return navigation.navigate('Login');
     }
     if (!source) return;
+    if (source.is_owner) return toast.show('不能给自己的源码打赏');
     if (!rewardValid) return toast.show('请输入 1~9999 之间的回生点');
     if (rewardShort > 0) return toast.show(`回生点不足，还差 ${rewardShort}`);
     setRewarding(true);
@@ -337,7 +340,9 @@ export function SourceDetailScreen() {
               onPress={toggleFavorite}
               loading={busy}
             />
-            <ActionBtn icon="gift-outline" label="打赏" onPress={openReward} />
+            {!source.is_owner ? (
+              <ActionBtn icon="gift-outline" label="打赏" onPress={openReward} />
+            ) : null}
             <ActionBtn icon="share-social-outline" label="分享" onPress={share} />
             <View style={styles.actionMeta}>
               <Text style={styles.actionMetaText}>{formatSize(source.file_size)}</Text>

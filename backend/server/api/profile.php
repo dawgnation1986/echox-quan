@@ -129,6 +129,7 @@ function api_me_signin(): void
     $coin = 5 + min($streak, 10);
     db()->prepare('UPDATE users SET last_signin = ?, sign_streak = ?, coin = coin + ?, heat = heat + 2 WHERE id = ?')
         ->execute([$today, $streak, $coin, (int)$user['id']]);
+    coin_log((int)$user['id'], 'signin', '每日签到 · 连续 ' . $streak . ' 天', $coin, (int)$user['coin'] + $coin);
     $stmt = db()->prepare('SELECT * FROM users WHERE id = ?');
     $stmt->execute([(int)$user['id']]);
     json_ok([

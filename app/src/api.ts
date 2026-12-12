@@ -338,15 +338,28 @@ export type Comment = {
   like_count?: number;
 };
 
-export type Note = {
+export type Address = {
   id: number;
-  title: string;
-  content: string;
-  color: string;
-  pinned: boolean;
-  created_at: string;
-  updated_at: string;
+  name: string;
+  phone: string;
+  province: string;
+  city: string;
+  district: string;
+  detail: string;
+  is_default: boolean;
+  full: string;
 };
+
+export type CoinLog = {
+  id: number;
+  type: string;
+  title: string;
+  amount: number;
+  balance: number;
+  created_at: string;
+};
+
+export type DownloadItem = SourceItem & { downloaded_at: string };
 
 export type Site = {
   id: number;
@@ -514,6 +527,7 @@ export const Api = {
     request<{ order_id: number; coin: number; purchased: boolean }>(`/sources/${id}/buy`, { method: 'POST' }),
 
   userDetail: (id: number) => request<{ user: User }>(`/users/${id}`),
+  userWebsites: (id: number) => request<{ list: Site[] }>(`/users/${id}/websites`),
 
   types: () => request<{ list: SourceType[] }>('/types'),
 
@@ -566,12 +580,27 @@ export const Api = {
 
   rankSources: () => request<{ list: SourceItem[] }>('/rank/sources'),
 
-  notes: () => request<{ list: Note[] }>('/notes'),
+  coinLogs: () =>
+    request<{ list: CoinLog[]; income: number; outcome: number; coin: number }>('/me/coin-logs'),
 
-  saveNote: (payload: { id?: number; title: string; content: string; color?: string; pinned?: number }) =>
-    request<{ id: number }>('/notes', { method: 'POST', body: payload }),
+  myDownloads: () => request<{ list: DownloadItem[]; total: number }>('/me/downloads'),
 
-  deleteNote: (id: number) => request(`/notes/${id}`, { method: 'DELETE' }),
+  addresses: () => request<{ list: Address[] }>('/addresses'),
+
+  saveAddress: (payload: {
+    id?: number;
+    name: string;
+    phone: string;
+    province: string;
+    city: string;
+    district: string;
+    detail: string;
+    is_default?: number;
+  }) => request<{ id: number }>('/addresses', { method: 'POST', body: payload }),
+
+  deleteAddress: (id: number) => request(`/addresses/${id}`, { method: 'DELETE' }),
+
+  setDefaultAddress: (id: number) => request(`/addresses/${id}/default`, { method: 'POST' }),
 
   websites: () => request<{ list: Site[] }>('/websites'),
 
@@ -590,8 +619,11 @@ export const Api = {
   goods: (category = '') =>
     request<{ list: Goods[]; categories: string[] }>(`/goods?category=${encodeURIComponent(category)}`),
 
-  buyGoods: (id: number, payload: { quantity: number; address: string; contact: string }) =>
-    request<{ order_no: string; amount: number }>(`/goods/${id}/buy`, { method: 'POST', body: payload }),
+  buyGoods: (id: number, payload: { quantity: number; address_id: number }) =>
+    request<{ order_id: number; order_no: string; amount: number }>(`/goods/${id}/buy`, {
+      method: 'POST',
+      body: payload,
+    }),
 
   messages: (afterId = 0) =>
     request<{ list: ChatMessage[]; total: number; notice: string; stats: ChatStats }>(

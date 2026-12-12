@@ -23,7 +23,9 @@
       },
       "permissions": [
         "INTERNET",
-        "POST_NOTIFICATIONS"
+        "POST_NOTIFICATIONS",
+        "ACCESS_COARSE_LOCATION",
+        "ACCESS_FINE_LOCATION"
       ]
     },
     "ios": {
@@ -44,7 +46,13 @@
         }
       ],
       "expo-font",
-      "expo-notifications"
+      "expo-notifications",
+      [
+        "expo-location",
+        {
+          "locationWhenInUsePermission": "允许 Echox 使用定位，自动填写收货地址的省市区。"
+        }
+      ]
     ],
     "extra": {
       "apiPort": 8090

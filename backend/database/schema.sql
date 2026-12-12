@@ -243,4 +243,33 @@ CREATE TABLE `announcements` (
   PRIMARY KEY (`id`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
+DROP TABLE IF EXISTS `addresses`;
+CREATE TABLE `addresses` (
+  `id` INT UNSIGNED NOT NULL AUTO_INCREMENT,
+  `user_id` INT UNSIGNED NOT NULL,
+  `name` VARCHAR(30) NOT NULL,
+  `phone` VARCHAR(20) NOT NULL,
+  `province` VARCHAR(30) NOT NULL DEFAULT '',
+  `city` VARCHAR(30) NOT NULL DEFAULT '',
+  `district` VARCHAR(30) NOT NULL DEFAULT '',
+  `detail` VARCHAR(200) NOT NULL,
+  `is_default` TINYINT NOT NULL DEFAULT 0,
+  `created_at` DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  PRIMARY KEY (`id`),
+  KEY `idx_user` (`user_id`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+DROP TABLE IF EXISTS `coin_logs`;
+CREATE TABLE `coin_logs` (
+  `id` INT UNSIGNED NOT NULL AUTO_INCREMENT,
+  `user_id` INT UNSIGNED NOT NULL,
+  `type` VARCHAR(20) NOT NULL DEFAULT 'other',
+  `title` VARCHAR(120) NOT NULL DEFAULT '',
+  `amount` INT NOT NULL DEFAULT 0,
+  `balance` INT NOT NULL DEFAULT 0,
+  `created_at` DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  PRIMARY KEY (`id`),
+  KEY `idx_user` (`user_id`, `id`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
 SET FOREIGN_KEY_CHECKS = 1;

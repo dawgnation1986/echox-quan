@@ -207,12 +207,19 @@ function api_source_reward(int $sourceId): void
     if (!$source) {
         json_fail('源码不存在', 404, 404);
     }
+    if ((int)$source['user_id'] === (int)$user['id']) {
+        json_fail('不能给自己的源码打赏');
+    }
     $message = mb_substr(trim((string)input('message')), 0, 60);
     db()->prepare('INSERT INTO rewards (source_id, user_id, amount, message, created_at) VALUES (?,?,?,?,NOW())')
         ->execute([$sourceId, (int)$user['id'], $amount, $message]);
     db()->prepare('UPDATE users SET coin = coin - ? WHERE id = ?')->execute([$amount, (int)$user['id']]);
     db()->prepare('UPDATE users SET coin = coin + ?, heat = heat + ? WHERE id = ?')
         ->execute([$amount, $amount * 2, (int)$source['user_id']]);
+    coin_log((int)$user['id'], 'reward_out', '打赏《' . body_preview((string)$source['title'], 24) . '》', -$amount, (int)$user['coin'] - $amount);
+    $authorStmt = db()->prepare('SELECT coin FROM users WHERE id = ? LIMIT 1');
+    $authorStmt->execute([(int)$source['user_id']]);
+    coin_log((int)$source['user_id'], 'reward_in', '收到打赏', $amount, (int)($authorStmt->fetch()['coin'] ?? 0));
     notify(
         (int)$source['user_id'],
         'reward',

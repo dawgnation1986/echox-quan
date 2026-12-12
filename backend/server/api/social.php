@@ -318,5 +318,6 @@ function api_source_buy(int $id): void
         0,
         $uid
     );
+    coin_log($uid, 'source_buy', '购买源码《' . body_preview((string)$source['title'], 24) . '》', -$price, $newCoin);
     json_ok(['order_id' => $orderId, 'coin' => $newCoin, 'purchased' => true], '购买成功，已解锁下载');
 }

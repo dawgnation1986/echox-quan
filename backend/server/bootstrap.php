@@ -366,6 +366,18 @@ function notify(
     }
 }
 
+/** 记录一条回生点流水 */
+function coin_log(int $userId, string $type, string $title, int $amount, int $balance): void
+{
+    try {
+        db()->prepare(
+            'INSERT INTO coin_logs (user_id, type, title, amount, balance, created_at) VALUES (?,?,?,?,?,NOW())'
+        )->execute([$userId, mb_substr($type, 0, 20), mb_substr($title, 0, 120), $amount, $balance]);
+    } catch (Throwable $ex) {
+        log_line('coin_log fail: ' . $ex->getMessage());
+    }
+}
+
 /** 未读通知数量 */
 function unread_notifications(int $userId): int
 {

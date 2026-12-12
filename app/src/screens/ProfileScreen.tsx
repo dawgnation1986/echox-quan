@@ -1,8 +1,8 @@
 import { Ionicons } from '@expo/vector-icons';
 import { useFocusEffect, useNavigation } from '@react-navigation/native';
 import { NativeStackNavigationProp } from '@react-navigation/native-stack';
-import React, { useCallback, useState } from 'react';
-import { Alert, ScrollView, StyleSheet, Text, View } from 'react-native';
+import React, { useCallback, useMemo, useState } from 'react';
+import { Alert, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { Api, ApiError, Stats } from '../api';
@@ -25,7 +25,8 @@ const menuGroups: { title: string; items: { key: string; label: string; icon: Ic
       { key: 'myhome', label: '我的主页', icon: 'globe-outline' },
       { key: 'Favorites', label: '我的收藏', icon: 'heart-outline' },
       { key: 'Purchases', label: '我的购买', icon: 'bag-handle-outline' },
-      { key: 'Notes', label: '备忘录', icon: 'document-text-outline' },
+      { key: 'Addresses', label: '收货地址', icon: 'location-outline' },
+      { key: 'Downloads', label: '下载记录', icon: 'cloud-download-outline' },
       { key: 'Websites', label: '我的网站', icon: 'link-outline' },
     ],
   },
@@ -34,7 +35,7 @@ const menuGroups: { title: string; items: { key: string; label: string; icon: Ic
     items: [
       { key: 'Shop', label: '回生点商城', icon: 'gift-outline' },
       { key: 'Rank', label: '排行榜', icon: 'trophy-outline' },
-      { key: 'Orders', label: '我的订单', icon: 'receipt-outline' },
+      { key: 'Orders', label: '账单', icon: 'receipt-outline' },
       { key: 'Conversations', label: '私信', icon: 'mail-outline' },
       { key: 'Chat', label: '加入群聊', icon: 'chatbubbles-outline' },
       { key: 'Feedback', label: '意见反馈', icon: 'chatbox-ellipses-outline' },
@@ -58,6 +59,20 @@ export function ProfileScreen() {
   };
   const [stats, setStats] = useState<Stats | null>(null);
   const [signing, setSigning] = useState(false);
+  const [query, setQuery] = useState('');
+
+  const groups = useMemo(() => {
+    const keyword = query.trim().toLowerCase();
+    if (!keyword) return menuGroups;
+    return menuGroups
+      .map((group) => ({
+        ...group,
+        items: group.items.filter(
+          (item) => item.label.toLowerCase().includes(keyword) || item.key.toLowerCase().includes(keyword),
+        ),
+      }))
+      .filter((group) => group.items.length > 0);
+  }, [query]);
 
   useFocusEffect(
     useCallback(() => {
@@ -195,42 +210,80 @@ export function ProfileScreen() {
           </FadeIn>
         ) : (
           <FadeIn delay={60}>
-            <View style={[styles.coinCard, cardChrome, soft ? t.cardShadow : null]}>
-              <View style={{ flex: 1 }}>
-                <Text style={[styles.coinLabel, { color: t.muted }]}>回生点余额</Text>
-                <Text style={[styles.coinValue, { color: t.text }]}>{formatCount(user.coin)}</Text>
-                <Text style={[styles.coinHint, { color: t.faint }]}>
-                  {user.signed_today
-                    ? `已连续签到 ${user.sign_streak ?? 1} 天`
-                    : '每日签到可得 5-15 回生点'}
-                </Text>
-              </View>
-              <Press onPress={signin} disabled={signing || user.signed_today}>
-                <View
-                  style={[
-                    styles.signBtn,
-                    {
-                      backgroundColor: user.signed_today ? t.sunken : t.accent,
-                      borderRadius: t.radius.control,
-                    },
-                    !user.signed_today && soft ? t.floatShadow : null,
-                  ]}
-                >
-                  <Text
-                    style={[
-                      styles.signText,
-                      { color: user.signed_today ? t.faint : colors.white },
-                    ]}
-                  >
-                    {user.signed_today ? '已签到' : '签到'}
+            <Press onPress={() => navigation.navigate('Coin')}>
+              <View style={[styles.coinCard, cardChrome, soft ? t.cardShadow : null]}>
+                <View style={{ flex: 1 }}>
+                  <View style={styles.coinHead}>
+                    <Text style={[styles.coinLabel, { color: t.muted }]}>回生点余额</Text>
+                    <Ionicons name="chevron-forward" size={13} color={t.faint} />
+                  </View>
+                  <Text style={[styles.coinValue, { color: t.text }]}>{formatCount(user.coin)}</Text>
+                  <Text style={[styles.coinHint, { color: t.faint }]}>
+                    {user.signed_today
+                      ? `已连续签到 ${user.sign_streak ?? 1} 天`
+                      : '每日签到可得 5-15 回生点'}
                   </Text>
                 </View>
-              </Press>
-            </View>
+                <Press onPress={signin} disabled={signing || user.signed_today}>
+                  <View
+                    style={[
+                      styles.signBtn,
+                      {
+                        backgroundColor: user.signed_today ? t.sunken : t.accent,
+                        borderRadius: t.radius.control,
+                      },
+                      !user.signed_today && soft ? t.floatShadow : null,
+                    ]}
+                  >
+                    <Text
+                      style={[
+                        styles.signText,
+                        { color: user.signed_today ? t.faint : colors.white },
+                      ]}
+                    >
+                      {user.signed_today ? '已签到' : '签到'}
+                    </Text>
+                  </View>
+                </Press>
+              </View>
+            </Press>
           </FadeIn>
         )}
 
-        {menuGroups.map((group, groupIndex) => (
+        <FadeIn delay={80}>
+          <View
+            style={[
+              styles.searchBar,
+              { backgroundColor: soft ? t.sunken : '#f0f1f3', borderRadius: t.radius.control },
+            ]}
+          >
+            <Ionicons name="search-outline" size={16} color={t.faint} />
+            <TextInput
+              value={query}
+              onChangeText={setQuery}
+              placeholder="搜索功能，如订单、收藏、地址"
+              placeholderTextColor={t.faint}
+              style={[styles.searchInput, { color: t.text }]}
+              returnKeyType="search"
+            />
+            {query ? (
+              <Press onPress={() => setQuery('')} hitSlop={8}>
+                <Ionicons name="close-circle" size={16} color={t.faint} />
+              </Press>
+            ) : null}
+          </View>
+        </FadeIn>
+
+        {groups.length === 0 ? (
+          <FadeIn>
+            <View style={styles.noResult}>
+              <Ionicons name="search-outline" size={22} color={t.faint} />
+              <Text style={[styles.noResultText, { color: t.faint }]}>没有匹配的功能</Text>
+            </View>
+          </FadeIn>
+        ) : null}
+
+        {groups.map((group, groupIndex) => (
           <FadeIn key={group.title} delay={100 + groupIndex * 40}>
             <View style={styles.group}>
               <Text style={[styles.groupTitle, { color: t.muted }]}>{group.title}</Text>
@@ -343,6 +396,7 @@ const styles = StyleSheet.create({
     borderWidth: StyleSheet.hairlineWidth,
     borderColor: colors.line,
   },
+  coinHead: { flexDirection: 'row', alignItems: 'center', gap: 4 },
   coinLabel: { fontSize: 11, color: colors.muted },
   coinValue: { fontSize: 26, fontWeight: '700', color: colors.ink, marginTop: 2, letterSpacing: -0.5 },
   coinHint: { fontSize: 10.5, color: colors.faint, marginTop: 3 },
@@ -355,6 +409,19 @@ const styles = StyleSheet.create({
   signBtnDone: { backgroundColor: '#f1f2f4' },
   signText: { fontSize: 12.5, fontWeight: '600', color: colors.white },
   signTextDone: { color: colors.faint },
+
+  searchBar: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+    marginHorizontal: 16,
+    marginTop: 14,
+    paddingHorizontal: 12,
+    height: 40,
+  },
+  searchInput: { flex: 1, fontSize: 13, paddingVertical: 0 },
+  noResult: { alignItems: 'center', gap: 8, paddingVertical: 36 },
+  noResultText: { fontSize: 12 },
 
   group: { marginTop: 20, paddingHorizontal: 16 },
   groupTitle: { fontSize: 11.5, color: colors.muted, marginBottom: 8, paddingLeft: 2 },

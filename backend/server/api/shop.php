@@ -47,8 +47,22 @@ function api_goods_buy(int $goodsId): void
     if ((int)$user['coin'] < $amount) {
         json_fail('回生点不足，当前余额 ' . (int)$user['coin']);
     }
-    $address = mb_substr((string)input('address'), 0, 200);
-    $contact = mb_substr((string)input('contact'), 0, 50);
+    $addressId = int_input('address_id');
+    $address = '';
+    $contact = '';
+    if ($addressId > 0) {
+        $addrStmt = db()->prepare('SELECT * FROM addresses WHERE id = ? AND user_id = ? LIMIT 1');
+        $addrStmt->execute([$addressId, (int)$user['id']]);
+        $addr = $addrStmt->fetch();
+        if (!$addr) {
+            json_fail('收货地址不存在，请重新选择');
+        }
+        $address = trim($addr['province'] . $addr['city'] . $addr['district'] . $addr['detail']);
+        $contact = trim($addr['name'] . ' ' . $addr['phone']);
+    } else {
+        $address = mb_substr((string)input('address'), 0, 200);
+        $contact = mb_substr((string)input('contact'), 0, 50);
+    }
     if ($address === '' || $contact === '') {
         json_fail('请填写收货信息');
     }
@@ -57,9 +71,11 @@ function api_goods_buy(int $goodsId): void
         'INSERT INTO orders (order_no, user_id, goods_id, goods_name, cover, price, quantity, amount, status, address, contact, created_at)
          VALUES (?,?,?,?,?,?,?,?,0,?,?,NOW())'
     )->execute([$orderNo, (int)$user['id'], $goodsId, $goods['name'], $goods['cover'], (int)$goods['price'], $quantity, $amount, $address, $contact]);
+    $orderId = (int)db()->lastInsertId();
     db()->prepare('UPDATE goods SET stock = stock - ? WHERE id = ?')->execute([$quantity, $goodsId]);
     db()->prepare('UPDATE users SET coin = coin - ? WHERE id = ?')->execute([$amount, (int)$user['id']]);
-    json_ok(['order_no' => $orderNo, 'amount' => $amount], '兑换成功，订单已提交');
+    coin_log((int)$user['id'], 'shop', '兑换「' . body_preview((string)$goods['name'], 20) . '」x' . $quantity, -$amount, (int)$user['coin'] - $amount);
+    json_ok(['order_id' => $orderId, 'order_no' => $orderNo, 'amount' => $amount], '兑换成功，订单已提交');
 }
 
 function api_order_list(): void

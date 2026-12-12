@@ -76,6 +76,14 @@ $routes = [
     ['GET', '/me/sources', 'api_me_sources'],
     ['GET', '/me/favorites', 'api_favorite_list'],
     ['GET', '/me/orders', 'api_order_list'],
+    ['GET', '/me/coin-logs', 'api_coin_logs'],
+    ['GET', '/me/downloads', 'api_me_downloads'],
+    ['GET', '/addresses', 'api_address_list'],
+    ['POST', '/addresses', 'api_address_save'],
+    ['PUT', '/addresses/{id}', 'api_address_save'],
+    ['POST', '/addresses/{id}', 'api_address_save'],
+    ['DELETE', '/addresses/{id}', 'api_address_delete'],
+    ['POST', '/addresses/{id}/default', 'api_address_default'],
     ['GET', '/purchases', 'api_purchase_list'],
 
     ['GET', '/users/{id}', 'api_user_detail'],
@@ -91,12 +99,7 @@ $routes = [
     ['GET', '/rank/users', 'api_rank_users'],
     ['GET', '/rank/sources', 'api_rank_sources'],
 
-    ['GET', '/notes', 'api_note_list'],
-    ['POST', '/notes', 'api_note_save'],
-    ['PUT', '/notes/{id}', 'api_note_save'],
-    ['POST', '/notes/{id}', 'api_note_save'],
-    ['DELETE', '/notes/{id}', 'api_note_delete'],
-
+    ['GET', '/users/{id}/websites', 'api_user_websites'],
     ['GET', '/websites', 'api_website_list'],
     ['POST', '/websites', 'api_website_save'],
     ['PUT', '/websites/{id}', 'api_website_save'],

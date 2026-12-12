@@ -1,11 +1,12 @@
 import { Ionicons } from '@expo/vector-icons';
 import { useFocusEffect, useNavigation } from '@react-navigation/native';
 import { NativeStackNavigationProp, NativeStackScreenProps } from '@react-navigation/native-stack';
+import { Image } from 'expo-image';
 import React, { useCallback, useState } from 'react';
-import { ActivityIndicator, RefreshControl, ScrollView, StyleSheet, Text, useWindowDimensions, View } from 'react-native';
+import { ActivityIndicator, Linking, RefreshControl, ScrollView, StyleSheet, Text, useWindowDimensions, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
-import { Api, ApiError, SourceItem, User } from '../api';
+import { Api, ApiError, Site, SourceItem, User } from '../api';
 import { useAuth } from '../auth';
 import { RootStackParamList } from '../navigation';
 import { colors, radius, shadow } from '../theme';
@@ -38,12 +39,18 @@ export function UserProfileScreen({ route }: Props) {
   const [follows, setFollows] = useState(0);
   const [fans, setFans] = useState(0);
   const [followBusy, setFollowBusy] = useState(false);
+  const [sites, setSites] = useState<Site[]>([]);
   const cardWidth = (width - 40 - 14) / 2;
 
   const load = useCallback(async () => {
     try {
-      const [detail, social] = await Promise.all([Api.userDetail(id), Api.userProfile(id)]);
+      const [detail, social, siteData] = await Promise.all([
+        Api.userDetail(id),
+        Api.userProfile(id),
+        Api.userWebsites(id),
+      ]);
       setProfile(detail.user as ProfileUser);
+      setSites(siteData.list);
       setIsSelf(social.is_self);
       setFollowing(social.is_following);
       setFollows(social.stats.follows ?? 0);
@@ -226,6 +233,65 @@ export function UserProfileScreen({ route }: Props) {
               </View>
             </FadeIn>
 
+            {sites.length > 0 || isMe ? (
+              <>
+                <FadeIn delay={50}>
+                  <View style={styles.sectionHead}>
+                    <Text style={styles.sectionTitle}>TA 的网站</Text>
+                    {isMe ? (
+                      <Press onPress={() => navigation.navigate('Websites')} hitSlop={8}>
+                        <Text style={styles.sectionAction}>管理</Text>
+                      </Press>
+                    ) : (
+                      <Text style={styles.sectionCount}>{sites.length} 个站点</Text>
+                    )}
+                  </View>
+                </FadeIn>
+                <View style={{ paddingHorizontal: 16 }}>
+                  {sites.length === 0 ? (
+                    <Press onPress={() => navigation.navigate('Websites')}>
+                      <View style={styles.emptyBox}>
+                        <Ionicons name="globe-outline" size={22} color={colors.faint} />
+                        <Text style={styles.emptyText}>还没有添加网站，添加后会展示在这里</Text>
+                      </View>
+                    </Press>
+                  ) : (
+                    <View style={[styles.siteCard, shadow.card]}>
+                      {sites.map((site, index) => (
+                        <View key={site.id}>
+                          <Press onPress={() => Linking.openURL(site.url).catch(() => toast.show('无法打开该网站'))}>
+                            <View style={styles.siteRow}>
+                              {site.icon ? (
+                                <Image source={{ uri: site.icon }} style={styles.siteIconImage} contentFit="cover" />
+                              ) : (
+                                <View style={styles.siteIconBox}>
+                                  <Ionicons name="globe-outline" size={17} color={colors.blueDark} />
+                                </View>
+                              )}
+                              <View style={{ flex: 1 }}>
+                                <Text style={styles.siteName} numberOfLines={1}>
+                                  {site.name}
+                                </Text>
+                                <Text style={styles.siteDesc} numberOfLines={1}>
+                                  {site.description || site.url}
+                                </Text>
+                              </View>
+                              <View style={styles.siteClicks}>
+                                <Ionicons name="eye-outline" size={11} color={colors.faint} />
+                                <Text style={styles.siteClicksText}>{formatCount(site.clicks)}</Text>
+                              </View>
+                              <Ionicons name="open-outline" size={14} color={colors.faint} />
+                            </View>
+                          </Press>
+                          {index < sites.length - 1 ? <View style={styles.siteDivider} /> : null}
+                        </View>
+                      ))}
+                    </View>
+                  )}
+                </View>
+              </>
+            ) : null}
+
             <FadeIn delay={60}>
               <View style={styles.sectionHead}>
                 <Text style={styles.sectionTitle}>TA 的作品</Text>
@@ -368,6 +434,30 @@ const styles = StyleSheet.create({
   },
   sectionTitle: { fontSize: 16.5, fontWeight: '700', color: colors.ink },
   sectionCount: { fontSize: 11, color: colors.faint },
+  sectionAction: { fontSize: 11.5, fontWeight: '700', color: colors.blueDark },
+
+  siteCard: {
+    backgroundColor: colors.card,
+    borderRadius: radius.lg,
+    paddingHorizontal: 14,
+    borderWidth: StyleSheet.hairlineWidth,
+    borderColor: colors.line,
+  },
+  siteRow: { flexDirection: 'row', alignItems: 'center', gap: 11, paddingVertical: 12 },
+  siteIconImage: { width: 34, height: 34, borderRadius: 9, backgroundColor: colors.softBlue },
+  siteIconBox: {
+    width: 34,
+    height: 34,
+    borderRadius: 9,
+    backgroundColor: '#eef4ff',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  siteName: { fontSize: 13, fontWeight: '700', color: colors.ink },
+  siteDesc: { fontSize: 10.5, color: colors.faint, marginTop: 3 },
+  siteClicks: { flexDirection: 'row', alignItems: 'center', gap: 2 },
+  siteClicksText: { fontSize: 10, color: colors.faint },
+  siteDivider: { height: StyleSheet.hairlineWidth, backgroundColor: colors.line, marginLeft: 45 },
 
   grid: { flexDirection: 'row', flexWrap: 'wrap', gap: 12 },
   emptyBox: {
