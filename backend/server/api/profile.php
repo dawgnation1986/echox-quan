@@ -47,13 +47,54 @@ function api_me_update(): void
     json_ok(['user' => user_self($stmt->fetch())], '资料已更新');
 }
 
+/** 头像重新编码为 JPEG（最长边 512px、质量 85），避免 HEIC/异常编码让客户端解码失败 */
+function avatar_encode_jpeg(string $file): bool
+{
+    $raw = @file_get_contents($file);
+    if ($raw === false || $raw === '') {
+        return false;
+    }
+    $image = @imagecreatefromstring($raw);
+    if (!$image) {
+        return false;
+    }
+    $width = imagesx($image);
+    $height = imagesy($image);
+    if ($width < 1 || $height < 1) {
+        imagedestroy($image);
+        return false;
+    }
+    $scale = min(1, 512 / max($width, $height));
+    $newW = max(1, (int)round($width * $scale));
+    $newH = max(1, (int)round($height * $scale));
+    if ($newW !== $width || $newH !== $height) {
+        $canvas = imagecreatetruecolor($newW, $newH);
+        $white = imagecolorallocate($canvas, 255, 255, 255);
+        imagefilledrectangle($canvas, 0, 0, $newW, $newH, $white);
+        imagecopyresampled($canvas, $image, 0, 0, 0, 0, $newW, $newH, $width, $height);
+        imagedestroy($image);
+        $image = $canvas;
+    }
+    $ok = @imagejpeg($image, $file, 85);
+    imagedestroy($image);
+    return (bool)$ok;
+}
+
 function api_me_avatar(): void
 {
     $user = require_user();
     if (!isset($_FILES['avatar']) || $_FILES['avatar']['error'] !== UPLOAD_ERR_OK) {
         json_fail('请选择头像图片');
     }
+    if (!function_exists('imagecreatefromstring') || !function_exists('imagejpeg')) {
+        json_fail('请上传 JPG/PNG 格式的图片');
+    }
     $path = save_upload($_FILES['avatar'], 'avatars', ['jpg', 'jpeg', 'png', 'webp'], 12 * 1024 * 1024);
+    $file = UPLOAD_PATH . '/' . $path;
+    if (!avatar_encode_jpeg($file) || (int)@filesize($file) <= 0) {
+        @unlink($file);
+        json_fail('请上传 JPG/PNG 格式的图片');
+    }
     db()->prepare('UPDATE users SET avatar = ? WHERE id = ?')->execute([$path, (int)$user['id']]);
     json_ok(['avatar' => upload_url($path)], '头像已更新');
 }

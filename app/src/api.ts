@@ -42,6 +42,19 @@ const hostOf = (value: string) =>
     .split('/')[0]
     .split(':')[0];
 
+/**
+ * 把服务端返回的资源地址协议对齐到当前 API 地址。
+ * Android 正式包会拦截明文 http 图片，旧版后台在隧道下可能回 http 地址，
+ * 这里以接口地址的协议为准兜底，避免头像加载空白。
+ */
+export function alignApiScheme(url: string): string {
+  const value = String(url || '').trim();
+  if (!/^https?:\/\//i.test(value)) return value;
+  const scheme = apiBase().match(/^(https?):\/\//i)?.[1];
+  if (!scheme) return value;
+  return value.replace(/^https?:\/\//i, `${scheme.toLowerCase()}://`);
+}
+
 export async function bootstrapApi(): Promise<void> {
   const savedBase = await AsyncStorage.getItem(BASE_KEY);
   const savedToken = await AsyncStorage.getItem(TOKEN_KEY);

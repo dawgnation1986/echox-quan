@@ -7,12 +7,12 @@ import React, { useState } from 'react';
 import { ActivityIndicator, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
-import { Api, ApiError } from '../api';
+import { Api, ApiError, alignApiScheme } from '../api';
 import { useAuth } from '../auth';
 import { RootStackParamList } from '../navigation';
 import { colors, radius, shadow } from '../theme';
 import { Backdrop, Btn, Empty, Field, FadeIn, Press, TopBar, useToast } from '../ui';
-import { timeAgo } from '../utils';
+import { initialOf, timeAgo } from '../utils';
 
 type Nav = NativeStackNavigationProp<RootStackParamList>;
 
@@ -26,6 +26,9 @@ export function EditProfileScreen() {
   const [bio, setBio] = useState(user?.bio ?? '');
   const [saving, setSaving] = useState(false);
   const [uploading, setUploading] = useState(false);
+  const [failedAvatar, setFailedAvatar] = useState('');
+
+  const avatarUri = user?.avatar ? alignApiScheme(user.avatar) : '';
 
   const pickAvatar = async () => {
     if (!user) return;
@@ -59,7 +62,9 @@ export function EditProfileScreen() {
     setUploading(true);
     try {
       const data = await Api.uploadAvatar(form);
-      applyUser({ ...user, avatar: data.avatar });
+      const avatar = alignApiScheme(data.avatar);
+      setFailedAvatar('');
+      applyUser({ ...user, avatar });
       toast.show('头像已更新');
     } catch (error) {
       toast.show(error instanceof ApiError ? error.message : '头像上传失败');
@@ -117,11 +122,17 @@ export function EditProfileScreen() {
           <View style={[styles.avatarCard, shadow.card]}>
             <Press onPress={pickAvatar} disabled={uploading}>
               <View style={styles.avatarWrap}>
-                {user.avatar ? (
-                  <Image source={{ uri: user.avatar }} style={styles.avatarImage} contentFit="cover" transition={220} />
+                {avatarUri && failedAvatar !== avatarUri ? (
+                  <Image
+                    source={{ uri: avatarUri }}
+                    style={styles.avatarImage}
+                    contentFit="cover"
+                    transition={220}
+                    onError={() => setFailedAvatar(avatarUri)}
+                  />
                 ) : (
                   <View style={styles.avatarFallback}>
-                    <Ionicons name="person" size={38} color={colors.blueDark} />
+                    <Text style={styles.avatarInitial}>{initialOf(user.nickname || user.username || 'Echox')}</Text>
                   </View>
                 )}
                 <View style={styles.avatarBadge}>
@@ -224,6 +235,7 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
   },
+  avatarInitial: { fontSize: 34, fontWeight: '700', color: colors.blueDark },
   avatarBadge: {
     position: 'absolute',
     right: -2,

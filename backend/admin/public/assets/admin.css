@@ -87,9 +87,15 @@ a:hover { color: var(--blue-dark); }
     display: flex; align-items: center; justify-content: space-between;
     padding: 0 24px; position: sticky; top: 0; z-index: 10;
 }
+.topbar-left { display: flex; align-items: center; gap: 12px; min-width: 0; }
+.topbar-titles { min-width: 0; }
 .topbar h1 { font-size: 15px; color: var(--ink); margin: 0; font-weight: 700; }
 .topbar .sub { font-size: 11.5px; color: var(--faint); margin-top: 1px; }
 .topbar-right { display: flex; align-items: center; gap: 14px; font-size: 12.5px; color: var(--muted); }
+
+/* 汉堡按钮 / 抽屉遮罩：桌面端不显示，仅窄屏启用 */
+.nav-toggle { display: none; }
+.nav-overlay { display: none; }
 .avatar-mini {
     width: 30px; height: 30px; border-radius: 9px; background: var(--blue-soft);
     color: var(--blue-dark); font-weight: 700; display: flex; align-items: center; justify-content: center;
@@ -119,7 +125,7 @@ a:hover { color: var(--blue-dark); }
 .stat.accent .value { color: #fff; }
 
 /* ---------------- 表格 ---------------- */
-.table-wrap { overflow-x: auto; border-radius: 10px; border: 1px solid var(--line); }
+.table-wrap { overflow-x: auto; -webkit-overflow-scrolling: touch; border-radius: 10px; border: 1px solid var(--line); }
 table { width: 100%; border-collapse: collapse; background: var(--white); }
 thead th {
     background: #f8faff; text-align: left; font-size: 11px; letter-spacing: .4px;
@@ -232,8 +238,100 @@ textarea { resize: vertical; min-height: 74px; }
 .muted { color: var(--faint); font-size: 11.5px; }
 .mono { font-family: ui-monospace, SFMono-Regular, Consolas, monospace; font-size: 11.5px; }
 
+/* ================= 响应式：窄屏 / 手机 ================= */
 @media (max-width: 900px) {
-    .sidebar { display: none; }
+    /* --- 侧栏改为抽屉 --- */
+    .sidebar {
+        position: fixed; top: 0; left: 0; bottom: 0;
+        width: 258px; max-width: 84vw; height: 100%;
+        padding: 18px 14px 32px;
+        z-index: 60;
+        overflow-y: auto; -webkit-overflow-scrolling: touch;
+        transform: translateX(-100%);
+        visibility: hidden;
+        transition: transform .2s ease, visibility .2s ease;
+    }
+    body.nav-open .sidebar {
+        transform: translateX(0);
+        visibility: visible;
+        box-shadow: 0 18px 44px rgba(15, 23, 42, .18);
+    }
+
+    .nav-overlay {
+        display: none;
+        position: fixed; top: 0; right: 0; bottom: 0; left: 0;
+        background: rgba(15, 23, 42, .42);
+        z-index: 55;
+    }
+    body.nav-open .nav-overlay { display: block; }
+
+    .nav-item { padding: 11px 12px; }
+
+    /* --- 顶栏 --- */
+    .topbar { height: 56px; padding: 0 12px; }
+    .topbar-left { gap: 10px; flex: 1 1 auto; }
+    .topbar-titles { min-width: 0; }
+    .topbar h1 { font-size: 14px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    .topbar .sub { display: none; }
+    .topbar-right { gap: 8px; flex: 0 0 auto; }
+    .topbar-right .btn { white-space: nowrap; }
+
+    .nav-toggle {
+        display: inline-flex; flex-direction: column; align-items: stretch; justify-content: center;
+        gap: 4px; width: 36px; height: 34px; padding: 0 9px;
+        border: 1px solid var(--line); border-radius: 9px;
+        background: var(--white); cursor: pointer; flex: 0 0 auto;
+    }
+    .nav-toggle span { display: block; height: 2px; border-radius: 2px; background: var(--ink); }
+    .nav-toggle:hover { border-color: #c9d7f2; background: #f8faff; }
+
+    /* --- 内容区 --- */
+    .content { padding: 14px 12px 40px; }
+    .card { padding: 14px; margin-bottom: 12px; }
+    .card-head { flex-wrap: wrap; }
+
+    /* --- 表格：横向滚动，不压列宽 --- */
+    .table-wrap { border-radius: 10px; }
+    .table-wrap table { min-width: 640px; }
+    thead th, tbody td { padding-left: 10px; padding-right: 10px; }
+    tbody td { word-break: break-word; }
+
+    /* --- 栅格 / 表单改为单列 --- */
+    .stat-grid { grid-template-columns: 1fr; gap: 10px; }
     .detail-grid { grid-template-columns: 1fr; }
-    .content { padding: 16px; }
+
+    .form-row { flex-wrap: wrap; gap: 0; }
+    /* 部分 field 用内联 flex 写了固定宽度，窄屏统一强制铺满一行 */
+    .form-row .field { flex: 1 1 100% !important; min-width: 0; width: 100%; }
+
+    .filter-bar { flex-wrap: wrap; align-items: stretch; gap: 10px; }
+    .filter-bar .field { flex: 1 1 100% !important; width: 100%; min-width: 0; }
+    .filter-bar .btn { width: 100%; }
+
+    .inline-form { flex-wrap: wrap; align-items: stretch; gap: 10px; }
+    .inline-form .field { flex: 1 1 100% !important; width: 100%; min-width: 0; }
+    .inline-form .btn { width: 100%; }
+
+    input[type="text"], input[type="password"], input[type="number"], input[type="email"], input[type="url"], input[type="file"], select, textarea {
+        font-size: 16px; padding: 10px 12px;
+    }
+    .check { align-items: flex-start; word-break: break-word; }
+    .check input { margin-top: 3px; flex: 0 0 auto; }
+
+    /* --- 分页 / 详情 --- */
+    .pager { flex-direction: column; align-items: stretch; gap: 10px; }
+    .pager .pages { flex-wrap: wrap; }
+    .kv { flex-wrap: wrap; word-break: break-word; }
+    .kv span:last-child { text-align: left; }
+    .mono { word-break: break-all; }
+}
+
+@media (max-width: 600px) {
+    .topbar-user { display: none; }
+    .topbar-right .btn { padding: 6px 10px; font-size: 11.5px; }
+    .actions .btn { flex: 0 0 auto; }
+
+    /* --- 登录页 --- */
+    .login-page { padding: 16px; }
+    .login-card { padding: 24px 18px; border-radius: 14px; }
 }

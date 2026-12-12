@@ -96,13 +96,75 @@ export function mirrorLabel(prefix: string): string {
 
 export type UpdateResult = { info: AppVersion; hasUpdate: boolean };
 
-/** 检查更新（同时把服务端镜像列表缓存到本地） */
-export async function checkAppUpdate(): Promise<UpdateResult> {
-  const info = await Api.appVersion(currentVersionCode());
-  if (info.mirrors?.length) {
-    await cacheServerMirrors(info.mirrors);
+/** GitHub 仓库：后台不可用或没配版本时，直接从 Releases 兜底检测 */
+const GITHUB_REPO = 'dawgnation1986/echox-quan';
+
+function parseGithubCode(tag: string): number {
+  const matched = tag.match(/v?(\d+)\.(\d+)\.(\d+)/i);
+  return matched ? Number(matched[3]) : 0;
+}
+
+async function checkGithubUpdate(): Promise<AppVersion | null> {
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), 8000);
+  try {
+    const res = await fetch(`https://api.github.com/repos/${GITHUB_REPO}/releases/latest`, {
+      headers: { Accept: 'application/vnd.github+json' },
+      signal: controller.signal,
+    });
+    if (!res.ok) return null;
+    const json = (await res.json()) as {
+      tag_name?: string;
+      body?: string;
+      assets?: { name?: string; browser_download_url?: string }[];
+    };
+    const tag = String(json.tag_name ?? '');
+    const apk = (json.assets ?? []).find((item) =>
+      String(item.name ?? '').toLowerCase().endsWith('.apk'),
+    );
+    if (!tag || !apk?.browser_download_url) return null;
+    const code = parseGithubCode(tag);
+    return {
+      enabled: true,
+      latest_code: code,
+      latest_name: tag.replace(/^v/i, ''),
+      notes: String(json.body ?? '').slice(0, 400),
+      apk_url: apk.browser_download_url,
+      force: false,
+      has_update: code > currentVersionCode(),
+      mirror_enabled: true,
+      mirrors: BUILTIN_MIRRORS,
+      server_time: new Date().toISOString(),
+    };
+  } catch {
+    return null;
+  } finally {
+    clearTimeout(timer);
   }
-  return { info, hasUpdate: info.has_update && !!info.apk_url };
+}
+
+/** 检查更新（服务端优先，取不到时回落 GitHub Releases，并缓存镜像列表） */
+export async function checkAppUpdate(): Promise<UpdateResult> {
+  let info: AppVersion | null = null;
+  try {
+    info = await Api.appVersion(currentVersionCode());
+    if (info.mirrors?.length) {
+      await cacheServerMirrors(info.mirrors);
+    }
+  } catch {
+    info = null;
+  }
+  if (info?.has_update && info.apk_url) {
+    return { info, hasUpdate: true };
+  }
+  const github = await checkGithubUpdate();
+  if (github?.has_update) {
+    return { info: github, hasUpdate: true };
+  }
+  if (!info) {
+    throw new Error('暂时无法连接更新服务，请稍后再试');
+  }
+  return { info, hasUpdate: false };
 }
 
 /** 打开更新下载：套用当前选中的加速镜像 */

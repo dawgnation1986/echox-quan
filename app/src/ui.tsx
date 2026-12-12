@@ -16,7 +16,7 @@ import {
 } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
-import { SourceItem } from './api';
+import { SourceItem, alignApiScheme } from './api';
 import { colors, font, radius } from './theme';
 import { useTheme } from './theme-mode';
 import { formatCount, initialOf } from './utils';
@@ -165,6 +165,9 @@ export function Avatar({
   ring?: boolean;
 }) {
   const { t } = useTheme();
+  const [failedUri, setFailedUri] = useState('');
+  const source = uri ? alignApiScheme(uri) : '';
+  const showImage = source !== '' && failedUri !== source;
   return (
     <View
       style={[
@@ -179,8 +182,14 @@ export function Avatar({
         },
       ]}
     >
-      {uri ? (
-        <Image source={{ uri }} style={{ width: size, height: size }} contentFit="cover" transition={200} />
+      {showImage ? (
+        <Image
+          source={{ uri: source }}
+          style={{ width: size, height: size }}
+          contentFit="cover"
+          transition={200}
+          onError={() => setFailedUri(source)}
+        />
       ) : (
         <Text style={{ color: t.accent, fontWeight: '700', fontSize: size * 0.4 }}>
           {initialOf(name || 'Echox')}

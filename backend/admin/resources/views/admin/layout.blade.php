@@ -6,10 +6,25 @@
     <meta name="csrf-token" content="{{ csrf_token() }}">
     <title>@yield('title', '控制台') · Echox 管理后台</title>
     <link rel="stylesheet" href="/assets/admin.css">
+    <noscript>
+        <style>
+            /* 无 JS 兜底：窄屏下侧栏不再抽屉化，改为顶部可滚动的导航块，保证内容可访问 */
+            @media (max-width: 900px) {
+                .sidebar {
+                    position: static !important; transform: none !important;
+                    visibility: visible !important; width: auto !important; max-width: none !important;
+                    height: auto !important; max-height: 42vh; overflow-y: auto;
+                    border-right: none; border-bottom: 1px solid var(--line);
+                    box-shadow: none; -webkit-overflow-scrolling: touch;
+                }
+                .nav-toggle, .nav-overlay { display: none !important; }
+            }
+        </style>
+    </noscript>
 </head>
 <body>
 <div class="shell">
-    <aside class="sidebar">
+    <aside class="sidebar" id="sidebar">
         <div class="brand">
             <div class="brand-mark">EX</div>
             <div class="brand-text">
@@ -74,15 +89,22 @@
         </div>
     </aside>
 
+    <div class="nav-overlay" id="navOverlay"></div>
+
     <div class="main">
         <header class="topbar">
-            <div>
-                <h1>@yield('title', '控制台')</h1>
-                <div class="sub">@yield('subtitle', 'Echox 源码社区 · 管理后台')</div>
+            <div class="topbar-left">
+                <button class="nav-toggle" id="navToggle" type="button" aria-label="打开导航菜单" aria-controls="sidebar" aria-expanded="false">
+                    <span></span><span></span><span></span>
+                </button>
+                <div class="topbar-titles">
+                    <h1>@yield('title', '控制台')</h1>
+                    <div class="sub">@yield('subtitle', 'Echox 源码社区 · 管理后台')</div>
+                </div>
             </div>
             <div class="topbar-right">
                 <div class="avatar-mini">{{ mb_substr($adminUser->nickname ?: $adminUser->username, 0, 1) }}</div>
-                <div>
+                <div class="topbar-user">
                     <div style="color:var(--ink);font-weight:600;">{{ $adminUser->nickname ?: $adminUser->username }}</div>
                     <div style="font-size:10.5px;color:var(--faint);">超级管理员</div>
                 </div>
@@ -108,5 +130,35 @@
         </main>
     </div>
 </div>
+<script>
+    (function () {
+        var body = document.body;
+        var toggle = document.getElementById('navToggle');
+        var overlay = document.getElementById('navOverlay');
+        var sidebar = document.getElementById('sidebar');
+        if (!toggle || !overlay || !sidebar) { return; }
+
+        function setOpen(open) {
+            if (open) { body.classList.add('nav-open'); } else { body.classList.remove('nav-open'); }
+            toggle.setAttribute('aria-expanded', open ? 'true' : 'false');
+            toggle.setAttribute('aria-label', open ? '关闭导航菜单' : '打开导航菜单');
+        }
+
+        toggle.addEventListener('click', function () {
+            setOpen(!body.classList.contains('nav-open'));
+        });
+        overlay.addEventListener('click', function () { setOpen(false); });
+        Array.prototype.forEach.call(sidebar.querySelectorAll('.nav-item'), function (item) {
+            item.addEventListener('click', function () { setOpen(false); });
+        });
+        document.addEventListener('keydown', function (e) {
+            if (e.key === 'Escape' || e.keyCode === 27) { setOpen(false); }
+        });
+        window.addEventListener('resize', function () {
+            if (window.innerWidth > 900) { setOpen(false); }
+        });
+        setOpen(false);
+    })();
+</script>
 </body>
 </html>

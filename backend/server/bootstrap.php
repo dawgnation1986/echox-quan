@@ -163,8 +163,26 @@ function issue_token(int $userId): string
 
 function base_url(): string
 {
-    $host = $_SERVER['HTTP_HOST'] ?? '127.0.0.1:8080';
-    $https = (!empty($_SERVER['HTTPS']) && $_SERVER['HTTPS'] !== 'off');
+    // 反向代理 / 隧道（如 cloudflared）转发到本机时是明文 HTTP，本地只能从转发头拿到真实协议与主机名
+    $proto = trim((string)($_SERVER['HTTP_X_FORWARDED_PROTO'] ?? ''));
+    if ($proto !== '') {
+        $proto = strtolower(trim(explode(',', $proto)[0]));
+        $https = $proto === 'https';
+    } else {
+        $https = (!empty($_SERVER['HTTPS']) && $_SERVER['HTTPS'] !== 'off');
+    }
+
+    $host = trim((string)($_SERVER['HTTP_X_FORWARDED_HOST'] ?? ''));
+    if ($host !== '') {
+        $host = trim(explode(',', $host)[0]);
+    }
+    if ($host === '') {
+        $host = (string)($_SERVER['HTTP_HOST'] ?? '');
+    }
+    if ($host === '') {
+        $host = '127.0.0.1:8080';
+    }
+
     return ($https ? 'https://' : 'http://') . $host;
 }
 
