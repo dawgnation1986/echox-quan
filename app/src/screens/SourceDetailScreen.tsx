@@ -46,6 +46,7 @@ export function SourceDetailScreen() {
   const [commentText, setCommentText] = useState('');
   const [sending, setSending] = useState(false);
   const [rewardOpen, setRewardOpen] = useState(false);
+  const [previewIndex, setPreviewIndex] = useState<number | null>(null);
   const [buyOpen, setBuyOpen] = useState(false);
   const [buying, setBuying] = useState(false);
   const [busy, setBusy] = useState(false);
@@ -53,6 +54,7 @@ export function SourceDetailScreen() {
   const keyboardHeight = useKeyboardHeight();
   const { height: windowHeight } = useWindowDimensions();
   const scrollRef = useRef<ScrollView>(null);
+  const previewRef = useRef<ScrollView>(null);
   const scrollOffset = useRef(0);
 
   const load = useCallback(async () => {
@@ -345,8 +347,10 @@ export function SourceDetailScreen() {
                 showsHorizontalScrollIndicator={false}
                 contentContainerStyle={{ paddingHorizontal: 20, gap: 12 }}
               >
-                {source.screenshots.map((uri) => (
-                  <Image key={uri} source={{ uri }} style={styles.shot} contentFit="cover" transition={200} />
+                {source.screenshots.map((uri, index) => (
+                  <Press key={uri} onPress={() => setPreviewIndex(index)}>
+                    <Image source={{ uri }} style={styles.shot} contentFit="cover" transition={200} />
+                  </Press>
                 ))}
               </ScrollView>
             </View>
@@ -516,6 +520,52 @@ export function SourceDetailScreen() {
             </Text>
           </View>
         </Press>
+      </Modal>
+
+      <Modal
+        visible={previewIndex !== null}
+        transparent
+        animationType="fade"
+        statusBarTranslucent
+        onRequestClose={() => setPreviewIndex(null)}
+        onShow={() => previewRef.current?.scrollTo({ x: (previewIndex ?? 0) * screenWidth, animated: false })}
+      >
+        <View style={styles.previewMask}>
+          <ScrollView
+            ref={previewRef}
+            horizontal
+            pagingEnabled
+            showsHorizontalScrollIndicator={false}
+            onMomentumScrollEnd={(event) => {
+              const page = Math.round(event.nativeEvent.contentOffset.x / screenWidth);
+              setPreviewIndex(page);
+            }}
+          >
+            {(source.screenshots ?? []).map((uri) => (
+              <Press key={uri} onPress={() => setPreviewIndex(null)}>
+                <View style={{ width: screenWidth, height: windowHeight }}>
+                  <Image
+                    source={{ uri }}
+                    style={{ width: screenWidth, height: windowHeight }}
+                    contentFit="contain"
+                    transition={180}
+                  />
+                </View>
+              </Press>
+            ))}
+          </ScrollView>
+          <View style={[styles.previewBar, { top: insets.top + 10 }]}>
+            <Text style={styles.previewCounter}>
+              {(previewIndex ?? 0) + 1} / {source.screenshots?.length ?? 0}
+            </Text>
+            <Press onPress={() => setPreviewIndex(null)} hitSlop={10}>
+              <View style={styles.previewClose}>
+                <Ionicons name="close" size={20} color={colors.white} />
+              </View>
+            </Press>
+          </View>
+          <Text style={[styles.previewHint, { bottom: insets.bottom + 24 }]}>左右滑动查看 · 点击图片关闭</Text>
+        </View>
       </Modal>
     </View>
   );
@@ -813,4 +863,31 @@ const styles = StyleSheet.create({
     marginTop: 18,
   },
   buyConfirmText: { color: colors.white, fontSize: 15, fontWeight: '800' },
+
+  previewMask: { flex: 1, backgroundColor: 'rgba(8,14,26,0.96)' },
+  previewBar: {
+    position: 'absolute',
+    left: 20,
+    right: 20,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+  },
+  previewCounter: { color: colors.white, fontSize: 14, fontWeight: '700' },
+  previewClose: {
+    width: 34,
+    height: 34,
+    borderRadius: 17,
+    backgroundColor: 'rgba(255,255,255,0.16)',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  previewHint: {
+    position: 'absolute',
+    left: 0,
+    right: 0,
+    textAlign: 'center',
+    color: 'rgba(255,255,255,0.68)',
+    fontSize: 12,
+  },
 });
