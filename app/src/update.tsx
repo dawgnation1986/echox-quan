@@ -15,6 +15,13 @@ const SERVER_KEY = 'echox:mirror_server';
 
 export const DIRECT = '__direct__';
 
+/** 内置加速镜像（按可用性和速度排序，越靠前越优先推荐） */
+export const BUILTIN_MIRRORS = [
+  'https://ghproxy.net/',
+  'https://gh-proxy.com/',
+  'https://gh.llkk.cc/',
+];
+
 export function currentVersionCode(): number {
   const code = (Constants.expoConfig?.android as any)?.versionCode;
   return typeof code === 'number' ? code : 1;
@@ -51,10 +58,17 @@ export async function loadServerMirrors(): Promise<string[]> {
   try {
     const raw = await AsyncStorage.getItem(SERVER_KEY);
     const list = raw ? JSON.parse(raw) : [];
-    return Array.isArray(list) ? list.filter((item) => typeof item === 'string') : [];
+    const merged = Array.isArray(list) ? list.filter((item) => typeof item === 'string') : [];
+    return merged.length ? merged : BUILTIN_MIRRORS;
   } catch {
-    return [];
+    return BUILTIN_MIRRORS;
   }
+}
+
+/** 线路排序：服务端推荐（质量降序）→ 内置兜底 → 用户自定义，去重 */
+export function mergeMirrors(server: string[], custom: string[]): string[] {
+  const base = server.length ? server : BUILTIN_MIRRORS;
+  return Array.from(new Set([...base, ...custom])).filter(Boolean);
 }
 
 async function cacheServerMirrors(list: string[]): Promise<void> {
@@ -117,7 +131,7 @@ export function UpdateModal({
         loadServerMirrors(),
         loadActiveMirror(),
       ]);
-      const merged = Array.from(new Set([...custom, ...server]));
+      const merged = mergeMirrors(server, custom);
       setMirrors(merged);
       setActive(merged.includes(current) ? current : DIRECT);
     })();
@@ -223,7 +237,7 @@ export function UpdatePanel() {
       loadServerMirrors(),
       loadActiveMirror(),
     ]);
-    setMirrors(Array.from(new Set([...custom, ...server])));
+    setMirrors(mergeMirrors(server, custom));
     setActive(current);
   }, []);
 
@@ -293,7 +307,7 @@ export function UpdatePanel() {
 
       <Text style={[styles.panelSub, { color: t.text }]}>加速镜像</Text>
       <Text style={[styles.panelDesc, { color: t.muted }]}>
-        国内直连下载很慢或失败时，选一个镜像线路；镜像只对下载地址生效
+        内置线路按速度排序，越靠前越推荐；国内直连下载很慢或失败时切一个镜像，镜像只对下载地址生效
       </Text>
       <View style={styles.mirrorRow}>
         {[DIRECT, ...mirrors].map((prefix) => {
