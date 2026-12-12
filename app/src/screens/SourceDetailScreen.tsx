@@ -2,6 +2,7 @@ import { Ionicons } from '@expo/vector-icons';
 import { RouteProp, useNavigation, useRoute } from '@react-navigation/native';
 import { NativeStackNavigationProp } from '@react-navigation/native-stack';
 import { Image } from 'expo-image';
+import * as WebBrowser from 'expo-web-browser';
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import {
   ActivityIndicator,
@@ -105,15 +106,16 @@ export function SourceDetailScreen() {
       const data = await Api.downloadSource(source.id);
       setSource({ ...source, downloads: data.downloads });
       try {
-        const can = await Linking.canOpenURL(data.url);
+        await WebBrowser.openBrowserAsync(data.url);
+        toast.show('已开始下载 ' + data.file_name);
+      } catch {
+        const can = await Linking.canOpenURL(data.url).catch(() => false);
         if (!can) {
           toast.show('下载地址无法打开：' + data.url);
           return;
         }
         await Linking.openURL(data.url);
         toast.show('已开始下载 ' + data.file_name);
-      } catch {
-        toast.show('打开下载链接失败，请稍后重试');
       }
     } catch (error) {
       toast.show(error instanceof ApiError ? error.message : '下载失败');
