@@ -29,7 +29,7 @@
             <summary>
                 <span class="kf-title">客服账号</span>
                 <span class="kf-hint">{{ $serviceIds ? ('已配置 ' . count($serviceIds) . ' 个客服账号') : '还没有客服账号' }}</span>
-                <span class="kf-action">＋ 创建客服账号 / 查看客服</span>
+                <span class="kf-action">+ 创建客服账号 / 查看客服</span>
             </summary>
             <div class="kf-body">
                 <div class="kf-current">
@@ -133,6 +133,17 @@
                         <td>
                             <div class="actions">
                                 <a class="btn btn-light btn-sm" href="/admin/users/{{ $row->id }}">管理</a>
+                                @if (in_array((int)$row->id, $serviceIds, true))
+                                    <form method="post" action="/admin/users/{{ $row->id }}/service/remove" onsubmit="return confirm('取消该用户的客服身份？');">
+                                        @csrf
+                                        <button class="btn btn-light btn-sm" type="submit">取消客服</button>
+                                    </form>
+                                @else
+                                    <form method="post" action="/admin/users/{{ $row->id }}/service" onsubmit="return confirm('把该用户设为客服账号？');">
+                                        @csrf
+                                        <button class="btn btn-light btn-sm" type="submit">设为客服</button>
+                                    </form>
+                                @endif
                                 <form method="post" action="/admin/users/{{ $row->id }}/ban" onsubmit="return confirm('确认{{ (int)$row->status === 1 ? '封禁' : '解封' }}该用户？');">
                                     @csrf
                                     <button class="btn btn-sm {{ (int)$row->status === 1 ? 'btn-danger' : 'btn-soft' }}" type="submit">

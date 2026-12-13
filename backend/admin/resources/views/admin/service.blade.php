@@ -11,9 +11,9 @@
             border:1px solid var(--line);border-radius:14px;overflow:hidden;
             box-shadow:0 10px 30px rgba(15,23,42,.05);
         }
-        .svc-listpane{display:flex;flex-direction:column;min-width:0;border-right:1px solid var(--line);background:#fbfcff}
-        .svc-chatpane{display:flex;flex-direction:column;min-width:0;background:#f5f7fb}
-        .svc-side{display:flex;flex-direction:column;min-width:0;border-left:1px solid var(--line);background:#fbfcff}
+        .svc-listpane{display:flex;flex-direction:column;min-width:0;min-height:0;border-right:1px solid var(--line);background:#fbfcff}
+        .svc-chatpane{display:flex;flex-direction:column;min-width:0;min-height:0;background:#f5f7fb}
+        .svc-side{display:flex;flex-direction:column;min-width:0;min-height:0;border-left:1px solid var(--line);background:#fbfcff}
 
         /* 左侧会话列表 */
         .svc-pane-head{padding:14px 14px 10px;border-bottom:1px solid var(--line);background:#fff}
@@ -58,6 +58,10 @@
             font-size:10px;font-weight:700;display:flex;align-items:center;justify-content:center;
         }
         .svc-list-empty{padding:40px 16px;text-align:center;color:var(--faint);font-size:12px;line-height:20px}
+        .svc-empty-mark{
+            width:40px;height:40px;margin:0 auto 10px;border-radius:12px;background:#eef2f8;
+            display:flex;align-items:center;justify-content:center;font-size:11px;color:#94a3b8;letter-spacing:1px;
+        }
 
         /* 中间聊天区 */
         .svc-chat-head{
@@ -81,7 +85,7 @@
         .svc-icon-btn:hover{border-color:#b9ceff;color:var(--blue)}
         .svc-back{display:none;align-items:center;gap:4px;font-size:12px;color:var(--muted);text-decoration:none;margin-right:2px}
 
-        .svc-msgs{flex:1;overflow:auto;padding:18px 20px 8px;display:flex;flex-direction:column;gap:14px;overscroll-behavior:contain}
+        .svc-msgs{flex:1;min-height:0;overflow:auto;padding:18px 20px 8px;display:flex;flex-direction:column;gap:14px;overscroll-behavior:contain}
         .svc-day{align-self:center;font-size:10.5px;color:var(--faint);background:#e9eef7;border-radius:999px;padding:3px 10px}
         .svc-msg{display:flex;gap:9px;align-items:flex-start;max-width:100%}
         .svc-msg.out{flex-direction:row-reverse}
@@ -184,7 +188,9 @@
                     <span class="svc-pend {{ $pendingCount > 0 ? '' : 'zero' }}">{{ $pendingCount }} 待回复</span>
                 </div>
                 <form class="svc-search" method="get" action="/admin/service">
-                    <span class="ico">🔍</span>
+                    <svg class="ico" width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round">
+                        <circle cx="11" cy="11" r="7"></circle><path d="M20 20l-3.2-3.2"></path>
+                    </svg>
                     <input type="text" name="keyword" value="{{ $keyword }}" placeholder="搜索用户 / 订单号 / 内容">
                     @if ($status !== '')
                         <input type="hidden" name="status" value="{{ $status }}">
@@ -200,8 +206,8 @@
                     <a class="svc-item {{ (int)$row->id === $sessionId ? 'active' : '' }}"
                        href="/admin/service?session={{ $row->id }}{{ $keyword !== '' ? '&keyword=' . urlencode($keyword) : '' }}{{ $status !== '' ? '&status=' . urlencode($status) : '' }}">
                         <div class="svc-ava">
-                            @if (!empty($row->avatar))
-                                <img src="{{ $row->avatar }}" alt="">
+                            @if (!empty($row->avatar_url))
+                                <img src="{{ $row->avatar_url }}" alt="">
                             @else
                                 {{ mb_substr($row->nickname ?: $row->username ?: 'U', 0, 1) }}
                             @endif
@@ -226,7 +232,7 @@
                     </a>
                 @empty
                     <div class="svc-list-empty">
-                        <div style="font-size:26px;">💬</div>
+                        <div class="svc-empty-mark">暂无</div>
                         还没有客服会话<br>
                         <span style="font-size:11px;">用户在 APP 里发起咨询后会出现在这里</span>
                     </div>
@@ -242,8 +248,8 @@
                 <div class="svc-chat-head">
                     <a class="svc-back" href="/admin/service">‹ 会话</a>
                     <div class="svc-ava">
-                        @if ($chatUser && !empty($chatUser->avatar))
-                            <img src="{{ $chatUser->avatar }}" alt="">
+                        @if ($chatAvatar !== '')
+                            <img src="{{ $chatAvatar }}" alt="">
                         @else
                             {{ mb_substr($userName, 0, 1) }}
                         @endif
@@ -259,7 +265,7 @@
                     <div class="svc-head-actions">
                         @if ($order)
                             <a class="svc-order-chip" href="/admin/orders?keyword={{ urlencode($order->order_no) }}" title="到订单管理">
-                                🧾 {{ $order->order_no }}
+                                订单 {{ $order->order_no }}
                             </a>
                         @else
                             <span class="svc-order-chip general">总对话 · 不关联订单</span>
@@ -285,14 +291,14 @@
                         <div class="svc-msg {{ $mine ? 'out' : 'in' }}">
                             <div class="svc-msg-ava">
                                 @if ($mine)
-                                    @if ($serviceUser && !empty($serviceUser->avatar))
-                                        <img src="{{ $serviceUser->avatar }}" alt="">
+                                    @if ($serviceAvatar !== '')
+                                        <img src="{{ $serviceAvatar }}" alt="">
                                     @else
                                         {{ mb_substr($serviceUser->nickname ?? $serviceUser->username ?? '客', 0, 1) }}
                                     @endif
                                 @else
-                                    @if ($chatUser && !empty($chatUser->avatar))
-                                        <img src="{{ $chatUser->avatar }}" alt="">
+                                    @if ($chatAvatar !== '')
+                                        <img src="{{ $chatAvatar }}" alt="">
                                     @else
                                         {{ mb_substr($userName, 0, 1) }}
                                     @endif
@@ -301,7 +307,7 @@
                             <div class="svc-msg-body">
                                 @if ($msg->msg_type === 'order')
                                     <div class="svc-order-msg">
-                                        <div class="t">📋 订单信息</div>
+                                        <div class="t">订单信息</div>
                                         <div class="c">{!! nl2br(e($msg->content)) !!}</div>
                                     </div>
                                 @else
@@ -312,7 +318,7 @@
                         </div>
                     @empty
                         <div class="svc-chat-empty">
-                            <div class="big">👋</div>
+                            <div class="svc-empty-mark">暂无</div>
                             <div>还没有聊天记录</div>
                             <div style="font-size:11px;">可以直接回复，或者点下面「发送订单信息」把订单卡片发给用户</div>
                         </div>
@@ -326,7 +332,7 @@
                                 @csrf
                                 <input type="hidden" name="session_id" value="{{ $chatSession->id }}">
                                 <input type="hidden" name="msg_type" value="order">
-                                <button type="submit">📋 发送订单信息</button>
+                                <button type="submit">发送订单信息</button>
                             </form>
                         @endif
                         <form method="post" action="/admin/service/reply">
@@ -352,7 +358,7 @@
                 </div>
             @else
                 <div class="svc-chat-empty">
-                    <div class="big">💬</div>
+                    <div class="svc-empty-mark">待选</div>
                     <div>从左侧选择一个会话开始回复</div>
                     <div style="font-size:11px;">每条订单会话相互隔离，用户点订单进入哪条会话，这里就只看到哪条</div>
                 </div>
@@ -418,7 +424,7 @@
                     @empty
                         <div class="svc-empty-block">还没有客服账号，先去「用户管理」创建一个。</div>
                     @endforelse
-                    <a class="svc-link-btn" href="/admin/users">＋ 到用户管理创建客服账号</a>
+                    <a class="svc-link-btn" href="/admin/users">+ 到用户管理创建客服账号</a>
                     <div class="svc-side-note">招聘新客服时：在用户管理里创建账号 → 勾选为客服 → 回到这里「设为当前」，该账号即可登录 APP 接待。</div>
                 </div>
             </div>

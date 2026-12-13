@@ -65,6 +65,11 @@ class ServiceController extends Controller
             });
         }
         $sessions = $query->orderByDesc('service_sessions.last_at')->limit(100)->get();
+        // users.avatar 存的是相对路径，列表里必须换成可访问地址，否则头像是破图
+        foreach ($sessions as $row) {
+            $row->avatar_url = $this->uploadUrl((string)$row->avatar);
+        }
+        $serviceAvatar = $serviceUser ? $this->uploadUrl((string)$serviceUser->avatar) : '';
 
         $sessionId = (int)$request->query('session', 0);
         if ($sessionId <= 0 && $sessions->count() > 0) {
@@ -75,10 +80,12 @@ class ServiceController extends Controller
         $chatUser = null;
         $order = null;
         $messages = collect();
+        $chatAvatar = '';
         if ($sessionId > 0) {
             $chatSession = DB::table('service_sessions')->where('id', $sessionId)->first();
             if ($chatSession) {
                 $chatUser = DB::table('users')->where('id', $chatSession->user_id)->first();
+                $chatAvatar = $chatUser ? $this->uploadUrl((string)$chatUser->avatar) : '';
                 if ((int)$chatSession->order_id > 0) {
                     $order = DB::table('orders')->where('id', $chatSession->order_id)->first();
                 }
@@ -101,6 +108,8 @@ class ServiceController extends Controller
         return view('admin.service', compact(
             'serviceId',
             'serviceUser',
+            'serviceAvatar',
+            'chatAvatar',
             'accounts',
             'sessions',
             'sessionId',
@@ -241,6 +250,36 @@ class ServiceController extends Controller
         }
         $this->logAction($request, '新增客服账号', $username);
         return back()->with('ok', '客服账号已创建，可继续为该账号分配接待');
+    }
+
+    /** 把已有用户设为客服账号（用户管理里的「设为客服」） */
+    public function accountAttach(Request $request, int $id)
+    {
+        $user = DB::table('users')->where('id', $id)->first();
+        if (!$user) {
+            return back()->with('err', '用户不存在');
+        }
+        $ids = array_filter(array_map('intval', explode(',', (string)$this->configGet('service_accounts', ''))));
+        $ids[] = $id;
+        $this->configSet('service_accounts', implode(',', array_values(array_unique($ids))));
+        if ($this->serviceUserId() <= 0) {
+            $this->configSet('service_user_id', (string)$id);
+        }
+        $this->logAction($request, '设为客服账号', '#' . $id);
+        return back()->with('ok', '已把「' . ($user->nickname ?: $user->username) . '」设为客服账号');
+    }
+
+    /** 取消客服身份，不影响该用户正常使用 APP */
+    public function accountDetach(Request $request, int $id)
+    {
+        $ids = array_filter(array_map('intval', explode(',', (string)$this->configGet('service_accounts', ''))));
+        $ids = array_values(array_diff(array_unique($ids), [$id]));
+        $this->configSet('service_accounts', implode(',', $ids));
+        if ((int)$this->configGet('service_user_id', '0') === $id) {
+            $this->configSet('service_user_id', (string)($ids[0] ?? 0));
+        }
+        $this->logAction($request, '取消客服账号', '#' . $id);
+        return back()->with('ok', '已取消该用户的客服身份');
     }
 
     /** 移除客服账号（仅移出客服列表，不删除用户） */
