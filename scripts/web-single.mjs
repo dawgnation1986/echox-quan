@@ -5,6 +5,7 @@ import { fileURLToPath } from 'node:url';
 /**
  * 把 expo export 出来的 web 站点内联成一个 HTML：
  * JS bundle、图标字体、图片全部转成 base64，双击或单文件部署都能直接打开。
+ * 同时注入 Bootstrap 加载页，展示下载 / 解析 / 启动三个阶段与进度。
  */
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const dist = path.join(root, 'app', 'dist-web');
@@ -57,14 +58,32 @@ if (fs.existsSync(assetRoot)) {
 // 只转义 HTML 解析器会误判的 </script 结尾（字符串里的 \/ 与原义等价）；
 // 必须用函数做替换，否则 bundle 里的 $& / $' 会被 String.replace 当成特殊变量展开。
 js = js.replace(/<\/script(?=[\s/>])/gi, '<\\/script');
-const html = indexHtml.replace(
-  /<script src="[^"]+" defer><\/script>/,
-  () => `<script defer>${js}</script>`,
-);
-if (html === indexHtml) {
+
+const bootstrapCss = fs
+  .readFileSync(path.join(root, 'scripts', 'vendor', 'bootstrap.min.css'), 'utf8')
+  .replace(/^@charset\s+"[^"]*";/, '');
+const loadingHtml = fs.readFileSync(path.join(root, 'scripts', 'web-loading.html'), 'utf8');
+
+const scriptTag = /<script src="[^"]+" defer><\/script>/;
+if (!scriptTag.test(indexHtml)) {
   console.error('index.html 中未找到远程 script 标签，导出结构可能变了');
   process.exit(1);
 }
 
+let html = indexHtml
+  .replace('<html lang="en">', '<html lang="zh-CN">')
+  .replace('</head>', () => `<style id="echox-bootstrap">${bootstrapCss}</style>\n</head>`)
+  .replace('<body>', () => `<body>\n${loadingHtml}`)
+  .replace(
+    scriptTag,
+    // 应用代码先以纯文本保存，由加载页在首帧渲染后再执行，避免解析期间白屏
+    () => `<script type="text/plain" id="echox-bundle">${js}</script>`,
+  );
+
+const sizeText = `${(Buffer.byteLength(html, 'utf8') / 1024 / 1024).toFixed(1)} MB`;
+html = html.split('{{SIZE}}').join(sizeText);
+
 fs.writeFileSync(outFile, html);
-console.log(`已生成 backend/web.html：内联 ${inlined} 个资源，共 ${(html.length / 1024 / 1024).toFixed(1)} MB`);
+console.log(
+  `已生成 backend/web.html：内联 ${inlined} 个资源，Bootstrap 加载页已注入，共 ${(html.length / 1024 / 1024).toFixed(1)} MB`,
+);
