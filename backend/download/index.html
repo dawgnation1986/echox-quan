@@ -1,0 +1,525 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+<meta name="color-scheme" content="light dark" />
+<title>Echox 源码社区 · 下载</title>
+<meta name="description" content="Echox 源码社区 Android 客户端下载，源码分享、回生点、会员成长与在线客服。" />
+<link rel="icon" href="icon.png" />
+<style>
+  :root {
+    --blue: #2563eb;
+    --blue-strong: #1d4ed8;
+    --blue-soft: #e8efff;
+    --ink: #0f172a;
+    --body: #475569;
+    --muted: #64748b;
+    --faint: #94a3b8;
+    --line: #e2e8f0;
+    --bg: #f5f7fb;
+    --card: #ffffff;
+    --green: #059669;
+    --gold: #d97706;
+    --radius: 20px;
+    --shadow: 0 18px 50px rgba(15, 23, 42, .08);
+    --shadow-sm: 0 8px 24px rgba(15, 23, 42, .06);
+    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "PingFang SC", "Noto Sans CJK SC", "Microsoft YaHei", sans-serif;
+  }
+  * { box-sizing: border-box; }
+  html { scroll-behavior: smooth; }
+  body {
+    margin: 0;
+    background:
+      radial-gradient(900px 500px at 12% -8%, rgba(37, 99, 235, .14), transparent 60%),
+      radial-gradient(760px 420px at 96% 4%, rgba(124, 92, 252, .12), transparent 58%),
+      var(--bg);
+    color: var(--ink);
+    -webkit-font-smoothing: antialiased;
+  }
+  a { color: inherit; text-decoration: none; }
+  .wrap { width: min(1120px, calc(100% - 40px)); margin: 0 auto; }
+
+  /* 顶部导航 */
+  header { position: sticky; top: 0; z-index: 20; backdrop-filter: blur(18px); background: rgba(245, 247, 251, .78); border-bottom: 1px solid rgba(226, 232, 240, .8); }
+  .nav { display: flex; align-items: center; gap: 14px; height: 66px; }
+  .brand { display: flex; align-items: center; gap: 10px; font-weight: 800; font-size: 16px; letter-spacing: -.2px; }
+  .brand img { width: 34px; height: 34px; border-radius: 10px; box-shadow: 0 6px 16px rgba(37, 99, 235, .28); }
+  .nav-links { margin-left: auto; display: flex; align-items: center; gap: 22px; font-size: 13px; color: var(--body); }
+  .nav-links a:hover { color: var(--blue); }
+  .nav-links .ghost-btn { border: 1px solid var(--line); padding: 8px 14px; border-radius: 999px; background: rgba(255,255,255,.7); font-weight: 600; color: var(--ink); }
+  @media (max-width: 640px) { .nav-links a:not(.ghost-btn) { display: none; } }
+
+  /* 首屏 */
+  .hero { display: grid; grid-template-columns: 1.15fr .85fr; gap: 44px; align-items: center; padding: 64px 0 48px; }
+  @media (max-width: 900px) { .hero { grid-template-columns: 1fr; gap: 34px; padding: 42px 0 32px; } }
+  .badge { display: inline-flex; align-items: center; gap: 7px; padding: 6px 12px; border-radius: 999px; background: var(--blue-soft); color: var(--blue-strong); font-size: 12px; font-weight: 700; }
+  .badge .dot { width: 6px; height: 6px; border-radius: 50%; background: var(--blue); }
+  h1 { font-size: clamp(34px, 5vw, 54px); line-height: 1.08; letter-spacing: -1.6px; margin: 18px 0 16px; }
+  h1 span { background: linear-gradient(100deg, var(--blue), #7c5cfc); -webkit-background-clip: text; background-clip: text; color: transparent; }
+  .lead { font-size: 15px; line-height: 1.85; color: var(--body); max-width: 34em; margin: 0 0 22px; }
+  .meta { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 26px; }
+  .chip { display: inline-flex; align-items: center; gap: 6px; font-size: 12px; color: var(--body); background: rgba(255,255,255,.78); border: 1px solid var(--line); padding: 7px 12px; border-radius: 999px; }
+  .chip b { color: var(--ink); font-weight: 700; }
+  .actions { display: flex; flex-wrap: wrap; gap: 12px; align-items: center; }
+  .btn { display: inline-flex; align-items: center; justify-content: center; gap: 9px; height: 48px; padding: 0 24px; border-radius: 14px; font-size: 14.5px; font-weight: 700; border: 0; cursor: pointer; transition: transform .16s ease, box-shadow .16s ease, background .16s ease; }
+  .btn svg { width: 18px; height: 18px; }
+  .btn-primary { background: linear-gradient(135deg, var(--blue), #4f46e5); color: #fff; box-shadow: 0 14px 30px rgba(37, 99, 235, .3); }
+  .btn-primary:hover { transform: translateY(-1px); box-shadow: 0 18px 36px rgba(37, 99, 235, .36); }
+  .btn-ghost { background: rgba(255,255,255,.85); color: var(--ink); border: 1px solid var(--line); box-shadow: var(--shadow-sm); }
+  .btn-ghost:hover { border-color: #c7d2fe; color: var(--blue); }
+  .btn[aria-disabled="true"] { opacity: .55; pointer-events: none; }
+  .hint { font-size: 12px; color: var(--faint); margin-top: 12px; }
+
+  /* 手机预览卡 */
+  .device { position: relative; justify-self: center; width: 300px; max-width: 100%; padding: 14px; border-radius: 36px; background: linear-gradient(160deg, #0f172a, #1e293b); box-shadow: 0 34px 70px rgba(15, 23, 42, .28); }
+  .device::before { content: ""; position: absolute; top: 10px; left: 50%; transform: translateX(-50%); width: 84px; height: 6px; border-radius: 999px; background: rgba(255,255,255,.16); }
+  .screen { border-radius: 26px; background: linear-gradient(180deg, #eff4ff, #f8faff 46%, #ffffff); padding: 34px 16px 18px; min-height: 420px; display: flex; flex-direction: column; gap: 12px; }
+  .screen-head { display: flex; align-items: center; gap: 10px; }
+  .screen-head img { width: 42px; height: 42px; border-radius: 12px; }
+  .screen-head .t { font-size: 14px; font-weight: 800; letter-spacing: -.2px; }
+  .screen-head .s { font-size: 10.5px; color: var(--muted); margin-top: 2px; }
+  .search { height: 34px; border-radius: 10px; background: #fff; border: 1px solid #e6ebf5; display: flex; align-items: center; padding: 0 10px; gap: 7px; color: var(--faint); font-size: 10.5px; }
+  .tabs { display: flex; gap: 6px; }
+  .tab { font-size: 10px; padding: 5px 9px; border-radius: 999px; background: #fff; border: 1px solid #e6ebf5; color: var(--body); }
+  .tab.on { background: var(--blue); color: #fff; border-color: var(--blue); }
+  .mini-card { background: #fff; border: 1px solid #e9eef8; border-radius: 14px; padding: 11px; box-shadow: 0 6px 16px rgba(15,23,42,.04); }
+  .mini-cover { height: 62px; border-radius: 9px; background: linear-gradient(120deg, #dbe7ff, #eef3ff); margin-bottom: 8px; }
+  .mini-line { height: 7px; border-radius: 4px; background: #e8edf7; margin-top: 6px; }
+  .mini-line.w60 { width: 60%; }
+  .mini-line.w40 { width: 40%; }
+  .mini-foot { display: flex; justify-content: space-between; align-items: center; margin-top: 9px; font-size: 9px; color: var(--faint); }
+  .mini-price { color: var(--gold); font-weight: 700; }
+  .device-tag { position: absolute; right: -14px; bottom: 46px; background: #fff; border: 1px solid var(--line); border-radius: 12px; padding: 8px 12px; font-size: 11px; font-weight: 700; color: var(--blue); box-shadow: var(--shadow-sm); display: flex; align-items: center; gap: 6px; }
+  @media (max-width: 900px) { .device-tag { right: 2px; } }
+
+  /* 通用区块 */
+  section { padding: 26px 0; }
+  .section-head { display: flex; align-items: end; justify-content: space-between; gap: 16px; margin-bottom: 18px; }
+  h2 { font-size: 22px; letter-spacing: -.6px; margin: 0; }
+  .section-sub { font-size: 12.5px; color: var(--muted); margin-top: 6px; }
+  .card { background: var(--card); border: 1px solid var(--line); border-radius: var(--radius); box-shadow: var(--shadow-sm); }
+
+  /* 下载通道 */
+  .download-grid { display: grid; grid-template-columns: 1.05fr .95fr; gap: 16px; }
+  @media (max-width: 860px) { .download-grid { grid-template-columns: 1fr; } }
+  .dl-main { padding: 24px; display: flex; flex-direction: column; gap: 16px; }
+  .dl-title { display: flex; align-items: center; gap: 10px; font-size: 15px; font-weight: 800; }
+  .dl-title .pill { font-size: 10px; padding: 3px 8px; border-radius: 999px; background: #ecfdf5; color: var(--green); font-weight: 700; }
+  .dl-rows { display: grid; gap: 10px; }
+  .dl-row { display: flex; align-items: center; gap: 12px; padding: 13px 14px; border-radius: 14px; border: 1px solid var(--line); background: #fbfcff; }
+  .dl-row .ico { width: 34px; height: 34px; border-radius: 10px; display: grid; place-items: center; background: var(--blue-soft); color: var(--blue); flex: none; }
+  .dl-row .ico svg { width: 17px; height: 17px; }
+  .dl-row .txt { min-width: 0; }
+  .dl-row .name { font-size: 13px; font-weight: 700; }
+  .dl-row .desc { font-size: 11px; color: var(--faint); margin-top: 3px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .dl-row .go { margin-left: auto; font-size: 12px; font-weight: 700; color: var(--blue); flex: none; }
+  .dl-row a { display: flex; align-items: center; gap: 12px; width: 100%; }
+  .dl-row:hover { border-color: #c7d2fe; background: #f5f8ff; }
+  .mirror-empty { font-size: 12px; color: var(--faint); }
+  .changelog { padding: 22px 24px; }
+  .notes { margin: 12px 0 0; font-size: 13px; line-height: 1.9; color: var(--body); white-space: pre-wrap; word-break: break-word; }
+  .notes.empty { color: var(--faint); }
+
+  /* 功能 */
+  .features { display: grid; grid-template-columns: repeat(4, 1fr); gap: 14px; }
+  @media (max-width: 900px) { .features { grid-template-columns: repeat(2, 1fr); } }
+  @media (max-width: 520px) { .features { grid-template-columns: 1fr; } }
+  .feature { padding: 18px; display: flex; flex-direction: column; gap: 10px; }
+  .feature .fi { width: 36px; height: 36px; border-radius: 11px; display: grid; place-items: center; background: var(--blue-soft); color: var(--blue); }
+  .feature .fi svg { width: 18px; height: 18px; }
+  .feature .ft { font-size: 13.5px; font-weight: 800; }
+  .feature .fd { font-size: 11.5px; line-height: 1.8; color: var(--muted); }
+
+  /* 安装步骤 */
+  .steps { display: grid; grid-template-columns: repeat(3, 1fr); gap: 14px; counter-reset: step; }
+  @media (max-width: 720px) { .steps { grid-template-columns: 1fr; } }
+  .step { padding: 20px; position: relative; }
+  .step::before { counter-increment: step; content: counter(step); position: absolute; top: 16px; right: 18px; font-size: 34px; font-weight: 900; color: #eef2fb; letter-spacing: -1px; }
+  .step .st { font-size: 13.5px; font-weight: 800; }
+  .step .sd { font-size: 11.5px; line-height: 1.85; color: var(--muted); margin-top: 7px; }
+
+  footer { margin-top: 30px; padding: 26px 0 40px; border-top: 1px solid var(--line); color: var(--faint); font-size: 12px; }
+  .foot { display: flex; flex-wrap: wrap; gap: 14px; align-items: center; justify-content: space-between; }
+  .foot a { color: var(--body); }
+  .foot a:hover { color: var(--blue); }
+  .status { display: inline-flex; align-items: center; gap: 7px; }
+  .status i { width: 7px; height: 7px; border-radius: 50%; background: #cbd5e1; }
+  .status.on i { background: #10b981; box-shadow: 0 0 0 4px rgba(16, 185, 129, .14); }
+  .status.off i { background: #f59e0b; box-shadow: 0 0 0 4px rgba(245, 158, 11, .14); }
+
+  .skeleton { color: transparent !important; background: #eef2f9; border-radius: 6px; }
+  @media (prefers-color-scheme: dark) {
+    :root { --ink: #e9ebef; --body: #a2a8b3; --muted: #8b93a1; --faint: #6b7280; --line: #232a35; --bg: #0c0e12; --card: #12161d; --blue-soft: rgba(96,165,250,.16); }
+    body { background: radial-gradient(900px 500px at 12% -8%, rgba(37,99,235,.22), transparent 60%), radial-gradient(760px 420px at 96% 4%, rgba(124,92,252,.18), transparent 58%), var(--bg); }
+    header { background: rgba(12, 14, 18, .78); border-bottom-color: rgba(255,255,255,.06); }
+    .nav-links .ghost-btn, .chip, .btn-ghost { background: rgba(255,255,255,.04); }
+    .dl-row { background: #151a23; }
+    .dl-row:hover { background: #182030; }
+    .screen { background: linear-gradient(180deg, #1a2336, #131a27 46%, #101620); }
+    .mini-card, .search, .tab { background: #1a2130; border-color: #232c3b; }
+    .mini-line { background: #232c3b; }
+    .device-tag { background: #161d29; }
+    .step::before { color: rgba(255,255,255,.05); }
+    .pill { background: rgba(16,185,129,.14); }
+  }
+</style>
+</head>
+<body>
+<header>
+  <div class="wrap nav">
+    <a class="brand" href="/">
+      <img src="icon.png" alt="Echox" />
+      <span>Echox 源码社区</span>
+    </a>
+    <nav class="nav-links">
+      <a href="#download">下载</a>
+      <a href="#changelog">更新日志</a>
+      <a href="#features">功能</a>
+      <a class="ghost-btn" id="github-link" href="https://github.com/dawgnation1986/echox-quan" target="_blank" rel="noopener">GitHub</a>
+    </nav>
+  </div>
+</header>
+
+<main class="wrap">
+  <section class="hero">
+    <div>
+      <span class="badge"><span class="dot"></span>Android 客户端 · 网页版同步开放</span>
+      <h1>发现好源码<br /><span>一起造点东西</span></h1>
+      <p class="lead">Echox 源码社区，分享与获取优质源码，签到、打赏、会员成长与在线客服一站搞定。</p>
+      <div class="meta">
+        <span class="chip">最新版本 <b id="version-text">获取中</b></span>
+        <span class="chip">平台 <b>Android</b></span>
+        <span class="chip">会员成长 <b>登录 30% + 充值 70%</b></span>
+      </div>
+      <div class="actions">
+        <a class="btn btn-primary" id="apk-btn" href="#download">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3v12"/><path d="m7 10 5 5 5-5"/><path d="M5 21h14"/></svg>
+          下载 APK
+        </a>
+        <a class="btn btn-ghost" id="web-btn" href="/web.html">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><path d="M3 12h18"/><path d="M12 3a15 15 0 0 1 0 18a15 15 0 0 1 0-18Z"/></svg>
+          网页版体验
+        </a>
+      </div>
+      <div class="hint" id="apk-hint">安装包由 GitHub Releases 分发，下载后直接安装即可。</div>
+    </div>
+
+    <div class="device">
+      <div class="screen">
+        <div class="screen-head">
+          <img src="icon.png" alt="" />
+          <div>
+            <div class="t">Echox 源码社区</div>
+            <div class="s">发现好源码 · 一起造点东西</div>
+          </div>
+        </div>
+        <div class="search">搜索源码、用户名或 ID</div>
+        <div class="tabs">
+          <span class="tab on">最新</span>
+          <span class="tab">推荐</span>
+          <span class="tab">排行榜</span>
+          <span class="tab">商城</span>
+        </div>
+        <div class="mini-card">
+          <div class="mini-cover"></div>
+          <div class="mini-line w60"></div>
+          <div class="mini-line w40"></div>
+          <div class="mini-foot"><span>源码广场 · 最新</span><span class="mini-price">回生点</span></div>
+        </div>
+        <div class="mini-card">
+          <div class="mini-cover" style="background:linear-gradient(120deg,#fee9c7,#fff6e8)"></div>
+          <div class="mini-line w60"></div>
+          <div class="mini-line w40"></div>
+          <div class="mini-foot"><span>会员成长 · 签到加成</span><span class="mini-price">VIP</span></div>
+        </div>
+      </div>
+      <div class="device-tag">
+        <svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="m5 12 5 5L20 7"/></svg>
+        协议版本更新才弹窗
+      </div>
+    </div>
+  </section>
+
+  <section id="download">
+    <div class="section-head">
+      <div>
+        <h2>下载安装</h2>
+        <div class="section-sub">优先使用主线路，速度慢时切换镜像；网页版无需安装。</div>
+      </div>
+    </div>
+    <div class="download-grid">
+      <div class="card dl-main">
+        <div class="dl-title">Android 安装包 <span class="pill">最新版</span></div>
+        <div class="dl-rows" id="download-rows">
+          <div class="dl-row">
+            <span class="ico"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3v12"/><path d="m7 10 5 5 5-5"/><path d="M5 21h14"/></svg></span>
+            <div class="txt"><div class="name">主线路下载</div><div class="desc">正在获取最新版本…</div></div>
+            <span class="go">获取中</span>
+          </div>
+        </div>
+        <div class="hint">下载后如提示「未知来源」，请在系统设置中允许当前浏览器安装应用。</div>
+      </div>
+
+      <div class="card changelog" id="changelog">
+        <div class="dl-title">更新日志 <span class="pill" id="version-pill">--</span></div>
+        <pre class="notes" id="notes">正在获取更新说明…</pre>
+      </div>
+    </div>
+  </section>
+
+  <section id="features">
+    <div class="section-head">
+      <div>
+        <h2>在 Echox 能做什么</h2>
+        <div class="section-sub">源码分享、积分消费、会员权益与客服沟通，一个 APP 全搞定。</div>
+      </div>
+    </div>
+    <div class="features">
+      <div class="card feature">
+        <span class="fi"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m16 18 6-6-6-6"/><path d="m8 6-6 6 6 6"/></svg></span>
+        <div class="ft">源码广场</div>
+        <div class="fd">发布、搜索、收藏与购买源码，支持封面截图、附件与评论区交流。</div>
+      </div>
+      <div class="card feature">
+        <span class="fi"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><path d="M12 7v10"/><path d="M8 9h8"/><path d="M8 15h8"/></svg></span>
+        <div class="ft">回生点与会员</div>
+        <div class="fd">签到、充值、打赏获取回生点；会员成长值按登录 30% + 充值 70% 累计。</div>
+      </div>
+      <div class="card feature">
+        <span class="fi"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12a8 8 0 0 1-8 8H7l-4 3v-7a8 8 0 0 1 8-8h2a8 8 0 0 1 8 4Z"/><path d="M8 12h.01"/><path d="M12 12h.01"/><path d="M16 12h.01"/></svg></span>
+        <div class="ft">在线客服</div>
+        <div class="fd">会话实时刷新，支持快捷回复与接待员切换，问题处理更顺畅。</div>
+      </div>
+      <div class="card feature">
+        <span class="fi"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="13" rx="2"/><path d="M8 21h8"/><path d="M12 17v4"/></svg></span>
+        <div class="ft">多端可用</div>
+        <div class="fd">Android 客户端与网页版数据互通，同一账号登录即可继续使用。</div>
+      </div>
+    </div>
+  </section>
+
+  <section>
+    <div class="section-head">
+      <div>
+        <h2>安装步骤</h2>
+        <div class="section-sub">三步完成，首次打开只需同意一次协议。</div>
+      </div>
+    </div>
+    <div class="steps">
+      <div class="card step">
+        <div class="st">下载安装包</div>
+        <div class="sd">点击上方「下载 APK」，等待浏览器下载完成。</div>
+      </div>
+      <div class="card step">
+        <div class="st">允许安装</div>
+        <div class="sd">若系统提示未知来源，开启对应浏览器的安装权限后继续。</div>
+      </div>
+      <div class="card step">
+        <div class="st">登录使用</div>
+        <div class="sd">安装完成后打开 APP，登录账号即可同步回生点与会员成长值。</div>
+      </div>
+    </div>
+  </section>
+</main>
+
+<footer>
+  <div class="wrap foot">
+    <span>© <span id="year">2026</span> Echox 源码社区 · 源码分享与交流平台</span>
+    <span class="status" id="api-status"><i></i><span id="api-status-text">正在检测接口</span></span>
+    <span><a id="foot-github" href="https://github.com/dawgnation1986/echox-quan" target="_blank" rel="noopener">GitHub</a> · <a href="/web.html">网页版</a></span>
+  </div>
+</footer>
+
+<script>
+(function () {
+  var DEFAULT_REPO = 'dawgnation1986/echox-quan';
+  var state = { repo: DEFAULT_REPO, api: null, release: null, apiOk: false };
+
+  function $(id) { return document.getElementById(id); }
+  function abs(url) {
+    if (!url) return '';
+    try { return new URL(url, window.location.href).href; } catch (e) { return url; }
+  }
+  function setStatus(ok, text) {
+    var el = $('api-status');
+    el.classList.remove('on', 'off');
+    el.classList.add(ok ? 'on' : 'off');
+    $('api-status-text').textContent = text;
+  }
+  function semverCode(name) {
+    var matched = String(name || '').match(/(\d+)\.(\d+)\.(\d+)/);
+    return matched ? Number(matched[1]) * 10000 + Number(matched[2]) * 100 + Number(matched[3]) : 0;
+  }
+  function hostOf(url) {
+    try { return new URL(url).host; } catch (e) { return String(url); }
+  }
+  /** 拉取 GitHub 最新 Release，拿到真实的最新版本与 APK 直链 */
+  function fetchGithubLatest() {
+    return fetch('https://api.github.com/repos/' + state.repo + '/releases/latest', {
+      headers: { Accept: 'application/vnd.github+json' },
+      cache: 'no-store',
+    })
+      .then(function (res) {
+        if (!res.ok) throw new Error('github');
+        return res.json();
+      })
+      .then(function (json) {
+        var tag = String(json.tag_name || '');
+        var assets = Array.isArray(json.assets) ? json.assets : [];
+        var apk = assets.filter(function (item) {
+          return String(item.name || '').toLowerCase().slice(-4) === '.apk';
+        })[0];
+        if (!tag || !apk || !apk.browser_download_url) throw new Error('no apk');
+        state.release = {
+          name: tag.replace(/^v/i, ''),
+          notes: String(json.body || ''),
+          apk: apk.browser_download_url,
+          size: Number(apk.size || 0),
+          date: String(json.published_at || ''),
+        };
+      })
+      .catch(function () {});
+  }
+  function downloadIcon() {
+    return '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3v12"/><path d="m7 10 5 5 5-5"/><path d="M5 21h14"/></svg>';
+  }
+  function row(name, desc, href, goText) {
+    var wrap = document.createElement('div');
+    wrap.className = 'dl-row';
+    var a = document.createElement('a');
+    a.href = href;
+    a.target = '_blank';
+    a.rel = 'noopener';
+    var ico = document.createElement('span');
+    ico.className = 'ico';
+    ico.innerHTML = downloadIcon();
+    var txt = document.createElement('div');
+    txt.className = 'txt';
+    var n = document.createElement('div');
+    n.className = 'name';
+    n.textContent = name;
+    var d = document.createElement('div');
+    d.className = 'desc';
+    d.textContent = desc;
+    txt.appendChild(n);
+    txt.appendChild(d);
+    var go = document.createElement('span');
+    go.className = 'go';
+    go.textContent = goText || '立即下载';
+    a.appendChild(ico);
+    a.appendChild(txt);
+    a.appendChild(go);
+    wrap.appendChild(a);
+    return wrap;
+  }
+  function renderMirrors(apk, name) {
+    var host = $('download-rows');
+    var mirrors = state.api && Array.isArray(state.api.mirrors) ? state.api.mirrors : [];
+    if (!apk || !mirrors.length || (state.api && state.api.mirror_enabled === false)) {
+      var empty = document.createElement('div');
+      empty.className = 'mirror-empty';
+      empty.textContent = apk
+        ? '暂无备用镜像，可使用主线路或 GitHub Releases 下载。'
+        : '当前版本未提供安装包直链，请前往 GitHub Releases 选择 APK。';
+      host.appendChild(empty);
+      return;
+    }
+    mirrors.forEach(function (prefix) {
+      if (typeof prefix !== 'string' || !/^https?:\/\//i.test(prefix)) return;
+      host.appendChild(row('加速镜像 · ' + hostOf(prefix), 'v' + name + ' · 通过镜像前缀下载', prefix + apk, '加速下载'));
+    });
+  }
+  function render() {
+    var api = state.api || {};
+    var rel = state.release;
+    if (!api.latest_name && !rel) {
+      fallback();
+      return;
+    }
+    state.repo = api.github_repo ? String(api.github_repo) : DEFAULT_REPO;
+    var repo = 'https://github.com/' + state.repo;
+    $('github-link').href = repo;
+    $('foot-github').href = repo;
+
+    var apiName = String(api.latest_name || '');
+    var useRel = !!rel && semverCode(rel.name) >= semverCode(apiName || '0.0.0');
+    var name = useRel ? rel.name : apiName || rel.name;
+    var notes = String((useRel ? rel.notes : api.notes || rel.notes) || '').trim();
+    var apk = '';
+    if (useRel && rel.apk) apk = rel.apk;
+    else if (api.apk_url) apk = abs(api.apk_url);
+    else if (rel && rel.apk) apk = rel.apk;
+    var size = useRel && rel.size ? (rel.size / 1024 / 1024).toFixed(1) + ' MB' : '';
+    var date = rel && rel.date ? new Date(rel.date).toLocaleDateString('zh-CN') : '';
+
+    $('version-text').textContent = 'v' + name;
+    $('version-text').classList.remove('skeleton');
+    $('version-pill').textContent = 'v' + name;
+
+    var btn = $('apk-btn');
+    btn.removeAttribute('aria-disabled');
+    btn.target = '_blank';
+    btn.rel = 'noopener';
+    btn.href = apk || repo + '/releases/latest';
+    $('apk-hint').textContent = apk
+      ? '安装包 v' + name + (size ? ' · ' + size : '') + (date ? ' · 更新于 ' + date : '') + '，下载后直接安装。'
+      : '尚未配置安装包直链，已自动指向 GitHub Releases。';
+
+    var rows = $('download-rows');
+    rows.innerHTML = '';
+    if (apk) {
+      rows.appendChild(row('主线路下载', 'Android APK · v' + name + (size ? ' · ' + size : ''), apk));
+    }
+    rows.appendChild(row('GitHub Releases', state.repo, repo + '/releases/latest', '前往页面'));
+    renderMirrors(apk, name);
+
+    var notesEl = $('notes');
+    notesEl.textContent = notes || '当前版本暂无更新说明。';
+    notesEl.classList.toggle('empty', !notes);
+    if (state.apiOk) setStatus(true, '接口在线');
+    else setStatus(true, 'GitHub 数据');
+  }
+  function fallback() {
+    var repo = 'https://github.com/' + state.repo;
+    $('version-text').textContent = '获取失败';
+    $('version-pill').textContent = '--';
+    var btn = $('apk-btn');
+    btn.href = repo + '/releases/latest';
+    btn.target = '_blank';
+    btn.rel = 'noopener';
+    $('apk-hint').textContent = '接口暂时不可用，已切换到 GitHub Releases 下载页。';
+    var rows = $('download-rows');
+    rows.innerHTML = '';
+    rows.appendChild(row('GitHub Releases', '在发布页选择最新 APK 下载', repo + '/releases/latest', '前往页面'));
+    var notes = $('notes');
+    notes.textContent = '接口暂时不可用，请前往 GitHub Releases 查看更新说明。';
+    notes.classList.add('empty');
+    setStatus(false, '接口离线');
+  }
+  function hideWebIfMissing() {
+    var btn = $('web-btn');
+    if (!btn) return;
+    fetch('/web.html', { method: 'HEAD', cache: 'no-store' })
+      .then(function (res) { if (res.status === 404) btn.style.display = 'none'; })
+      .catch(function () {});
+  }
+
+  $('year').textContent = new Date().getFullYear();
+  hideWebIfMissing();
+  fetch('/api/app/version?version_code=0', { cache: 'no-store' })
+    .then(function (res) { return res.json(); })
+    .then(function (json) {
+      if (!json || json.success !== true || !json.data) throw new Error('bad payload');
+      state.api = json.data;
+      state.apiOk = true;
+      if (json.data.github_repo) state.repo = String(json.data.github_repo);
+    })
+    .catch(function () {})
+    .then(fetchGithubLatest)
+    .then(render)
+    .catch(render);
+})();
+</script>
+</body>
+</html>

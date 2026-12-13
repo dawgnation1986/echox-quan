@@ -38,6 +38,16 @@ if (strpos($uri, '/uploads/') === 0) {
     return true;
 }
 
+// 下载 / 发布页：根路径与 /download 直接输出静态页
+if ($uri === '/' || $uri === '/download' || $uri === '/download/') {
+    $page = __DIR__ . '/download/index.html';
+    if (is_file($page)) {
+        header('Content-Type: text/html; charset=utf-8');
+        readfile($page);
+        return true;
+    }
+}
+
 if ($uri !== '/') {
     $file = __DIR__ . str_replace('/', DIRECTORY_SEPARATOR, $uri);
     if (is_file($file)) {

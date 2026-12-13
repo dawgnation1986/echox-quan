@@ -1,5 +1,6 @@
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import Constants from 'expo-constants';
+import { Platform } from 'react-native';
 
 const BASE_KEY = 'echox:api_base';
 const LAST_GOOD_KEY = 'echox:api_base_last_good';
@@ -38,6 +39,13 @@ function guessBase(): string {
   return `http://${withPort}`;
 }
 
+/** 网页版发布后与接口同源（后端 /web.html），优先用当前页面的 origin */
+function webBase(): string {
+  if (Platform.OS !== 'web') return '';
+  const origin = String((globalThis as any)?.location?.origin || '');
+  return /^https?:\/\//i.test(origin) ? origin.replace(/\/+$/, '') : '';
+}
+
 /** 局域网下 PHP 服务的直连地址（Metro 没启动时仍可访问） */
 function lanBase(): string {
   const raw = debugHost();
@@ -54,7 +62,9 @@ function normalizeBase(value: string): string {
 
 /** 所有可能可用的接口地址（当前地址 → 环境变量 → 调试主机 → 局域网直连 → 本机兜底） */
 function baseCandidates(): string[] {
-  const list = [base, envBase(), guessBase(), lanBase(), DEFAULT_BASE].map(normalizeBase).filter(Boolean);
+  const list = [base, envBase(), webBase(), guessBase(), lanBase(), DEFAULT_BASE]
+    .map(normalizeBase)
+    .filter(Boolean);
   return Array.from(new Set(list));
 }
 
@@ -129,8 +139,8 @@ async function initApi(): Promise<void> {
   } catch {
     logs = [];
   }
-  // 地址优先级：用户保存的地址 → 上次可用地址 → 环境变量 → Expo 调试主机 → 本地兜底
-  base = savedBase || lastGood || envBase() || guessBase() || DEFAULT_BASE;
+  // 地址优先级：用户保存的地址 → 上次可用地址 → 环境变量 → 网页同源 → Expo 调试主机 → 本地兜底
+  base = savedBase || lastGood || envBase() || webBase() || guessBase() || DEFAULT_BASE;
   // 冷启动时隧道可能已过期或电脑 IP 变了，先探活一次，失败就自动切换并记住新地址
   const alive = await probeHealth(base);
   if (!alive) {
