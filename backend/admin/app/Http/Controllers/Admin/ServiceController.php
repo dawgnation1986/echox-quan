@@ -72,7 +72,9 @@ class ServiceController extends Controller
         $serviceAvatar = $serviceUser ? $this->uploadUrl((string)$serviceUser->avatar) : '';
 
         $sessionId = (int)$request->query('session', 0);
-        if ($sessionId <= 0 && $sessions->count() > 0) {
+        // view=list 时只显示会话列表（手机端从聊天返回列表用），不要自动打开最近一条会话
+        $showList = (string)$request->query('view', '') === 'list';
+        if (!$showList && $sessionId <= 0 && $sessions->count() > 0) {
             $sessionId = (int)$sessions->first()->id;
         }
 

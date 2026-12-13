@@ -169,14 +169,25 @@
             .svc-shell{grid-template-columns:280px minmax(0,1fr)}
         }
         @media (max-width: 900px){
-            .svc-shell{grid-template-columns:1fr;height:auto;min-height:0}
-            .svc-listpane{border-right:0;min-height:72vh}
-            .svc-chatpane{display:none;min-height:72vh}
+            .svc-shell{grid-template-columns:1fr;height:calc(100vh - 110px);height:calc(100dvh - 110px);min-height:0}
+            .content:has(.svc-shell){display:flex;flex-direction:column;height:calc(100vh - 56px);height:calc(100dvh - 56px);padding-bottom:12px;overflow:hidden}
+            .content:has(.svc-shell) .svc-shell{flex:1 1 auto;height:auto;min-height:0}
+            .content:has(.svc-shell) .flash{flex:0 0 auto;margin-bottom:8px}
+            .svc-listpane{border-right:0;min-height:0;height:100%}
+            .svc-chatpane{display:none;min-height:0;height:100%}
             .svc-shell.has-chat .svc-listpane{display:none}
             .svc-shell.has-chat .svc-chatpane{display:flex}
-            .svc-back{display:inline-flex}
+            .svc-back{
+                display:inline-flex;flex:0 0 auto;padding:6px 10px;margin-right:4px;
+                border:1px solid var(--line);border-radius:8px;background:#fff;
+                color:var(--body);font-size:12px;font-weight:600;
+            }
+            .svc-chat-head{padding:10px 12px}
             .svc-msg-body{max-width:82%}
             .svc-head-actions .svc-order-chip{display:none}
+            .svc-composer{padding:8px 10px 10px}
+            .svc-quick{overflow-x:auto;flex-wrap:nowrap;padding-bottom:2px}
+            .svc-quick button{white-space:nowrap}
         }
     </style>
 
@@ -246,7 +257,7 @@
                     $userName = $chatUser->nickname ?? $chatUser->username ?? ('用户#' . $chatSession->user_id);
                 @endphp
                 <div class="svc-chat-head">
-                    <a class="svc-back" href="/admin/service">‹ 会话</a>
+                    <a class="svc-back" href="/admin/service?view=list{{ $keyword !== '' ? '&keyword=' . urlencode($keyword) : '' }}{{ $status !== '' ? '&status=' . urlencode($status) : '' }}">返回列表</a>
                     <div class="svc-ava">
                         @if ($chatAvatar !== '')
                             <img src="{{ $chatAvatar }}" alt="">
@@ -433,6 +444,13 @@
 
     <script>
         (function () {
+            var params = new URLSearchParams(window.location.search);
+            // 手机端进入工作台先看会话列表，PC 端保持自动打开最近一条会话
+            if (!params.has('session') && !params.has('view') && window.innerWidth <= 900) {
+                params.set('view', 'list');
+                window.location.replace(window.location.pathname + '?' + params.toString());
+                return;
+            }
             var box = document.getElementById('svcMsgs');
             if (box) { box.scrollTop = box.scrollHeight; }
             document.querySelectorAll('.svc-inputrow textarea').forEach(function (ta) {
