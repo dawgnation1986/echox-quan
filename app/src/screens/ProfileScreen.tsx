@@ -5,12 +5,13 @@ import React, { useCallback, useMemo, useState } from 'react';
 import { Alert, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
-import { Api, ApiError, Stats } from '../api';
+import { Api, ApiError, AppVersion, Stats } from '../api';
 import { useAuth } from '../auth';
 import { RootStackParamList } from '../navigation';
 import { colors, radius } from '../theme';
 import { useTheme } from '../theme-mode';
 import { Avatar, Backdrop, Btn, FadeIn, Press, useToast } from '../ui';
+import { checkAppUpdate, currentVersionName, UpdateModal } from '../update';
 import { formatCount } from '../utils';
 
 type Nav = NativeStackNavigationProp<RootStackParamList>;
@@ -33,6 +34,7 @@ const menuGroups: { title: string; items: { key: string; label: string; icon: Ic
   {
     title: '社区',
     items: [
+      { key: 'Recharge', label: '充值回生点', icon: 'wallet-outline' },
       { key: 'Shop', label: '回生点商城', icon: 'gift-outline' },
       { key: 'Rank', label: '排行榜', icon: 'trophy-outline' },
       { key: 'Orders', label: '账单', icon: 'receipt-outline' },
@@ -60,6 +62,8 @@ export function ProfileScreen() {
   };
   const [stats, setStats] = useState<Stats | null>(null);
   const [signing, setSigning] = useState(false);
+  const [checking, setChecking] = useState(false);
+  const [updateInfo, setUpdateInfo] = useState<AppVersion | null>(null);
   const [query, setQuery] = useState('');
 
   const groups = useMemo(() => {
@@ -108,6 +112,23 @@ export function ProfileScreen() {
       toast.show(error instanceof ApiError ? error.message : '签到失败');
     } finally {
       setSigning(false);
+    }
+  };
+
+  const checkUpdate = async () => {
+    if (checking) return;
+    setChecking(true);
+    try {
+      const { info, hasUpdate } = await checkAppUpdate();
+      if (hasUpdate) {
+        setUpdateInfo(info);
+      } else {
+        toast.show(`当前已是最新版本 v${currentVersionName()}`);
+      }
+    } catch (error: any) {
+      toast.show(error?.message || '检查更新失败，请稍后再试');
+    } finally {
+      setChecking(false);
     }
   };
 
@@ -233,27 +254,39 @@ export function ProfileScreen() {
                       : '每日签到可得 5-15 回生点'}
                   </Text>
                 </View>
-                <Press onPress={signin} disabled={signing || user.signed_today}>
-                  <View
-                    style={[
-                      styles.signBtn,
-                      {
-                        backgroundColor: user.signed_today ? t.sunken : t.accent,
-                        borderRadius: t.radius.control,
-                      },
-                      !user.signed_today && soft ? t.floatShadow : null,
-                    ]}
-                  >
-                    <Text
+                <View style={styles.coinActions}>
+                  <Press onPress={() => navigation.navigate('Recharge')}>
+                    <View
                       style={[
-                        styles.signText,
-                        { color: user.signed_today ? t.faint : colors.white },
+                        styles.rechargeBtn,
+                        { backgroundColor: soft ? t.sunken : '#eef4ff', borderRadius: t.radius.control },
                       ]}
                     >
-                      {user.signed_today ? '已签到' : '签到'}
-                    </Text>
-                  </View>
-                </Press>
+                      <Text style={[styles.rechargeText, { color: t.accent }]}>充值</Text>
+                    </View>
+                  </Press>
+                  <Press onPress={signin} disabled={signing || user.signed_today}>
+                    <View
+                      style={[
+                        styles.signBtn,
+                        {
+                          backgroundColor: user.signed_today ? t.sunken : t.accent,
+                          borderRadius: t.radius.control,
+                        },
+                        !user.signed_today && soft ? t.floatShadow : null,
+                      ]}
+                    >
+                      <Text
+                        style={[
+                          styles.signText,
+                          { color: user.signed_today ? t.faint : colors.white },
+                        ]}
+                      >
+                        {user.signed_today ? '已签到' : '签到'}
+                      </Text>
+                    </View>
+                  </Press>
+                </View>
               </View>
             </Press>
           </FadeIn>
@@ -349,7 +382,32 @@ export function ProfileScreen() {
           </FadeIn>
         ) : null}
 
-        <Text style={[styles.version, { color: t.faint }]}>Echox 源码社区 v1.0.0</Text>
+        <FadeIn delay={200}>
+          <Press onPress={checkUpdate} style={{ marginTop: 20 }}>
+            <View
+              style={[
+                styles.updateRow,
+                {
+                  backgroundColor: t.card,
+                  borderRadius: t.radius.card,
+                  borderWidth: soft ? 0 : StyleSheet.hairlineWidth,
+                  borderColor: t.line,
+                },
+                soft ? t.cardShadow : null,
+              ]}
+            >
+              <Ionicons name="cloud-download-outline" size={18} color={t.body} />
+              <Text style={[styles.updateLabel, { color: t.text }]}>检查更新</Text>
+              <Text style={[styles.updateVersion, { color: t.faint }]}>
+                {checking ? '检查中…' : `v${currentVersionName()}`}
+              </Text>
+              <Ionicons name="chevron-forward" size={14} color={t.faint} />
+            </View>
+          </Press>
+        </FadeIn>
+
+        <Text style={[styles.version, { color: t.faint }]}>Echox 源码社区 v{currentVersionName()}</Text>
+        <UpdateModal info={updateInfo} onClose={() => setUpdateInfo(null)} />
       </ScrollView>
     </View>
   );
@@ -409,6 +467,9 @@ const styles = StyleSheet.create({
   coinLabel: { fontSize: 11, color: colors.muted },
   coinValue: { fontSize: 26, fontWeight: '700', color: colors.ink, marginTop: 2, letterSpacing: -0.5 },
   coinHint: { fontSize: 10.5, color: colors.faint, marginTop: 3 },
+  coinActions: { flexDirection: 'row', alignItems: 'center', gap: 8 },
+  rechargeBtn: { paddingHorizontal: 14, paddingVertical: 8, backgroundColor: '#eef4ff' },
+  rechargeText: { fontSize: 12.5, fontWeight: '600', color: colors.blueDark },
   signBtn: {
     backgroundColor: colors.blueDark,
     paddingHorizontal: 16,
@@ -456,5 +517,15 @@ const styles = StyleSheet.create({
     borderColor: colors.line,
   },
   logoutText: { fontSize: 13.5, fontWeight: '500', color: colors.danger },
+  updateRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 12,
+    marginHorizontal: 16,
+    paddingHorizontal: 14,
+    paddingVertical: 13,
+  },
+  updateLabel: { flex: 1, fontSize: 14 },
+  updateVersion: { fontSize: 11.5 },
   version: { textAlign: 'center', fontSize: 10.5, color: colors.faint, marginTop: 20 },
 });

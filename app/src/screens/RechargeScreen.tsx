@@ -1,0 +1,653 @@
+import { Ionicons } from '@expo/vector-icons';
+import { useFocusEffect, useNavigation } from '@react-navigation/native';
+import { NativeStackNavigationProp } from '@react-navigation/native-stack';
+import { LinearGradient } from 'expo-linear-gradient';
+import React, { useCallback, useMemo, useState } from 'react';
+import {
+  ActivityIndicator,
+  Modal,
+  RefreshControl,
+  ScrollView,
+  StyleSheet,
+  Text,
+  TextInput,
+  View,
+} from 'react-native';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
+
+import { Api, ApiError, RechargeConfig, RechargeOrder } from '../api';
+import { useAuth } from '../auth';
+import { RootStackParamList } from '../navigation';
+import { colors, radius, shadow } from '../theme';
+import { useTheme } from '../theme-mode';
+import { Btn, Empty, FadeIn, Loader, Press, TopBar, useToast } from '../ui';
+import { formatCount, timeAgo } from '../utils';
+
+type Nav = NativeStackNavigationProp<RootStackParamList>;
+
+const QUICK_AMOUNTS = [10, 30, 68, 128];
+
+export function RechargeScreen() {
+  const navigation = useNavigation<Nav>();
+  const insets = useSafeAreaInsets();
+  const toast = useToast();
+  const { user, applyUser, refresh } = useAuth();
+  const { t } = useTheme();
+  const soft = t.mode === 'soft';
+  const cardChrome = {
+    backgroundColor: t.card,
+    borderRadius: t.radius.card,
+    borderWidth: soft ? 0 : StyleSheet.hairlineWidth,
+    borderColor: t.line,
+  };
+
+  const [config, setConfig] = useState<RechargeConfig | null>(null);
+  const [orders, setOrders] = useState<RechargeOrder[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [refreshing, setRefreshing] = useState(false);
+  const [packageId, setPackageId] = useState(0);
+  const [custom, setCustom] = useState('');
+  const [payMethod, setPayMethod] = useState('');
+  const [submitting, setSubmitting] = useState(false);
+  const [result, setResult] = useState<RechargeOrder | null>(null);
+
+  const load = useCallback(async () => {
+    try {
+      const [conf, orderData] = await Promise.all([
+        Api.rechargeConfig(),
+        user ? Api.rechargeOrders().catch(() => null) : Promise.resolve(null),
+      ]);
+      setConfig(conf);
+      setPackageId((prev) => prev || conf.packages[0]?.id || 0);
+      setPayMethod((prev) => prev || conf.methods[0]?.key || 'wechat');
+      if (orderData) setOrders(orderData.list);
+    } catch (error) {
+      toast.show(error instanceof ApiError ? error.message : '加载充值配置失败');
+    } finally {
+      setLoading(false);
+    }
+  }, [toast, user]);
+
+  useFocusEffect(
+    useCallback(() => {
+      load();
+    }, [load]),
+  );
+
+  const activePackage = useMemo(
+    () => config?.packages.find((item) => item.id === packageId) || null,
+    [config, packageId],
+  );
+
+  const customAmount = useMemo(() => {
+    const value = Number(custom);
+    return Number.isFinite(value) && value > 0 ? Math.round(value * 100) / 100 : 0;
+  }, [custom]);
+
+  const ratio = config?.ratio ?? 5;
+  const payAmount = activePackage ? Number(activePackage.price) : customAmount;
+  const previewCoin = activePackage ? activePackage.total_coin : Math.floor(customAmount * ratio);
+  const canSubmit = !submitting && payAmount > 0 && (activePackage !== null || previewCoin > 0);
+
+  const pickPackage = (id: number) => {
+    setPackageId(id);
+    setCustom('');
+  };
+
+  const pickCustom = (value: string) => {
+    setCustom(value.replace(/[^\d.]/g, '').slice(0, 8));
+    setPackageId(0);
+  };
+
+  const submit = async () => {
+    if (!user) return navigation.navigate('Login');
+    if (!config?.enabled) return toast.show('充值通道暂时关闭');
+    if (!canSubmit) return toast.show('请选择套餐或输入充值金额');
+    if (!activePackage) {
+      const min = config.min;
+      const max = config.max;
+      if (customAmount < min || customAmount > max) {
+        return toast.show(`充值金额需在 ${min} - ${max} 元之间`);
+      }
+    }
+    setSubmitting(true);
+    try {
+      const data = await Api.createRecharge({
+        package_id: activePackage ? activePackage.id : undefined,
+        amount: activePackage ? undefined : customAmount,
+        pay_method: payMethod,
+      });
+      setResult(data.order);
+      await refresh();
+      Api.rechargeOrders()
+        .then((list) => {
+          setOrders(list.list);
+          if (user) applyUser({ ...user, coin: list.coin });
+        })
+        .catch(() => undefined);
+      if (data.order.status === 1) {
+        toast.show(`充值成功，回生点 +${data.order.total_coin}`);
+      }
+    } catch (error) {
+      toast.show(error instanceof ApiError ? error.message : '下单失败，请稍后再试');
+    } finally {
+      setSubmitting(false);
+    }
+  };
+
+  const cancelOrder = async (order: RechargeOrder) => {
+    try {
+      await Api.cancelRecharge(order.id);
+      setOrders((prev) => prev.map((item) => (item.id === order.id ? { ...item, status: 2, status_text: '已取消' } : item)));
+      toast.show('订单已取消');
+    } catch (error) {
+      toast.show(error instanceof ApiError ? error.message : '取消失败');
+    }
+  };
+
+  const methodLabel = (key: string) =>
+    config?.methods.find((item) => item.key === key)?.label || key;
+
+  return (
+    <View style={[styles.root, { backgroundColor: t.bg }]}>
+      <TopBar
+        title="充值回生点"
+        subtitle="回生点可用于兑换商品、打赏与购买源码"
+        onBack={() => navigation.goBack()}
+        right={
+          <Press onPress={() => navigation.navigate('Coin')} hitSlop={8}>
+            <Text style={[styles.topAction, { color: t.accent }]}>明细</Text>
+          </Press>
+        }
+      />
+
+      <ScrollView
+        contentContainerStyle={{ padding: 16, paddingBottom: 140 + insets.bottom }}
+        showsVerticalScrollIndicator={false}
+        keyboardShouldPersistTaps="handled"
+        refreshControl={
+          <RefreshControl
+            refreshing={refreshing}
+            onRefresh={async () => {
+              setRefreshing(true);
+              await load();
+              await refresh();
+              setRefreshing(false);
+            }}
+            tintColor={t.faint}
+          />
+        }
+      >
+        {loading ? (
+          <Loader text="加载充值配置" />
+        ) : !config ? (
+          <Empty icon="cloud-offline-outline" title="充值暂不可用" desc="没能加载到充值配置，下拉刷新试试" />
+        ) : !config.enabled ? (
+          <Empty
+            icon="time-outline"
+            title="充值通道维护中"
+            desc="管理员暂时关闭了充值，可以先签到或联系客服处理"
+            actionLabel="联系客服"
+            onAction={() => navigation.navigate('CustomerService')}
+          />
+        ) : (
+          <>
+            <FadeIn>
+              <LinearGradient
+                colors={['#1d4ed8', '#2563eb', '#60a5fa']}
+                start={{ x: 0, y: 0 }}
+                end={{ x: 1, y: 1 }}
+                style={styles.hero}
+              >
+                <View style={styles.heroGlow} />
+                <Text style={styles.heroLabel}>当前回生点</Text>
+                <Text style={styles.heroValue}>{formatCount(user?.coin ?? 0)}</Text>
+                <Text style={styles.heroHint}>
+                  {user ? `1 元 = ${ratio} 回生点 · 充值后可用于全站消费` : '登录后即可充值回生点'}
+                </Text>
+              </LinearGradient>
+            </FadeIn>
+
+            {!user ? (
+              <FadeIn delay={40}>
+                <View style={{ marginTop: 14 }}>
+                  <Empty
+                    icon="lock-closed-outline"
+                    title="登录后充值"
+                    desc="充值记录与余额会保存在账号里"
+                    actionLabel="去登录"
+                    onAction={() => navigation.navigate('Login')}
+                  />
+                </View>
+              </FadeIn>
+            ) : null}
+
+            {user && config.note ? (
+              <FadeIn delay={50}>
+                <View style={[styles.noteCard, cardChrome, soft ? t.cardShadow : null]}>
+                  <Ionicons name="information-circle-outline" size={16} color={t.accent} />
+                  <Text style={[styles.noteText, { color: t.muted }]}>{config.note}</Text>
+                </View>
+              </FadeIn>
+            ) : null}
+
+            {config.packages.length > 0 ? (
+              <FadeIn delay={60}>
+                <Text style={[styles.sectionTitle, { color: t.text }]}>选择套餐</Text>
+                <View style={styles.grid}>
+                  {config.packages.map((item) => {
+                    const on = item.id === packageId;
+                    return (
+                      <Press key={item.id} onPress={() => pickPackage(item.id)} style={styles.gridCell}>
+                        <View
+                          style={[
+                            styles.packageCard,
+                            cardChrome,
+                            on ? { borderWidth: 1.5, borderColor: t.accent, backgroundColor: soft ? t.card : '#f5f9ff' } : null,
+                            on && soft ? t.cardShadow : null,
+                          ]}
+                        >
+                          {item.tag || item.hot ? (
+                            <View style={[styles.tag, { backgroundColor: on ? t.accent : '#fdf0d9' }]}>
+                              <Text style={[styles.tagText, { color: on ? colors.white : '#b45309' }]}>
+                                {item.tag || '推荐'}
+                              </Text>
+                            </View>
+                          ) : null}
+                          <Text style={[styles.pkgCoin, { color: t.text }]}>{formatCount(item.total_coin)}</Text>
+                          <Text style={[styles.pkgUnit, { color: t.faint }]}>回生点</Text>
+                          {item.bonus > 0 ? (
+                            <Text style={styles.bonusText}>含赠送 {item.bonus}</Text>
+                          ) : null}
+                          <Text style={[styles.pkgPrice, { color: t.accent }]}>￥{item.price}</Text>
+                        </View>
+                      </Press>
+                    );
+                  })}
+                </View>
+              </FadeIn>
+            ) : null}
+
+            <FadeIn delay={80}>
+              <Text style={[styles.sectionTitle, { color: t.text }]}>自定义金额</Text>
+              <View style={[styles.customCard, cardChrome]}>
+                <View style={styles.customInputRow}>
+                  <Text style={[styles.currency, { color: t.text }]}>￥</Text>
+                  <TextInput
+                    value={custom}
+                    onChangeText={pickCustom}
+                    placeholder={`${config.min} - ${config.max}`}
+                    placeholderTextColor={t.faint}
+                    keyboardType="decimal-pad"
+                    style={[styles.customInput, { color: t.text }]}
+                  />
+                  {custom ? (
+                    <Press onPress={() => setCustom('')} hitSlop={8}>
+                      <Ionicons name="close-circle" size={16} color={t.faint} />
+                    </Press>
+                  ) : null}
+                </View>
+                <View style={styles.quickRow}>
+                  {QUICK_AMOUNTS.map((value) => {
+                    const on = !activePackage && customAmount === value;
+                    return (
+                      <Press key={value} onPress={() => pickCustom(String(value))} style={{ flex: 1 }}>
+                        <View
+                          style={[
+                            styles.quickChip,
+                            { backgroundColor: on ? t.accent : t.sunken, borderRadius: t.radius.control },
+                          ]}
+                        >
+                          <Text style={[styles.quickText, { color: on ? colors.white : t.body }]}>{value} 元</Text>
+                        </View>
+                      </Press>
+                    );
+                  })}
+                </View>
+                <Text style={[styles.customHint, { color: t.faint }]}>
+                  {activePackage
+                    ? '当前已选套餐，输入金额会自动切换为自定义充值'
+                    : `可得约 ${Math.floor(customAmount * ratio)} 回生点`}
+                </Text>
+              </View>
+            </FadeIn>
+
+            <FadeIn delay={100}>
+              <Text style={[styles.sectionTitle, { color: t.text }]}>支付方式</Text>
+              <View style={[styles.methodCard, cardChrome]}>
+                {config.methods.map((item, index) => {
+                  const on = item.key === payMethod;
+                  return (
+                    <View key={item.key}>
+                      <Press onPress={() => setPayMethod(item.key)}>
+                        <View style={styles.methodRow}>
+                          <View
+                            style={[
+                              styles.methodIcon,
+                              {
+                                backgroundColor:
+                                  item.key === 'wechat' ? '#e8f7ee' : item.key === 'alipay' ? '#e9f2ff' : t.sunken,
+                              },
+                            ]}
+                          >
+                            <Ionicons
+                              name={item.key === 'alipay' ? 'wallet-outline' : item.key === 'manual' ? 'headset-outline' : 'logo-wechat'}
+                              size={17}
+                              color={item.key === 'wechat' ? '#129d55' : item.key === 'alipay' ? '#2563eb' : t.muted}
+                            />
+                          </View>
+                          <View style={{ flex: 1 }}>
+                            <Text style={[styles.methodLabel, { color: t.text }]}>{item.label}</Text>
+                            {item.desc ? (
+                              <Text style={[styles.methodDesc, { color: t.faint }]} numberOfLines={2}>
+                                {item.desc}
+                              </Text>
+                            ) : null}
+                          </View>
+                          <View style={[styles.radio, { borderColor: on ? t.accent : t.line }]}>
+                            {on ? <View style={[styles.radioDot, { backgroundColor: t.accent }]} /> : null}
+                          </View>
+                        </View>
+                      </Press>
+                      {index < config.methods.length - 1 ? (
+                        <View style={[styles.divider, { backgroundColor: t.line }]} />
+                      ) : null}
+                    </View>
+                  );
+                })}
+              </View>
+            </FadeIn>
+
+            {user ? (
+              <FadeIn delay={120}>
+                <View style={styles.recordHead}>
+                  <Text style={[styles.sectionTitle, { color: t.text, marginTop: 0 }]}>充值记录</Text>
+                  <Text style={[styles.recordCount, { color: t.faint }]}>{orders.length} 条</Text>
+                </View>
+                {orders.length === 0 ? (
+                  <View style={[styles.emptyRecord, cardChrome]}>
+                    <Text style={[styles.emptyRecordText, { color: t.faint }]}>还没有充值记录</Text>
+                  </View>
+                ) : (
+                  <View style={[styles.recordCard, cardChrome, soft ? t.cardShadow : null]}>
+                    {orders.slice(0, 10).map((item, index) => (
+                      <View key={item.id}>
+                        <View style={styles.recordRow}>
+                          <View style={{ flex: 1 }}>
+                            <View style={styles.recordTitleRow}>
+                              <Text style={[styles.recordTitle, { color: t.text }]} numberOfLines={1}>
+                                {item.title}
+                              </Text>
+                              <View
+                                style={[
+                                  styles.statusPill,
+                                  {
+                                    backgroundColor:
+                                      item.status === 1 ? '#e7f7ee' : item.status === 0 ? '#fdf3e3' : t.sunken,
+                                  },
+                                ]}
+                              >
+                                <Text
+                                  style={[
+                                    styles.statusText,
+                                    { color: item.status === 1 ? '#047857' : item.status === 0 ? '#b45309' : t.faint },
+                                  ]}
+                                >
+                                  {item.status_text}
+                                </Text>
+                              </View>
+                            </View>
+                            <Text style={[styles.recordMeta, { color: t.faint }]} numberOfLines={1}>
+                              {item.order_no} · {methodLabel(item.pay_method)} · {timeAgo(item.created_at)}
+                            </Text>
+                          </View>
+                          <View style={{ alignItems: 'flex-end', gap: 2 }}>
+                            <Text style={styles.recordCoin}>+{item.total_coin}</Text>
+                            <Text style={[styles.recordPrice, { color: t.faint }]}>￥{item.amount}</Text>
+                            {item.status === 0 ? (
+                              <Press onPress={() => cancelOrder(item)} hitSlop={6}>
+                                <Text style={[styles.cancelText, { color: t.danger }]}>取消</Text>
+                              </Press>
+                            ) : null}
+                          </View>
+                        </View>
+                        {index < Math.min(orders.length, 10) - 1 ? (
+                          <View style={[styles.divider, { backgroundColor: t.line }]} />
+                        ) : null}
+                      </View>
+                    ))}
+                  </View>
+                )}
+              </FadeIn>
+            ) : null}
+          </>
+        )}
+      </ScrollView>
+
+      {user && config?.enabled ? (
+        <View
+          style={[
+            styles.bottomBar,
+            {
+              paddingBottom: Math.max(insets.bottom, 12),
+              backgroundColor: t.card,
+              borderTopColor: t.line,
+            },
+            soft ? t.tabShadow : shadow.float,
+          ]}
+        >
+          <View style={{ flex: 1 }}>
+            <View style={styles.bottomAmountRow}>
+              <Text style={[styles.bottomAmount, { color: t.text }]}>
+                ￥{payAmount > 0 ? payAmount.toFixed(2) : '0.00'}
+              </Text>
+              <Text style={[styles.bottomCoin, { color: t.faint }]}>
+                {previewCoin > 0 ? `到账 ${formatCount(previewCoin)} 回生点` : '选择套餐或输入金额'}
+              </Text>
+            </View>
+            <Text style={[styles.bottomHint, { color: t.faint }]} numberOfLines={1}>
+              {activePackage ? activePackage.title : '自定义充值'}
+            </Text>
+          </View>
+          <Press onPress={submit} disabled={!canSubmit}>
+            <View style={[styles.payBtn, { backgroundColor: canSubmit ? t.accent : t.sunken }]}>
+              {submitting ? (
+                <ActivityIndicator size="small" color={colors.white} />
+              ) : (
+                <Text style={[styles.payBtnText, { color: canSubmit ? colors.white : t.faint }]}>立即充值</Text>
+              )}
+            </View>
+          </Press>
+        </View>
+      ) : null}
+
+      <Modal visible={!!result} transparent animationType="fade" onRequestClose={() => setResult(null)}>
+        <View style={styles.mask}>
+          <View style={[styles.resultCard, { backgroundColor: t.card }]}>
+            <View
+              style={[
+                styles.resultIcon,
+                { backgroundColor: result?.status === 1 ? '#e7f7ee' : '#fdf3e3' },
+              ]}
+            >
+              <Ionicons
+                name={result?.status === 1 ? 'checkmark-circle' : 'time-outline'}
+                size={30}
+                color={result?.status === 1 ? '#047857' : '#b45309'}
+              />
+            </View>
+            <Text style={[styles.resultTitle, { color: t.text }]}>
+              {result?.status === 1 ? '充值成功' : '订单已提交'}
+            </Text>
+            <Text style={[styles.resultDesc, { color: t.muted }]}>
+              {result?.status === 1
+                ? `回生点 +${result?.total_coin}，已到账`
+                : '支付通道正在接入，客服确认收款后回生点会自动到账，可在下方联系客服'}
+            </Text>
+            <View style={[styles.resultInfo, { backgroundColor: t.sunken }]}>
+              <View style={styles.resultRow}>
+                <Text style={[styles.resultLabel, { color: t.faint }]}>订单号</Text>
+                <Text style={[styles.resultValue, { color: t.text }]}>{result?.order_no}</Text>
+              </View>
+              <View style={styles.resultRow}>
+                <Text style={[styles.resultLabel, { color: t.faint }]}>充值内容</Text>
+                <Text style={[styles.resultValue, { color: t.text }]}>{result?.title}</Text>
+              </View>
+              <View style={styles.resultRow}>
+                <Text style={[styles.resultLabel, { color: t.faint }]}>金额</Text>
+                <Text style={[styles.resultValue, { color: t.text }]}>￥{result?.amount}</Text>
+              </View>
+              <View style={styles.resultRow}>
+                <Text style={[styles.resultLabel, { color: t.faint }]}>状态</Text>
+                <Text
+                  style={[
+                    styles.resultValue,
+                    { color: result?.status === 1 ? '#047857' : '#b45309' },
+                  ]}
+                >
+                  {result?.status_text}
+                </Text>
+              </View>
+            </View>
+            {result?.status === 1 ? (
+              <Btn label="完成" onPress={() => setResult(null)} style={{ marginTop: 16 }} />
+            ) : (
+              <>
+                <Btn
+                  label="联系客服确认到账"
+                  icon="headset-outline"
+                  onPress={() => {
+                    setResult(null);
+                    navigation.navigate('CustomerService');
+                  }}
+                  style={{ marginTop: 16 }}
+                />
+                <Btn label="我知道了" variant="ghost" onPress={() => setResult(null)} style={{ marginTop: 10 }} />
+              </>
+            )}
+          </View>
+        </View>
+      </Modal>
+    </View>
+  );
+}
+
+const styles = StyleSheet.create({
+  root: { flex: 1, backgroundColor: colors.bg },
+  topAction: { fontSize: 12.5, fontWeight: '700' },
+  hero: { borderRadius: radius.xl, padding: 20, overflow: 'hidden' },
+  heroGlow: {
+    position: 'absolute',
+    right: -40,
+    top: -60,
+    width: 180,
+    height: 180,
+    borderRadius: 90,
+    backgroundColor: 'rgba(255,255,255,0.16)',
+  },
+  heroLabel: { fontSize: 12, color: 'rgba(255,255,255,0.82)', fontWeight: '600' },
+  heroValue: { fontSize: 38, fontWeight: '800', color: colors.white, letterSpacing: -1, marginTop: 4 },
+  heroHint: { fontSize: 11.5, color: 'rgba(255,255,255,0.82)', marginTop: 4 },
+
+  noteCard: {
+    flexDirection: 'row',
+    alignItems: 'flex-start',
+    gap: 8,
+    padding: 12,
+    marginTop: 12,
+  },
+  noteText: { flex: 1, fontSize: 11.5, lineHeight: 17 },
+
+  sectionTitle: { fontSize: 13.5, fontWeight: '700', marginTop: 20, marginBottom: 10 },
+  grid: { flexDirection: 'row', flexWrap: 'wrap', gap: 10 },
+  gridCell: { width: '48%' },
+  packageCard: { padding: 14, alignItems: 'flex-start', minHeight: 116 },
+  tag: { position: 'absolute', right: 0, top: 0, borderTopRightRadius: 11, paddingHorizontal: 7, paddingVertical: 3 },
+  tagText: { fontSize: 9.5, fontWeight: '700' },
+  pkgCoin: { fontSize: 24, fontWeight: '800', letterSpacing: -0.6, marginTop: 8 },
+  pkgUnit: { fontSize: 10.5, marginTop: 1 },
+  bonusText: { fontSize: 10, color: '#b45309', fontWeight: '600', marginTop: 4 },
+  pkgPrice: { fontSize: 14, fontWeight: '800', marginTop: 8 },
+
+  customCard: { padding: 14 },
+  customInputRow: { flexDirection: 'row', alignItems: 'center', gap: 6 },
+  currency: { fontSize: 20, fontWeight: '800' },
+  customInput: { flex: 1, fontSize: 22, fontWeight: '800', paddingVertical: 2 },
+  quickRow: { flexDirection: 'row', gap: 8, marginTop: 12 },
+  quickChip: { alignItems: 'center', paddingVertical: 9 },
+  quickText: { fontSize: 12, fontWeight: '700' },
+  customHint: { fontSize: 10.5, marginTop: 10 },
+
+  methodCard: { paddingHorizontal: 14 },
+  methodRow: { flexDirection: 'row', alignItems: 'center', gap: 11, paddingVertical: 12 },
+  methodIcon: { width: 34, height: 34, borderRadius: 11, alignItems: 'center', justifyContent: 'center' },
+  methodLabel: { fontSize: 13.5, fontWeight: '600' },
+  methodDesc: { fontSize: 10.5, marginTop: 2, lineHeight: 15 },
+  radio: {
+    width: 20,
+    height: 20,
+    borderRadius: 10,
+    borderWidth: 1.5,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  radioDot: { width: 10, height: 10, borderRadius: 5 },
+  divider: { height: StyleSheet.hairlineWidth, marginLeft: 45 },
+
+  recordHead: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' },
+  recordCount: { fontSize: 10.5, marginTop: 20 },
+  recordCard: { paddingHorizontal: 14 },
+  recordRow: { flexDirection: 'row', alignItems: 'center', gap: 10, paddingVertical: 12 },
+  recordTitleRow: { flexDirection: 'row', alignItems: 'center', gap: 6 },
+  recordTitle: { fontSize: 13, fontWeight: '600', maxWidth: '70%' },
+  statusPill: { paddingHorizontal: 6, paddingVertical: 2, borderRadius: 4 },
+  statusText: { fontSize: 9.5, fontWeight: '700' },
+  recordMeta: { fontSize: 10, marginTop: 4 },
+  recordCoin: { fontSize: 14, fontWeight: '800', color: '#047857' },
+  recordPrice: { fontSize: 10 },
+  cancelText: { fontSize: 10.5, fontWeight: '700' },
+  emptyRecord: { padding: 20, alignItems: 'center' },
+  emptyRecordText: { fontSize: 12 },
+
+  bottomBar: {
+    position: 'absolute',
+    left: 0,
+    right: 0,
+    bottom: 0,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 12,
+    paddingHorizontal: 16,
+    paddingTop: 12,
+    borderTopWidth: StyleSheet.hairlineWidth,
+  },
+  bottomAmountRow: { flexDirection: 'row', alignItems: 'baseline', gap: 8 },
+  bottomAmount: { fontSize: 20, fontWeight: '800', letterSpacing: -0.5 },
+  bottomCoin: { fontSize: 10.5 },
+  bottomHint: { fontSize: 10.5, marginTop: 2 },
+  payBtn: {
+    minWidth: 120,
+    height: 44,
+    borderRadius: radius.pill,
+    alignItems: 'center',
+    justifyContent: 'center',
+    paddingHorizontal: 20,
+  },
+  payBtnText: { fontSize: 14, fontWeight: '700' },
+
+  mask: {
+    flex: 1,
+    backgroundColor: 'rgba(15,23,42,0.45)',
+    alignItems: 'center',
+    justifyContent: 'center',
+    paddingHorizontal: 24,
+  },
+  resultCard: { width: '100%', maxWidth: 360, borderRadius: 20, padding: 22, alignItems: 'stretch' },
+  resultIcon: { width: 56, height: 56, borderRadius: 28, alignItems: 'center', justifyContent: 'center', alignSelf: 'center' },
+  resultTitle: { fontSize: 17, fontWeight: '800', textAlign: 'center', marginTop: 12 },
+  resultDesc: { fontSize: 11.5, lineHeight: 18, textAlign: 'center', marginTop: 6 },
+  resultInfo: { borderRadius: 12, paddingHorizontal: 12, paddingVertical: 8, marginTop: 14, gap: 7 },
+  resultRow: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 12 },
+  resultLabel: { fontSize: 11 },
+  resultValue: { fontSize: 11.5, fontWeight: '700', maxWidth: '70%' },
+});

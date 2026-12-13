@@ -468,6 +468,48 @@ export type Order = {
   created_at: string;
 };
 
+/** 充值套餐 */
+export type RechargePackage = {
+  id: number;
+  title: string;
+  coin: number;
+  bonus: number;
+  total_coin: number;
+  price: string;
+  tag: string;
+  hot: boolean;
+};
+
+export type RechargeMethod = { key: string; label: string; desc: string };
+
+export type RechargeConfig = {
+  enabled: boolean;
+  ratio: number;
+  min: number;
+  max: number;
+  note: string;
+  auto_paid: boolean;
+  methods: RechargeMethod[];
+  packages: RechargePackage[];
+};
+
+export type RechargeOrder = {
+  id: number;
+  order_no: string;
+  package_id: number;
+  title: string;
+  coin: number;
+  bonus: number;
+  total_coin: number;
+  amount: string;
+  pay_method: string;
+  status: number;
+  status_text: string;
+  remark: string;
+  created_at: string;
+  paid_at: string;
+};
+
 export type ChatMessage = {
   id: number;
   content: string;
@@ -675,6 +717,18 @@ export const Api = {
 
   coinLogs: () =>
     request<{ list: CoinLog[]; income: number; outcome: number; coin: number }>('/me/coin-logs'),
+
+  rechargeConfig: () => request<RechargeConfig>('/recharge'),
+
+  createRecharge: (payload: { package_id?: number; amount?: number; pay_method?: string }) =>
+    request<{ order: RechargeOrder }>('/recharge/orders', { method: 'POST', body: payload }),
+
+  rechargeOrders: () =>
+    request<{ list: RechargeOrder[]; total: number; has_more: boolean; coin: number }>('/recharge/orders'),
+
+  rechargeOrder: (id: number) => request<{ order: RechargeOrder }>(`/recharge/orders/${id}`),
+
+  cancelRecharge: (id: number) => request(`/recharge/orders/${id}/cancel`, { method: 'POST' }),
 
   myDownloads: () => request<{ list: DownloadItem[]; total: number }>('/me/downloads'),
 

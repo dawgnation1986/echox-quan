@@ -32,6 +32,7 @@ import { ProfileScreen } from './screens/ProfileScreen';
 import { PurchasesScreen } from './screens/PurchasesScreen';
 import { PublishScreen } from './screens/PublishScreen';
 import { RankScreen } from './screens/RankScreen';
+import { RechargeScreen } from './screens/RechargeScreen';
 import { SettingsScreen } from './screens/SettingsScreen';
 import { ShopScreen } from './screens/ShopScreen';
 import { SourceDetailScreen } from './screens/SourceDetailScreen';
@@ -56,6 +57,7 @@ export type RootStackParamList = {
   OrderDetail: { id: number };
   CustomerService: { orderId?: number } | undefined;
   Coin: undefined;
+  Recharge: undefined;
   Addresses: undefined;
   AddressEdit: { id?: number } | undefined;
   Rank: undefined;
@@ -237,6 +239,7 @@ export function AppNavigator() {
         <Stack.Screen name="OrderDetail" component={OrderDetailScreen} />
         <Stack.Screen name="CustomerService" component={CustomerServiceScreen} options={{ presentation: 'modal' }} />
         <Stack.Screen name="Coin" component={CoinScreen} />
+        <Stack.Screen name="Recharge" component={RechargeScreen} />
         <Stack.Screen name="Addresses" component={AddressesScreen} />
         <Stack.Screen name="AddressEdit" component={AddressEditScreen} />
         <Stack.Screen name="Rank" component={RankScreen} />

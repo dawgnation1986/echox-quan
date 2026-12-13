@@ -5,6 +5,7 @@ use App\Http\Controllers\Admin\CategoryController;
 use App\Http\Controllers\Admin\CommentController;
 use App\Http\Controllers\Admin\ContentController;
 use App\Http\Controllers\Admin\DashboardController;
+use App\Http\Controllers\Admin\RechargeController;
 use App\Http\Controllers\Admin\ServiceController;
 use App\Http\Controllers\Admin\ShopController;
 use App\Http\Controllers\Admin\SourceController;
@@ -66,6 +67,15 @@ Route::prefix('admin')->middleware('admin.auth')->name('admin.')->group(function
 
     Route::get('/orders', [ShopController::class, 'orders'])->name('orders');
     Route::post('/orders/{id}/status', [ShopController::class, 'orderStatus'])->name('orders.status')->whereNumber('id');
+
+    Route::get('/recharge', [RechargeController::class, 'packages'])->name('recharge');
+    Route::post('/recharge/config', [RechargeController::class, 'configSave'])->name('recharge.config');
+    Route::post('/recharge/packages', [RechargeController::class, 'packageStore'])->name('recharge.packages.store');
+    Route::post('/recharge/packages/{id}', [RechargeController::class, 'packageUpdate'])->name('recharge.packages.update')->whereNumber('id');
+    Route::post('/recharge/packages/{id}/delete', [RechargeController::class, 'packageDelete'])->name('recharge.packages.delete')->whereNumber('id');
+    Route::get('/recharge/orders', [RechargeController::class, 'orders'])->name('recharge.orders');
+    Route::post('/recharge/orders/{id}/paid', [RechargeController::class, 'orderPaid'])->name('recharge.orders.paid')->whereNumber('id');
+    Route::post('/recharge/orders/{id}/cancel', [RechargeController::class, 'orderCancel'])->name('recharge.orders.cancel')->whereNumber('id');
 
     Route::get('/releases', [SystemController::class, 'releases'])->name('releases');
     Route::post('/releases', [SystemController::class, 'releaseStore'])->name('releases.store');

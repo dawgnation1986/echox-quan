@@ -95,7 +95,8 @@ class ServiceController extends Controller
         ]);
         $serviceUser = DB::table('users')->where('id', $serviceId)->first();
         $name = $serviceUser ? ($serviceUser->nickname ?: $serviceUser->username) : '客服';
-        $this->pushNotify($userId, 'message', $name . ' 回复了你的消息', mb_substr($content, 0, 80));
+        // type=service：APP 通知列表点击后直接进入客服会话，不需要用户再手动找订单
+        $this->pushNotify($userId, 'service', $name . ' 回复了你的消息', mb_substr($content, 0, 80), 0, 0, $serviceId);
         $this->logAction($request, '客服回复', '用户#' . $userId . ' ' . mb_substr($content, 0, 60));
         return redirect('/admin/service?user=' . $userId)->with('ok', '回复已发送，用户会收到站内通知');
     }

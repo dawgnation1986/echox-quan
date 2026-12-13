@@ -24,6 +24,8 @@ const meta: Record<string, { icon: keyof typeof Ionicons.glyphMap; label: string
   order: { icon: 'receipt-outline', label: '订单', tint: '#1d4ed8', soft: '#eef2ff' },
   audit: { icon: 'shield-checkmark-outline', label: '审核', tint: '#047857', soft: '#e9f7f1' },
   coin: { icon: 'wallet-outline', label: '回生点', tint: '#1d4ed8', soft: '#eef2ff' },
+  service: { icon: 'headset-outline', label: '客服', tint: '#1d4ed8', soft: '#eef4ff' },
+  message: { icon: 'mail-outline', label: '私信', tint: '#0f766e', soft: '#e8f7f4' },
   system: { icon: 'notifications-outline', label: '系统', tint: '#475569', soft: '#f1f5f9' },
 };
 
@@ -78,10 +80,16 @@ function NoticeRow({ item, onPress }: { item: NoticeItem; onPress: () => void })
             <View style={styles.metaRow}>
               <Text style={[styles.typeText, { color: conf.tint }]}>{conf.label}</Text>
               <Text style={[styles.time, { color: t.faint }]}>{timeAgo(item.created_at)}</Text>
-              {item.order_id > 0 || item.source_id > 0 ? (
+              {item.order_id > 0 || item.source_id > 0 || item.type === 'service' || item.type === 'message' ? (
                 <View style={styles.linkRow}>
                   <Text style={[styles.link, { color: t.accent }]}>
-                    {item.order_id > 0 ? '查看订单' : '查看源码'}
+                    {item.type === 'service'
+                      ? '进入客服会话'
+                      : item.type === 'message'
+                        ? '查看私信'
+                        : item.order_id > 0
+                          ? '查看订单'
+                          : '查看源码'}
                   </Text>
                   <Ionicons name="chevron-forward" size={11} color={t.accent} />
                 </View>
@@ -156,6 +164,18 @@ export function NotificationsScreen() {
       setList((prev) => prev.map((row) => (row.id === item.id ? { ...row, is_read: true } : row)));
       setUnread((prev) => Math.max(0, prev - 1));
       Api.readNotifications(item.id).catch(() => undefined);
+    }
+    // 客服回复：直接进入客服会话，不需要用户再手动找订单
+    if (item.type === 'service') {
+      navigation.navigate('CustomerService');
+      return;
+    }
+    if (item.type === 'message' && item.actor?.id) {
+      navigation.navigate('DM', {
+        id: item.actor.id,
+        nickname: item.actor.nickname || item.actor.username,
+      });
+      return;
     }
     if (item.order_id > 0) {
       navigation.navigate('OrderDetail', { id: item.order_id });

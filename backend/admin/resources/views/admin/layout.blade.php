@@ -76,6 +76,12 @@
             <a class="nav-item {{ request()->is('admin/orders*') ? 'active' : '' }}" href="/admin/orders">
                 <span class="nav-dot"></span>订单管理
             </a>
+            <a class="nav-item {{ request()->is('admin/recharge') ? 'active' : '' }}" href="/admin/recharge">
+                <span class="nav-dot"></span>充值套餐
+            </a>
+            <a class="nav-item {{ request()->is('admin/recharge/orders*') ? 'active' : '' }}" href="/admin/recharge/orders">
+                <span class="nav-dot"></span>充值订单
+            </a>
         </div>
 
         <div class="nav-group">

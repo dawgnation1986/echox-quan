@@ -13,6 +13,7 @@ require __DIR__ . '/api/personal.php';
 require __DIR__ . '/api/shop.php';
 require __DIR__ . '/api/social.php';
 require __DIR__ . '/api/misc.php';
+require __DIR__ . '/api/recharge.php';
 require __DIR__ . '/api/notify.php';
 
 header('Access-Control-Allow-Origin: *');
@@ -121,6 +122,12 @@ $routes = [
 
     ['POST', '/feedback', 'api_feedback_create'],
     ['GET', '/feedback', 'api_feedback_list'],
+
+    ['GET', '/recharge', 'api_recharge_config'],
+    ['GET', '/recharge/orders', 'api_recharge_orders'],
+    ['POST', '/recharge/orders', 'api_recharge_create'],
+    ['GET', '/recharge/orders/{id}', 'api_recharge_order'],
+    ['POST', '/recharge/orders/{id}/cancel', 'api_recharge_cancel'],
 
     ['GET', '/notifications', 'api_notification_list'],
     ['GET', '/notifications/unread', 'api_notification_unread'],

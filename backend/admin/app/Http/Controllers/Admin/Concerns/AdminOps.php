@@ -26,14 +26,14 @@ trait AdminOps
     }
 
     /** 站内通知（与 APP 端 notifications 表一致） */
-    protected function pushNotify(int $userId, string $type, string $title, string $content = '', int $sourceId = 0, int $orderId = 0): void
+    protected function pushNotify(int $userId, string $type, string $title, string $content = '', int $sourceId = 0, int $orderId = 0, int $actorId = 0): void
     {
         if ($userId <= 0) {
             return;
         }
         DB::table('notifications')->insert([
             'user_id' => $userId,
-            'actor_id' => 0,
+            'actor_id' => $actorId,
             'type' => $type,
             'title' => mb_substr($title, 0, 80),
             'content' => mb_substr($content, 0, 255),

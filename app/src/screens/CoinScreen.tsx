@@ -22,6 +22,7 @@ const typeMeta: Record<string, { icon: IconName; tint: string; bg: string }> = {
   reward_out: { icon: 'heart-outline', tint: '#be123c', bg: '#fff1f2' },
   reward_in: { icon: 'heart', tint: '#be123c', bg: '#fff1f2' },
   source_buy: { icon: 'cube-outline', tint: '#1d4ed8', bg: '#eef4ff' },
+  recharge: { icon: 'card-outline', tint: '#1d4ed8', bg: '#eef4ff' },
 };
 
 export function CoinScreen() {
@@ -83,9 +84,14 @@ export function CoinScreen() {
         onBack={() => navigation.goBack()}
         right={
           user ? (
-            <Press onPress={() => navigation.navigate('Orders')} hitSlop={8}>
-              <Text style={styles.topAction}>订单</Text>
-            </Press>
+            <View style={styles.topActions}>
+              <Press onPress={() => navigation.navigate('Recharge')} hitSlop={8}>
+                <Text style={styles.topAction}>充值</Text>
+              </Press>
+              <Press onPress={() => navigation.navigate('Orders')} hitSlop={8}>
+                <Text style={styles.topAction}>订单</Text>
+              </Press>
+            </View>
           ) : undefined
         }
       />
@@ -232,6 +238,7 @@ export function CoinScreen() {
 
 const styles = StyleSheet.create({
   root: { flex: 1, backgroundColor: colors.bg },
+  topActions: { flexDirection: 'row', alignItems: 'center', gap: 14 },
   topAction: { fontSize: 12.5, fontWeight: '700', color: colors.blueDark },
   hero: {
     borderRadius: radius.xl,
