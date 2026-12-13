@@ -273,6 +273,10 @@
                             <span>{{ $chatSession->title }}</span>
                             <span>·</span>
                             <span>用户 ID {{ $chatSession->user_id }}</span>
+                            @if ($serviceUser)
+                                <span>·</span>
+                                <span>当前接待 {{ $serviceUser->nickname ?: $serviceUser->username }}</span>
+                            @endif
                         </div>
                     </div>
                     <div class="svc-head-actions">
@@ -293,7 +297,11 @@
                         @php
                             $dt = \Carbon\Carbon::parse($msg->created_at);
                             $day = $dt->format('Y-m-d');
-                            $mine = (int)$msg->from_id === (int)$serviceId;
+                            // 只要不是这条会话的用户发的，就一定是客服发的（中间换过接待员也算）
+                            $mine = (int)$msg->from_id !== (int)$chatSession->user_id;
+                            $sender = $senders[(int)$msg->from_id] ?? [];
+                            $senderName = $sender['name'] ?? ($mine ? ($serviceUser->nickname ?? $serviceUser->username ?? '客服') : $userName);
+                            $senderAvatar = $sender['avatar'] ?? '';
                         @endphp
                         @if ($day !== $lastDate)
                             <div class="svc-day">
@@ -304,10 +312,10 @@
                         <div class="svc-msg {{ $mine ? 'out' : 'in' }}">
                             <div class="svc-msg-ava">
                                 @if ($mine)
-                                    @if ($serviceAvatar !== '')
-                                        <img src="{{ $serviceAvatar }}" alt="">
+                                    @if ($senderAvatar !== '')
+                                        <img src="{{ $senderAvatar }}" alt="">
                                     @else
-                                        {{ mb_substr($serviceUser->nickname ?? $serviceUser->username ?? '客', 0, 1) }}
+                                        {{ mb_substr($senderName, 0, 1) }}
                                     @endif
                                 @else
                                     @if ($chatAvatar !== '')
@@ -438,7 +446,7 @@
                         <div class="svc-empty-block">还没有客服账号，先去「用户管理」创建一个。</div>
                     @endforelse
                     <a class="svc-link-btn" href="/admin/users">+ 到用户管理创建客服账号</a>
-                    <div class="svc-side-note">招聘新客服时：在用户管理里创建账号 → 勾选为客服 → 回到这里「设为当前」，该账号即可登录 APP 接待。</div>
+                    <div class="svc-side-note">招聘新客服时：在用户管理里创建账号 → 勾选为客服 → 回到这里「设为当前」，该账号即可登录 APP 接待。切换接待员时会自动给最近一天有互动的会话发一条交接提示，用户能看到是谁接手，原来的接待员也会留在列表里随时切回。</div>
                 </div>
             </div>
         </aside>
