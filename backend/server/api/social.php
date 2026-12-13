@@ -52,6 +52,23 @@ function api_user_profile(int $id): void
     ]);
 }
 
+function api_user_search(): void
+{
+    $keyword = trim((string)input('keyword'));
+    if ($keyword === '') {
+        json_ok(['list' => []]);
+    }
+    $like = '%' . $keyword . '%';
+    $id = ctype_digit($keyword) ? (int)$keyword : 0;
+    $stmt = db()->prepare(
+        'SELECT id, username, nickname, avatar, bio, coin, heat, vip_level FROM users
+         WHERE status = 1 AND (id = ? OR username LIKE ? OR nickname LIKE ?)
+         ORDER BY heat DESC, id DESC LIMIT 20'
+    );
+    $stmt->execute([$id, $like, $like]);
+    json_ok(['list' => array_map(fn($row) => user_brief($row), $stmt->fetchAll())]);
+}
+
 function api_user_follow(int $id): void
 {
     $user = require_user();

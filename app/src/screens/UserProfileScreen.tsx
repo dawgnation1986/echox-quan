@@ -72,10 +72,10 @@ export function UserProfileScreen({ route }: Props) {
   const isMe = isSelf || (!!me && me.id === id);
   const sources = profile?.sources ?? [];
   const stats = [
-    { label: '作品', value: profile?.source_count ?? sources.length },
-    { label: '下载', value: profile?.download_sum ?? 0 },
-    { label: '收藏', value: profile?.favorite_sum ?? 0 },
-    { label: '热度', value: profile?.heat ?? 0 },
+    { label: '作品', value: profile?.source_count ?? sources.length, route: 'MySources' },
+    { label: '下载', value: profile?.download_sum ?? 0, route: 'Downloads' },
+    { label: '收藏', value: profile?.favorite_sum ?? 0, route: 'Favorites' },
+    { label: '热度', value: profile?.heat ?? 0, route: 'Rank' },
   ];
 
   const toggleFollow = async () => {
@@ -199,11 +199,18 @@ export function UserProfileScreen({ route }: Props) {
               <View style={[styles.statCard, shadow.card]}>
                 <View style={styles.statRow}>
                   {stats.map((item, index) => (
-                    <View key={item.label} style={styles.statItem}>
+                    <Press
+                      key={item.label}
+                      style={styles.statItem}
+                      onPress={() => {
+                        if (!isMe) return;
+                        navigation.navigate(item.route as any);
+                      }}
+                    >
                       <Text style={styles.statValue}>{formatCount(item.value)}</Text>
                       <Text style={styles.statLabel}>{item.label}</Text>
                       {index < stats.length - 1 ? <View style={styles.statDivider} /> : null}
-                    </View>
+                    </Press>
                   ))}
                 </View>
                 <View style={styles.statRowDivider} />

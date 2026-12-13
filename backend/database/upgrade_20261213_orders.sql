@@ -17,6 +17,20 @@ PREPARE stmt FROM @sql;
 EXECUTE stmt;
 DEALLOCATE PREPARE stmt;
 
+-- sources：发布类型（source=源码，app=APP 安装包）
+SET @has_kind := (
+  SELECT COUNT(*) FROM information_schema.COLUMNS
+  WHERE TABLE_SCHEMA = @db AND TABLE_NAME = 'sources' AND COLUMN_NAME = 'kind'
+);
+SET @sql := IF(
+  @has_kind = 0,
+  'ALTER TABLE `sources` ADD COLUMN `kind` VARCHAR(12) NOT NULL DEFAULT ''source'' AFTER `type_id`',
+  'SELECT 1'
+);
+PREPARE stmt FROM @sql;
+EXECUTE stmt;
+DEALLOCATE PREPARE stmt;
+
 -- notifications：关联订单，点通知可以直接打开订单详情
 SET @has_order_id := (
   SELECT COUNT(*) FROM information_schema.COLUMNS

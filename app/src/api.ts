@@ -637,10 +637,13 @@ export const Api = {
     return request<Paged<SourceItem>>(`/sources?${q.toString()}`);
   },
 
+  searchUsers: (keyword: string) =>
+    request<{ list: User[] }>(`/users/search?keyword=${encodeURIComponent(keyword)}`),
+
   source: (id: number) => request<{ source: SourceItem }>(`/sources/${id}`),
 
   createSource: (form: FormData) =>
-    request<{ id: number }>('/sources', { method: 'POST', form }),
+    request<{ id: number }>('/sources', { method: 'POST', form, timeout: 180000 }),
 
   downloadSource: (id: number) =>
     request<{ url: string; file_name: string; downloads: number }>(`/sources/${id}/download`, { method: 'POST' }),

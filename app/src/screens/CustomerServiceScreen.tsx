@@ -220,18 +220,42 @@ export function CustomerServiceScreen() {
             {order ? (
               <Press onPress={() => navigation.navigate('OrderDetail', { id: order.id })}>
                 <View style={[styles.orderCard, shadow.card]}>
-                  <Image source={{ uri: order.cover }} style={styles.orderCover} contentFit="cover" />
-                  <View style={{ flex: 1 }}>
-                    <Text style={[styles.orderName, { color: t.text }]} numberOfLines={1}>
-                      {order.goods_name} x{order.quantity}
-                    </Text>
-                    <Text style={[styles.orderMeta, { color: t.faint }]}>订单号 {order.order_no}</Text>
-                    <View style={styles.orderBottom}>
-                      <Text style={styles.orderStatus}>{order.status_text}</Text>
-                      <Text style={styles.orderAmount}>{order.amount} 回生点</Text>
+                  <View style={styles.orderTop}>
+                    <Image source={{ uri: order.cover }} style={styles.orderCover} contentFit="cover" />
+                    <View style={{ flex: 1 }}>
+                      <Text style={[styles.orderName, { color: t.text }]} numberOfLines={1}>
+                        {order.goods_name} x{order.quantity}
+                      </Text>
+                      <Text style={[styles.orderMeta, { color: t.faint }]}>订单号 {order.order_no}</Text>
+                      <View style={styles.orderBottom}>
+                        <Text style={styles.orderStatus}>{order.status_text}</Text>
+                        <Text style={styles.orderAmount}>{order.amount} 回生点</Text>
+                      </View>
+                    </View>
+                    <Ionicons name="chevron-forward" size={14} color={t.faint} />
+                  </View>
+                  <View style={[styles.orderDetails, { borderTopColor: t.line }]}>
+                    <View style={styles.orderDetailRow}>
+                      <Text style={[styles.orderDetailLabel, { color: t.faint }]}>收货人</Text>
+                      <Text style={[styles.orderDetailValue, { color: t.muted }]} numberOfLines={1}>
+                        {order.contact || '未填写'}
+                      </Text>
+                    </View>
+                    <View style={styles.orderDetailRow}>
+                      <Text style={[styles.orderDetailLabel, { color: t.faint }]}>地址</Text>
+                      <Text style={[styles.orderDetailValue, { color: t.muted }]} numberOfLines={2}>
+                        {order.address || '未填写'}
+                      </Text>
+                    </View>
+                    <View style={styles.orderDetailRow}>
+                      <Text style={[styles.orderDetailLabel, { color: t.faint }]}>物流</Text>
+                      <Text style={[styles.orderDetailValue, { color: t.muted }]} numberOfLines={1}>
+                        {order.tracking_no
+                          ? `${order.express_company || '快递'} ${order.tracking_no}`
+                          : '待发货'}
+                      </Text>
                     </View>
                   </View>
-                  <Ionicons name="chevron-forward" size={14} color={t.faint} />
                 </View>
               </Press>
             ) : null}
@@ -326,13 +350,15 @@ const styles = StyleSheet.create({
   heroDesc: { fontSize: 11, lineHeight: 17, marginTop: 4 },
 
   orderCard: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 10,
     backgroundColor: colors.white,
     borderRadius: radius.lg,
     padding: 12,
   },
+  orderTop: { flexDirection: 'row', alignItems: 'center', gap: 10 },
+  orderDetails: { marginTop: 10, paddingTop: 9, borderTopWidth: StyleSheet.hairlineWidth, gap: 6 },
+  orderDetailRow: { flexDirection: 'row', alignItems: 'flex-start', gap: 10 },
+  orderDetailLabel: { width: 40, fontSize: 10.5 },
+  orderDetailValue: { flex: 1, fontSize: 10.5, lineHeight: 16 },
   orderCover: { width: 46, height: 58, borderRadius: 8, backgroundColor: colors.softBlue },
   orderName: { fontSize: 12.5, fontWeight: '700', color: colors.ink },
   orderMeta: { fontSize: 10, marginTop: 4 },

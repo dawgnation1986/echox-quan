@@ -115,8 +115,16 @@ function api_source_create(): void
     if ($typeId <= 0) {
         json_fail('请选择分类');
     }
+    $kind = (string)input('kind', 'source') === 'app' ? 'app' : 'source';
     if (!isset($_FILES['file']) || $_FILES['file']['error'] !== UPLOAD_ERR_OK) {
-        json_fail('请上传源码压缩包');
+        json_fail($kind === 'app' ? '请上传 APP 安装包（.apk）' : '请上传源码压缩包');
+    }
+    $fileExt = strtolower(pathinfo((string)$_FILES['file']['name'], PATHINFO_EXTENSION));
+    if ($kind === 'app' && $fileExt !== 'apk') {
+        json_fail('APP 类型只支持 .apk 安装包');
+    }
+    if ($kind === 'source' && $fileExt === 'apk') {
+        json_fail('APK 安装包请把发布类型切换为 APP');
     }
     $filePath = save_upload($_FILES['file'], 'sources', ['zip', 'rar', '7z', 'tar', 'gz', 'txt', 'pdf', 'apk']);
     $coverPath = '';
@@ -140,12 +148,13 @@ function api_source_create(): void
         }
     }
     $stmt = db()->prepare(
-        'INSERT INTO sources (user_id, type_id, title, pkg, version, intro, detail, cover, screenshots, file_path, file_name, file_size, price, tags, status, created_at)
-         VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,1,NOW())'
+        'INSERT INTO sources (user_id, type_id, kind, title, pkg, version, intro, detail, cover, screenshots, file_path, file_name, file_size, price, tags, status, created_at)
+         VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,1,NOW())'
     );
     $stmt->execute([
         (int)$user['id'],
         $typeId,
+        $kind,
         mb_substr($title, 0, 60),
         mb_substr((string)input('pkg'), 0, 100),
         mb_substr((string)input('version', '1.0.0'), 0, 20),

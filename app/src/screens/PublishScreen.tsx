@@ -34,6 +34,7 @@ export function PublishScreen() {
   const [types, setTypes] = useState<SourceType[]>([]);
   const [typesLoading, setTypesLoading] = useState(true);
   const [typesError, setTypesError] = useState(false);
+  const [kind, setKind] = useState<'source' | 'app'>('source');
   const [typeId, setTypeId] = useState(0);
   const [title, setTitle] = useState('');
   const [pkg, setPkg] = useState('');
@@ -108,17 +109,29 @@ export function PublishScreen() {
   };
 
   const pickFile = async () => {
+    const isApp = kind === 'app';
     try {
       const result = await DocumentPicker.getDocumentAsync({
-        type: ['application/zip', 'application/x-zip-compressed', 'application/octet-stream', 'application/pdf', 'text/plain', '*/*'],
+        type: isApp
+          ? ['application/vnd.android.package-archive', 'application/octet-stream', '*/*']
+          : ['application/zip', 'application/x-zip-compressed', 'application/octet-stream', 'application/pdf', 'text/plain', '*/*'],
         copyToCacheDirectory: true,
       });
       if (result.canceled || !result.assets?.length) return;
       const asset = result.assets[0];
+      const ext = (asset.name.split('.').pop() || '').toLowerCase();
+      if (isApp && ext !== 'apk') {
+        toast.show('发布 APP 请选择 .apk 安装包');
+        return;
+      }
+      if (!isApp && ext === 'apk') {
+        toast.show('这是 APP 安装包，请先把发布类型切换为 APP');
+        return;
+      }
       setFile({
         uri: asset.uri,
         name: asset.name,
-        type: asset.mimeType || 'application/zip',
+        type: asset.mimeType || (isApp ? 'application/vnd.android.package-archive' : 'application/zip'),
         size: asset.size || 0,
       });
     } catch {
@@ -126,16 +139,23 @@ export function PublishScreen() {
     }
   };
 
+  const switchKind = (next: 'source' | 'app') => {
+    if (next === kind) return;
+    setKind(next);
+    setFile(null);
+  };
+
   const submit = async () => {
     if (!user) {
       navigation.navigate('Login');
       return;
     }
-    if (title.trim().length < 2) return toast.show('请填写源码名称');
+    if (title.trim().length < 2) return toast.show(kind === 'app' ? '请填写应用名称' : '请填写源码名称');
     if (!typeId) return toast.show(types.length === 0 ? '暂时没有可用分类，请联系管理员' : '请选择分类');
-    if (!file) return toast.show('请上传源码压缩包');
+    if (!file) return toast.show(kind === 'app' ? '请上传 APP 安装包（.apk）' : '请上传源码压缩包');
 
     const form = new FormData();
+    form.append('kind', kind);
     form.append('title', title.trim());
     form.append('type_id', String(typeId));
     form.append('pkg', pkg.trim());
@@ -221,6 +241,32 @@ export function PublishScreen() {
           </FadeIn>
         ) : (
           <>
+            <FadeIn delay={30}>
+              <View style={styles.section}>
+                <Text style={styles.sectionLabel}>发布类型</Text>
+                <View style={styles.kindRow}>
+                  <Press onPress={() => switchKind('source')} style={{ flex: 1 }}>
+                    <View style={[styles.kindCard, kind === 'source' && styles.kindCardActive]}>
+                      <Ionicons name="code-slash-outline" size={19} color={kind === 'source' ? colors.white : colors.blueDark} />
+                      <View style={{ flex: 1 }}>
+                        <Text style={[styles.kindTitle, kind === 'source' && styles.kindTitleActive]}>源码</Text>
+                        <Text style={[styles.kindDesc, kind === 'source' && styles.kindDescActive]}>zip / rar / 7z</Text>
+                      </View>
+                    </View>
+                  </Press>
+                  <Press onPress={() => switchKind('app')} style={{ flex: 1 }}>
+                    <View style={[styles.kindCard, kind === 'app' && styles.kindCardActive]}>
+                      <Ionicons name="phone-portrait-outline" size={19} color={kind === 'app' ? colors.white : colors.blueDark} />
+                      <View style={{ flex: 1 }}>
+                        <Text style={[styles.kindTitle, kind === 'app' && styles.kindTitleActive]}>APP</Text>
+                        <Text style={[styles.kindDesc, kind === 'app' && styles.kindDescActive]}>APK 安装包</Text>
+                      </View>
+                    </View>
+                  </Press>
+                </View>
+              </View>
+            </FadeIn>
+
             <FadeIn delay={40}>
               <View style={styles.section}>
                 <Text style={styles.sectionLabel}>封面与截图</Text>
@@ -360,18 +406,26 @@ export function PublishScreen() {
 
             <FadeIn delay={140}>
               <View style={styles.section}>
-                <Text style={styles.sectionLabel}>源码文件</Text>
+                <Text style={styles.sectionLabel}>{kind === 'app' ? 'APP 安装包' : '源码文件'}</Text>
                 <Press onPress={pickFile}>
                   <View style={[styles.fileBox, file && styles.fileBoxActive]}>
                     <View style={styles.fileIcon}>
-                      <Ionicons name={file ? 'document-attach-outline' : 'cloud-upload-outline'} size={20} color={colors.blueDark} />
+                      <Ionicons
+                        name={file ? 'document-attach-outline' : kind === 'app' ? 'phone-portrait-outline' : 'cloud-upload-outline'}
+                        size={20}
+                        color={colors.blueDark}
+                      />
                     </View>
                     <View style={{ flex: 1 }}>
                       <Text style={styles.fileName} numberOfLines={1}>
-                        {file ? file.name : '选择源码压缩包'}
+                        {file ? file.name : kind === 'app' ? '选择 APP 安装包（.apk）' : '选择源码压缩包'}
                       </Text>
                       <Text style={styles.fileHint}>
-                        {file ? formatSize(file.size) : '支持 zip / rar / 7z / tar.gz，最大 60MB'}
+                        {file
+                          ? formatSize(file.size)
+                          : kind === 'app'
+                            ? '只支持 .apk，最大 60MB'
+                            : '支持 zip / rar / 7z / tar.gz，最大 60MB'}
                       </Text>
                     </View>
                     {file ? (
@@ -388,12 +442,15 @@ export function PublishScreen() {
 
             <FadeIn delay={190}>
               <Btn
-                label={submitting ? '正在上传' : '发布到源码广场'}
+                label={submitting ? '正在上传，请保持页面打开' : kind === 'app' ? '发布 APP' : '发布到源码广场'}
                 icon="cloud-upload-outline"
                 onPress={submit}
                 loading={submitting}
                 style={{ marginHorizontal: 20, marginTop: 6 }}
               />
+              {submitting ? (
+                <Text style={styles.uploadHint}>文件较大时上传需要一会儿，完成前请不要退出应用</Text>
+              ) : null}
               <Text style={styles.agree}>发布即表示你拥有该源码的分享权利，且同意社区发布规范</Text>
             </FadeIn>
           </>
@@ -449,6 +506,24 @@ const styles = StyleSheet.create({
     ...(shadow.card as object),
   },
   sectionLabel: { fontSize: 13, fontWeight: '800', color: colors.ink, marginBottom: 14, letterSpacing: 0.2 },
+  kindRow: { flexDirection: 'row', gap: 10 },
+  kindCard: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 10,
+    paddingHorizontal: 14,
+    paddingVertical: 13,
+    borderRadius: radius.lg,
+    borderWidth: 1,
+    borderColor: colors.line,
+    backgroundColor: colors.white,
+  },
+  kindCardActive: { backgroundColor: colors.blueDark, borderColor: colors.blueDark },
+  kindTitle: { fontSize: 13, fontWeight: '800', color: colors.ink },
+  kindTitleActive: { color: colors.white },
+  kindDesc: { fontSize: 10, color: colors.faint, marginTop: 3 },
+  kindDescActive: { color: 'rgba(255,255,255,0.75)' },
+  uploadHint: { fontSize: 10.5, color: colors.faint, textAlign: 'center', marginTop: 10 },
   fieldLabel: { fontSize: 12.5, fontWeight: '700', color: colors.muted, marginBottom: 8 },
 
   mediaRow: { flexDirection: 'row', gap: 14 },

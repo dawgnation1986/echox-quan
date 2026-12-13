@@ -14,6 +14,7 @@ import { Btn, Press } from './ui';
 const CUSTOM_KEY = 'echox:mirror_custom';
 const ACTIVE_KEY = 'echox:mirror_active';
 const SERVER_KEY = 'echox:mirror_server';
+const DOWNLOAD_DIR_KEY = 'echox:update_download_dir';
 
 export const DIRECT = '__direct__';
 
@@ -233,6 +234,66 @@ async function installApk(fileUri: string): Promise<void> {
   });
 }
 
+/** 让用户选择一次下载目录（默认定位到系统 Download），之后记住，不再重复询问 */
+async function ensureDownloadDir(): Promise<string | null> {
+  try {
+    const savedDir = await AsyncStorage.getItem(DOWNLOAD_DIR_KEY);
+    if (savedDir) {
+      try {
+        await FileSystem.StorageAccessFramework.readDirectoryAsync(savedDir);
+        return savedDir;
+      } catch {
+        // 权限失效，重新申请
+      }
+    }
+    const initial = FileSystem.StorageAccessFramework.getUriForDirectoryInRoot('Download');
+    const permission = await FileSystem.StorageAccessFramework.requestDirectoryPermissionsAsync(initial);
+    if (!permission.granted) return null;
+    await AsyncStorage.setItem(DOWNLOAD_DIR_KEY, permission.directoryUri);
+    return permission.directoryUri;
+  } catch {
+    return null;
+  }
+}
+
+/** 把私有目录里的安装包复制一份到 Download，方便分享或重新安装 */
+async function exportApkToDownloads(localUri: string, versionName: string): Promise<string | null> {
+  try {
+    const meta = await FileSystem.getInfoAsync(localUri);
+    if (meta.exists && typeof meta.size === 'number' && meta.size > 120 * 1024 * 1024) {
+      return null;
+    }
+    const dir = await ensureDownloadDir();
+    if (!dir) return null;
+    const base64 = await FileSystem.readAsStringAsync(localUri, {
+      encoding: FileSystem.EncodingType.Base64,
+    });
+    const target = await FileSystem.StorageAccessFramework.createFileAsync(
+      dir,
+      `Echox-${versionName}.apk`,
+      'application/vnd.android.package-archive',
+    );
+    await FileSystem.writeAsStringAsync(target, base64, {
+      encoding: FileSystem.EncodingType.Base64,
+    });
+    return target;
+  } catch {
+    return null;
+  }
+}
+
+/** 打开系统「安装未知应用」授权页 */
+async function openInstallSettings(): Promise<void> {
+  const pkg = (Constants.expoConfig?.android as any)?.package;
+  try {
+    await IntentLauncher.startActivityAsync('android.settings.MANAGE_UNKNOWN_APP_SOURCES', {
+      data: pkg ? `package:${pkg}` : undefined,
+    });
+  } catch {
+    await Linking.openSettings();
+  }
+}
+
 /* ------------------------------------------------------------------ 弹窗 */
 
 type Phase = 'idle' | 'downloading' | 'paused' | 'done' | 'error';
@@ -258,6 +319,7 @@ export function UpdateModal({
   const [tip, setTip] = useState('');
   const [saved, setSaved] = useState<SavedDownload | null>(null);
   const [apkUri, setApkUri] = useState('');
+  const [downloadPath, setDownloadPath] = useState('');
 
   const taskRef = useRef<FileSystem.DownloadResumable | null>(null);
   const activeRef = useRef(DIRECT);
@@ -281,6 +343,7 @@ export function UpdateModal({
     setTip('');
     setSaved(null);
     setApkUri('');
+    setDownloadPath('');
     pausedRef.current = false;
     readSavedDownload(info.latest_code).then((data) => {
       setSaved(data);
@@ -358,7 +421,17 @@ export function UpdateModal({
       setApkUri(result.uri);
       setPercent(1);
       setPhase('done');
-      await installApk(result.uri);
+      const exported = await exportApkToDownloads(result.uri, info.latest_name);
+      if (exported) {
+        setDownloadPath(`下载/Echox-${info.latest_name}.apk`);
+      } else {
+        setTip('安装包已下载完成；未保存到下载目录，可在系统弹窗里允许后重新下载保存');
+      }
+      try {
+        await installApk(result.uri);
+      } catch {
+        setTip('系统拦截了安装，请先允许「安装未知应用」，再点重新安装');
+      }
     } catch (error: any) {
       taskRef.current = null;
       if (pausedRef.current) return;
@@ -502,8 +575,12 @@ export function UpdateModal({
             </>
           ) : (
             <>
-              <Btn label="重新安装" icon="phone-portrait-outline" onPress={() => (apkUri ? installApk(apkUri) : start())} />
-              <Text style={styles.dlTip}>如果没有弹出安装界面，请在系统设置里允许「安装未知应用」后重试</Text>
+              <Btn label="重新安装" icon="phone-portrait-outline" onPress={() => (apkUri ? installApk(apkUri).catch(() => setTip('系统拦截了安装，请先允许「安装未知应用」')) : start())} />
+              <Btn label="允许安装未知应用" variant="soft" icon="shield-checkmark-outline" onPress={openInstallSettings} style={{ marginTop: 10 }} />
+              {downloadPath ? (
+                <Text style={styles.dlTip}>安装包已保存到 {downloadPath}</Text>
+              ) : null}
+              <Text style={styles.dlTip}>如果没有弹出安装界面，请先在系统设置里允许「安装未知应用」后重试</Text>
               {!info.force ? (
                 <Btn label="关闭" variant="ghost" onPress={onClose} style={{ marginTop: 10 }} />
               ) : null}

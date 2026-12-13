@@ -18,12 +18,12 @@ import {
 } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
-import { Api, ApiError, SourceItem, SourceType, apiBase } from '../api';
+import { Api, ApiError, SourceItem, SourceType, User, apiBase } from '../api';
 import { useAuth } from '../auth';
 import { RootStackParamList } from '../navigation';
 import { colors, radius } from '../theme';
 import { useTheme } from '../theme-mode';
-import { Backdrop, Btn, Empty, FadeIn, Loader, Press, Skeleton, SourceCard, useToast } from '../ui';
+import { Avatar, Backdrop, Btn, Empty, FadeIn, Loader, Press, Skeleton, SourceCard, useToast } from '../ui';
 import { formatCount, greeting } from '../utils';
 
 type Nav = NativeStackNavigationProp<RootStackParamList>;
@@ -57,6 +57,7 @@ export function HomeScreen() {
 
   const [filter, setFilter] = useState('new');
   const [types, setTypes] = useState<SourceType[]>([]);
+  const [userHits, setUserHits] = useState<User[]>([]);
   const [keyword, setKeyword] = useState('');
   const [searching, setSearching] = useState('');
   const [list, setList] = useState<SourceItem[]>([]);
@@ -148,6 +149,25 @@ export function HomeScreen() {
   useEffect(() => {
     loadHead();
   }, [loadHead]);
+
+  // 搜索时同时按昵称 / 用户名 / ID 找人
+  useEffect(() => {
+    if (!searching) {
+      setUserHits([]);
+      return;
+    }
+    let alive = true;
+    Api.searchUsers(searching)
+      .then((data) => {
+        if (alive) setUserHits(data.list || []);
+      })
+      .catch(() => {
+        if (alive) setUserHits([]);
+      });
+    return () => {
+      alive = false;
+    };
+  }, [searching]);
 
   useFocusEffect(
     useCallback(() => {
@@ -301,7 +321,7 @@ export function HomeScreen() {
           <TextInput
             value={keyword}
             onChangeText={setKeyword}
-            placeholder="搜索源码、组件、包名"
+            placeholder="搜索源码、用户名或 ID"
             placeholderTextColor={t.faint}
             style={[styles.searchInput, { color: t.text }]}
             returnKeyType="search"
@@ -401,6 +421,30 @@ export function HomeScreen() {
             </Press>
           ))}
         </View>
+
+        {/* 搜到的用户 */}
+        {searching && userHits.length > 0 ? (
+          <View style={styles.userHits}>
+            <Text style={[styles.userHitsTitle, { color: t.text }]}>找到的用户</Text>
+            <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: 10 }}>
+              {userHits.map((item) => (
+                <Press key={item.id} onPress={() => navigation.navigate('UserProfile', { id: item.id })}>
+                  <View style={[styles.userHit, { backgroundColor: t.card, borderColor: t.line }]}>
+                    <Avatar uri={item.avatar} name={item.nickname} size={36} />
+                    <View style={{ maxWidth: 130 }}>
+                      <Text style={[styles.userHitName, { color: t.text }]} numberOfLines={1}>
+                        {item.nickname}
+                      </Text>
+                      <Text style={[styles.userHitMeta, { color: t.faint }]} numberOfLines={1}>
+                        @{item.username} · ID {item.id}
+                      </Text>
+                    </View>
+                  </View>
+                </Press>
+              ))}
+            </ScrollView>
+          </View>
+        ) : null}
 
         {/* 列表头 */}
         <View style={styles.sectionHead}>
@@ -652,6 +696,20 @@ const styles = StyleSheet.create({
   },
   shortcut: { flex: 1, alignItems: 'center', gap: 7, paddingVertical: 4 },
   shortcutLabel: { fontSize: 10.5, color: colors.muted },
+
+  userHits: { marginTop: 18, paddingHorizontal: 16 },
+  userHitsTitle: { fontSize: 13, fontWeight: '800', marginBottom: 10 },
+  userHit: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 9,
+    paddingHorizontal: 11,
+    paddingVertical: 9,
+    borderRadius: radius.pill,
+    borderWidth: 1,
+  },
+  userHitName: { fontSize: 12.5, fontWeight: '700' },
+  userHitMeta: { fontSize: 10, marginTop: 2 },
 
   sectionHead: {
     flexDirection: 'row',

@@ -132,10 +132,10 @@ export function ProfileScreen() {
   };
 
   const statItems = [
-    { label: '源码', value: stats?.sources ?? 0 },
-    { label: '收藏', value: stats?.favorites ?? 0 },
-    { label: '下载', value: stats?.downloads ?? 0 },
-    { label: '热度', value: user?.heat ?? 0 },
+    { label: '源码', value: stats?.sources ?? 0, route: 'MySources' },
+    { label: '收藏', value: stats?.favorites ?? 0, route: 'Favorites' },
+    { label: '下载', value: stats?.downloads ?? 0, route: 'Downloads' },
+    { label: '热度', value: user?.heat ?? 0, route: 'Rank' },
   ];
 
   return (
@@ -153,6 +153,9 @@ export function ProfileScreen() {
         </View>
 
         <FadeIn>
+          <Press
+            onPress={() => (user ? navigation.navigate('UserProfile', { id: user.id }) : navigation.navigate('Login'))}
+          >
           <View style={[styles.profileCard, cardChrome, soft ? t.cardShadow : null]}>
             <View style={styles.profileTop}>
               <Avatar uri={user?.avatar} name={user?.nickname} size={58} />
@@ -188,13 +191,18 @@ export function ProfileScreen() {
 
             <View style={[styles.statRow, { borderTopColor: t.line }]}>
               {statItems.map((item) => (
-                <View key={item.label} style={styles.statItem}>
+                <Press
+                  key={item.label}
+                  style={styles.statItem}
+                  onPress={() => (user ? navigation.navigate(item.route as any) : navigation.navigate('Login'))}
+                >
                   <Text style={[styles.statValue, { color: t.text }]}>{formatCount(item.value)}</Text>
                   <Text style={[styles.statLabel, { color: t.faint }]}>{item.label}</Text>
-                </View>
+                </Press>
               ))}
             </View>
           </View>
+          </Press>
         </FadeIn>
 
         {!user ? (

@@ -40,6 +40,11 @@
                 <h2>与 {{ $chatUser->nickname ?: $chatUser->username }} 的会话</h2>
                 <a class="btn btn-light btn-sm" href="/admin/service">返回会话列表</a>
             </div>
+            <div class="kv"><span>用户</span><span>#{{ $chatUser->id }} {{ $chatUser->nickname ?: $chatUser->username }}（&#64;{{ $chatUser->username }}）</span></div>
+            <div class="kv"><span>热度 / 回生点</span><span>{{ $chatUser->heat }} / {{ $chatUser->coin }}</span></div>
+            @if ($chatUser->bio)
+                <div class="kv"><span>简介</span><span>{{ $chatUser->bio }}</span></div>
+            @endif
             <div style="max-height:460px;overflow:auto;display:flex;flex-direction:column;gap:10px;padding:6px 0;">
                 @forelse ($messages as $message)
                     @php($mine = (int)$message->from_id === $serviceId)

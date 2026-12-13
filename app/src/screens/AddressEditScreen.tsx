@@ -3,8 +3,9 @@ import { useNavigation, useRoute } from '@react-navigation/native';
 import { NativeStackNavigationProp } from '@react-navigation/native-stack';
 import { RouteProp } from '@react-navigation/native';
 import * as Location from 'expo-location';
+import * as IntentLauncher from 'expo-intent-launcher';
 import React, { useEffect, useState } from 'react';
-import { ActivityIndicator, KeyboardAvoidingView, Platform, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
+import { ActivityIndicator, KeyboardAvoidingView, Linking, Platform, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { Api, ApiError } from '../api';
@@ -62,6 +63,37 @@ async function reverseByOsm(latitude: number, longitude: number): Promise<Region
   }
 }
 
+/** 国内可直连的免费逆地理编码，OSM 不通时再兜一层 */
+async function reverseByBigDataCloud(latitude: number, longitude: number): Promise<Region | null> {
+  try {
+    const response = await withTimeout(
+      fetch(
+        `https://api.bigdatacloud.net/data/reverse-geocode-client?latitude=${latitude}&longitude=${longitude}&localityLanguage=zh`,
+        { headers: { Accept: 'application/json' } },
+      ),
+      6000,
+    );
+    if (!response.ok) return null;
+    const data = (await response.json()) as {
+      city?: string;
+      locality?: string;
+      principalSubdivision?: string;
+      localityInfo?: { administrative?: { name?: string; order?: number }[] };
+    };
+    const admin = data.localityInfo?.administrative || [];
+    const province =
+      data.principalSubdivision ||
+      admin.find((item) => item.order === 3)?.name ||
+      '';
+    const city = data.city || admin.find((item) => item.order === 5)?.name || '';
+    const district = data.locality || admin.find((item) => item.order === 6)?.name || '';
+    if (!province && !city && !district) return null;
+    return { province, city, district, detail: '' };
+  } catch {
+    return null;
+  }
+}
+
 export function AddressEditScreen() {
   const navigation = useNavigation<Nav>();
   const route = useRoute<Route>();
@@ -110,8 +142,20 @@ export function AddressEditScreen() {
         toast.show(
           permission.canAskAgain
             ? '未获得定位权限，请手动填写地址'
-            : '定位权限已被关闭，请到系统设置里打开后再试',
+            : '定位权限已被关闭，请在系统设置里允许定位',
         );
+        if (!permission.canAskAgain && Platform.OS === 'android') {
+          Linking.openSettings().catch(() => undefined);
+        }
+        return;
+      }
+
+      const serviceOn = await Location.hasServicesEnabledAsync().catch(() => true);
+      if (!serviceOn) {
+        toast.show('手机定位开关没打开，请打开后再点定位');
+        if (Platform.OS === 'android') {
+          IntentLauncher.startActivityAsync('android.settings.LOCATION_SOURCE_SETTINGS').catch(() => undefined);
+        }
         return;
       }
 
@@ -160,6 +204,9 @@ export function AddressEditScreen() {
         }
       } catch {
         // 国内设备多数没有 Google 服务，交给 OSM 兜底
+      }
+      if (!region) {
+        region = await reverseByBigDataCloud(coords.latitude, coords.longitude);
       }
       if (!region) {
         region = await reverseByOsm(coords.latitude, coords.longitude);

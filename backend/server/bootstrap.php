@@ -280,6 +280,7 @@ function source_public(array $row, bool $withDetail = false): array
         'cover' => upload_url($row['cover']),
         'type_id' => (int)$row['type_id'],
         'type_name' => $row['type_name'] ?? '',
+        'kind' => $row['kind'] ?? 'source',
         'pkg' => $row['pkg'],
         'version' => $row['version'],
         'tags' => $row['tags'] === '' ? [] : array_values(array_filter(explode(',', $row['tags']))),

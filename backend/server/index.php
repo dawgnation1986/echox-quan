@@ -88,6 +88,7 @@ $routes = [
     ['POST', '/addresses/{id}/default', 'api_address_default'],
     ['GET', '/purchases', 'api_purchase_list'],
 
+    ['GET', '/users/search', 'api_user_search'],
     ['GET', '/users/{id}', 'api_user_detail'],
     ['GET', '/users/{id}/profile', 'api_user_profile'],
     ['GET', '/users/{id}/follows', 'api_user_follows'],
