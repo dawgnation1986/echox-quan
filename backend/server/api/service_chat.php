@@ -42,13 +42,16 @@ function service_session_public(array $r): array
     ];
 }
 
-function service_message_public(array $r, int $uid): array
+function service_message_public(array $r, int $uid, array $senders = []): array
 {
+    $from = $senders[(int)$r['from_id']] ?? null;
     return [
         'id' => (int)$r['id'],
         'session_id' => (int)$r['session_id'],
         'from_id' => (int)$r['from_id'],
         'to_id' => (int)$r['to_id'],
+        'from_name' => $from ? $from['nickname'] : '',
+        'from_avatar' => $from ? $from['avatar'] : '',
         'content' => $r['content'],
         'msg_type' => $r['msg_type'] ?: 'text',
         'order_id' => (int)$r['order_id'],
@@ -56,6 +59,44 @@ function service_message_public(array $r, int $uid): array
         'mine' => (int)$r['from_id'] === $uid,
         'read' => $r['read_at'] !== null,
     ];
+}
+
+/** 一次性把这批消息的发送者查出来，同一条会话里可能换过接待客服 */
+function service_senders(array $rows): array
+{
+    $ids = [];
+    foreach ($rows as $r) {
+        $id = (int)($r['from_id'] ?? 0);
+        if ($id > 0) {
+            $ids[$id] = $id;
+        }
+    }
+    if (!$ids) {
+        return [];
+    }
+    $in = implode(',', array_fill(0, count($ids), '?'));
+    $stmt = db()->prepare('SELECT * FROM users WHERE id IN (' . $in . ')');
+    $stmt->execute(array_values($ids));
+    $map = [];
+    foreach ($stmt->fetchAll() as $u) {
+        $map[(int)$u['id']] = user_brief($u);
+    }
+    return $map;
+}
+
+/** 这条会话当前由哪个客服接待 */
+function service_session_agent(array $session, ?array $fallback): ?array
+{
+    $id = (int)($session['service_id'] ?? 0);
+    if ($id > 0) {
+        $stmt = db()->prepare('SELECT * FROM users WHERE id = ? LIMIT 1');
+        $stmt->execute([$id]);
+        $row = $stmt->fetch();
+        if ($row) {
+            return $row;
+        }
+    }
+    return $fallback;
 }
 
 function service_session_owned(int $sessionId, int $uid): array
@@ -123,9 +164,10 @@ function service_bridge_dm(int $fromId, int $toId, string $content): void
     )->execute([(int)$session['id'], $fromId, $toId, $content]);
 
     $unreadField = $fromId === $serviceId ? 'user_unread' : 'service_unread';
+    // 不覆盖 service_id，后台手动切换的接待员不该被老版本发来的私信冲掉
     db()->prepare(
-        'UPDATE service_sessions SET last_message = ?, last_at = NOW(), service_id = ?, ' . $unreadField . ' = ' . $unreadField . ' + 1 WHERE id = ?'
-    )->execute([body_preview($content, 80), $serviceId, (int)$session['id']]);
+        'UPDATE service_sessions SET last_message = ?, last_at = NOW(), ' . $unreadField . ' = ' . $unreadField . ' + 1 WHERE id = ?'
+    )->execute([body_preview($content, 80), (int)$session['id']]);
 }
 
 function service_mark_user_read(int $sessionId, int $uid): void
@@ -197,21 +239,20 @@ function api_service_open_session(): void
         $stmt->execute([$sessionId]);
         $session = $stmt->fetch();
     } else {
-        if ((int)$session['service_id'] !== $serviceId) {
-            db()->prepare('UPDATE service_sessions SET service_id = ? WHERE id = ?')->execute([$serviceId, (int)$session['id']]);
-            $session['service_id'] = $serviceId;
-        }
+        // 不要在这里把 service_id 改回默认客服，否则后台切换的接待员会被下一次用户发消息冲掉
         service_mark_user_read((int)$session['id'], $uid);
     }
 
     $stmt = db()->prepare('SELECT * FROM service_messages WHERE session_id = ? ORDER BY id ASC LIMIT 200');
     $stmt->execute([(int)$session['id']]);
-    $messages = array_map(fn($r) => service_message_public($r, $uid), $stmt->fetchAll());
+    $rows = $stmt->fetchAll();
+    $senders = service_senders($rows);
+    $messages = array_map(fn($r) => service_message_public($r, $uid, $senders), $rows);
 
     json_ok([
         'session' => service_session_public($session),
         'messages' => $messages,
-        'service' => user_brief($account),
+        'service' => user_brief(service_session_agent($session, $account)),
         'order' => $order ? order_public($order) : null,
     ]);
 }
@@ -228,9 +269,13 @@ function api_service_messages(int $sessionId): void
 
     $stmt = db()->prepare('SELECT * FROM service_messages WHERE session_id = ? AND id > ? ORDER BY id ASC LIMIT 200');
     $stmt->execute([$sessionId, $afterId]);
+    $rows = $stmt->fetchAll();
+    $senders = service_senders($rows);
+    $account = service_account();
     json_ok([
-        'list' => array_map(fn($r) => service_message_public($r, $uid), $stmt->fetchAll()),
+        'list' => array_map(fn($r) => service_message_public($r, $uid, $senders), $rows),
         'session' => service_session_public($session),
+        'service' => user_brief(service_session_agent($session, $account)),
     ]);
 }
 
@@ -282,15 +327,17 @@ function api_service_send(int $sessionId): void
     )->execute([$sessionId, $uid, $serviceId, $content, $msgType, $order ? (int)$order['id'] : (int)$session['order_id']]);
     $messageId = (int)db()->lastInsertId();
 
+    // 用户发消息不改 service_id：这条会话由谁接待由后台决定
     db()->prepare(
         'UPDATE service_sessions
-         SET last_message = ?, last_at = NOW(), service_unread = service_unread + 1, service_id = ?
+         SET last_message = ?, last_at = NOW(), service_unread = service_unread + 1
          WHERE id = ?'
-    )->execute([body_preview($content, 80), $serviceId, $sessionId]);
+    )->execute([body_preview($content, 80), $sessionId]);
 
     $stmt = db()->prepare('SELECT * FROM service_messages WHERE id = ? LIMIT 1');
     $stmt->execute([$messageId]);
-    json_ok(['message' => service_message_public($stmt->fetch(), $uid)], '已发送');
+    $row = $stmt->fetch();
+    json_ok(['message' => service_message_public($row, $uid, service_senders([$row]))], '已发送');
 }
 
 function api_service_read(int $sessionId): void

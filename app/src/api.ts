@@ -578,6 +578,8 @@ export type ServiceMessage = {
   session_id: number;
   from_id: number;
   to_id: number;
+  from_name: string;
+  from_avatar: string;
   content: string;
   msg_type: string;
   order_id: number;
@@ -668,7 +670,7 @@ export const Api = {
     ),
 
   serviceMessages: (id: number, afterId = 0) =>
-    request<{ list: ServiceMessage[]; session: ServiceSession }>(
+    request<{ list: ServiceMessage[]; session: ServiceSession; service: User }>(
       `/service/session/${id}/messages?after_id=${afterId}`,
     ),
 

@@ -102,6 +102,8 @@ export function CustomerServiceScreen() {
     const timer = setInterval(async () => {
       try {
         const data = await Api.serviceMessages(session.id, lastIdRef.current);
+        // 后台切换接待客服后，头像和名字跟着更新
+        if (data.service) setService(data.service);
         if (data.list.length > 0) {
           lastIdRef.current = data.list[data.list.length - 1].id;
           setMessages((prev) => [...prev, ...data.list]);
@@ -298,7 +300,13 @@ export function CustomerServiceScreen() {
                       <Text style={[styles.timeDivider, { color: t.faint }]}>{timeLabel(item.created_at)}</Text>
                     ) : null}
                     <View style={[styles.msgRow, item.mine && styles.msgRowMine]}>
-                      {!item.mine ? <Avatar uri={service?.avatar} name={serviceName} size={34} /> : null}
+                      {!item.mine ? (
+                        <Avatar
+                          uri={item.from_avatar || service?.avatar}
+                          name={item.from_name || serviceName}
+                          size={34}
+                        />
+                      ) : null}
                       {isOrder ? (
                         <View
                           style={[
