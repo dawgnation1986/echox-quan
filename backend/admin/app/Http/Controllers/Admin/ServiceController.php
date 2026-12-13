@@ -11,7 +11,7 @@ class ServiceController extends Controller
 {
     use AdminOps;
 
-    /** 客服账号：APP 客服页会以该用户的身份与用户私信 */
+    /** 当前接待客服账号 */
     private function serviceUserId(): int
     {
         $id = (int)$this->configGet('service_user_id', '1');
@@ -21,94 +21,231 @@ class ServiceController extends Controller
         return DB::table('users')->where('id', $id)->exists() ? $id : 0;
     }
 
+    /** 客服账号列表（app_config.service_accounts 保存 id 列表） */
+    private function serviceAccounts(): array
+    {
+        $current = $this->serviceUserId();
+        $ids = array_filter(array_map('intval', explode(',', (string)$this->configGet('service_accounts', ''))));
+        if ($current > 0) {
+            $ids[] = $current;
+        }
+        $ids = array_values(array_unique($ids));
+        if (!$ids) {
+            return [];
+        }
+        return DB::table('users')->whereIn('id', $ids)->orderBy('id')->get(['id', 'username', 'nickname', 'avatar'])->all();
+    }
+
     public function index(Request $request)
     {
         $serviceId = $this->serviceUserId();
         $serviceUser = $serviceId > 0 ? DB::table('users')->where('id', $serviceId)->first() : null;
-        $accounts = DB::table('users')
-            ->where('status', 1)
-            ->orderByDesc('id')
-            ->limit(300)
-            ->get(['id', 'nickname', 'username']);
+        $accounts = $this->serviceAccounts();
 
-        $chatId = (int)$request->query('user', 0);
+        $status = (string)$request->query('status', '');
+        $keyword = trim((string)$request->query('keyword', ''));
+
+        $query = DB::table('service_sessions')
+            ->leftJoin('users', 'users.id', '=', 'service_sessions.user_id')
+            ->select(
+                'service_sessions.*',
+                'users.nickname',
+                'users.username',
+                'users.avatar'
+            );
+        if ($status === 'pending') {
+            $query->where('service_sessions.service_unread', '>', 0);
+        }
+        if ($keyword !== '') {
+            $query->where(function ($sub) use ($keyword) {
+                $sub->where('users.username', 'like', '%' . $keyword . '%')
+                    ->orWhere('users.nickname', 'like', '%' . $keyword . '%')
+                    ->orWhere('service_sessions.title', 'like', '%' . $keyword . '%')
+                    ->orWhere('service_sessions.last_message', 'like', '%' . $keyword . '%');
+            });
+        }
+        $sessions = $query->orderByDesc('service_sessions.last_at')->limit(100)->get();
+
+        $sessionId = (int)$request->query('session', 0);
+        if ($sessionId <= 0 && $sessions->count() > 0) {
+            $sessionId = (int)$sessions->first()->id;
+        }
+
+        $chatSession = null;
         $chatUser = null;
-        $messages = [];
-        if ($serviceId > 0 && $chatId > 0) {
-            $chatUser = DB::table('users')->where('id', $chatId)->first();
-            if ($chatUser) {
-                DB::table('direct_messages')
-                    ->where('from_id', $chatId)
-                    ->where('to_id', $serviceId)
+        $order = null;
+        $messages = collect();
+        if ($sessionId > 0) {
+            $chatSession = DB::table('service_sessions')->where('id', $sessionId)->first();
+            if ($chatSession) {
+                $chatUser = DB::table('users')->where('id', $chatSession->user_id)->first();
+                if ((int)$chatSession->order_id > 0) {
+                    $order = DB::table('orders')->where('id', $chatSession->order_id)->first();
+                }
+                DB::table('service_messages')
+                    ->where('session_id', $sessionId)
+                    ->where('from_id', $chatSession->user_id)
                     ->whereNull('read_at')
                     ->update(['read_at' => now()]);
-                $messages = DB::select(
-                    'SELECT * FROM direct_messages
-                     WHERE (from_id = ? AND to_id = ?) OR (from_id = ? AND to_id = ?)
-                     ORDER BY id ASC LIMIT 300',
-                    [$serviceId, $chatId, $chatId, $serviceId]
-                );
+                DB::table('service_sessions')->where('id', $sessionId)->update(['service_unread' => 0]);
+                $messages = DB::table('service_messages')
+                    ->where('session_id', $sessionId)
+                    ->orderBy('id')
+                    ->limit(300)
+                    ->get();
             }
         }
 
-        $rows = [];
-        if ($serviceId > 0) {
-            $rows = DB::select(
-                'SELECT u.id, u.nickname, u.username, m.content AS last_message, m.created_at, m.from_id,
-                        (SELECT COUNT(*) FROM direct_messages d
-                         WHERE d.from_id = u.id AND d.to_id = ? AND d.read_at IS NULL) AS unread
-                 FROM direct_messages m
-                 INNER JOIN (
-                    SELECT MAX(id) AS mid FROM direct_messages
-                    WHERE from_id = ? OR to_id = ?
-                    GROUP BY IF(from_id = ?, to_id, from_id)
-                 ) t ON t.mid = m.id
-                 INNER JOIN users u ON u.id = IF(m.from_id = ?, m.to_id, m.from_id)
-                 ORDER BY m.id DESC LIMIT 100',
-                [$serviceId, $serviceId, $serviceId, $serviceId, $serviceId]
-            );
-        }
+        $pendingCount = DB::table('service_sessions')->where('service_unread', '>', 0)->count();
 
-        return view('admin.service', compact('serviceId', 'serviceUser', 'accounts', 'rows', 'chatUser', 'messages'));
+        return view('admin.service', compact(
+            'serviceId',
+            'serviceUser',
+            'accounts',
+            'sessions',
+            'sessionId',
+            'chatSession',
+            'chatUser',
+            'order',
+            'messages',
+            'status',
+            'keyword',
+            'pendingCount'
+        ));
     }
 
     public function reply(Request $request)
     {
         $serviceId = $this->serviceUserId();
         if ($serviceId <= 0) {
-            return back()->with('err', '请先选择客服账号');
+            return back()->with('err', '请先添加并选择客服账号');
         }
-        $userId = (int)$request->input('user_id');
-        $content = mb_substr(trim((string)$request->input('content')), 0, 500);
-        if ($userId <= 0 || $content === '') {
-            return back()->with('err', '请填写回复内容');
+        $sessionId = (int)$request->input('session_id');
+        $content = trim((string)$request->input('content'));
+        $msgType = (string)$request->input('msg_type', 'text');
+        $session = DB::table('service_sessions')->where('id', $sessionId)->first();
+        if (!$session) {
+            return back()->with('err', '会话不存在');
         }
-        $target = DB::table('users')->where('id', $userId)->first();
-        if (!$target) {
-            return back()->with('err', '用户不存在');
+
+        if ($msgType === 'order') {
+            if ((int)$session->order_id <= 0) {
+                return back()->with('err', '当前会话没有关联订单');
+            }
+            $order = DB::table('orders')->where('id', $session->order_id)->first();
+            if (!$order) {
+                return back()->with('err', '订单已不存在');
+            }
+            $logistics = trim((string)$order->tracking_no) !== ''
+                ? (trim((string)$order->express_company) . ' ' . $order->tracking_no)
+                : '待发货';
+            $statusText = ['待发货', '已发货', '已完成', '已取消'][(int)$order->status] ?? '待发货';
+            $content = "【订单信息】\n订单号：" . $order->order_no
+                . "\n商品：" . $order->goods_name . ' x' . (int)$order->quantity
+                . "\n状态：" . $statusText
+                . "\n物流：" . $logistics
+                . "\n金额：" . (int)$order->amount . ' 回生点';
+        } else {
+            $content = mb_substr($content, 0, 500);
+            if ($content === '') {
+                return back()->with('err', '请填写回复内容');
+            }
         }
-        DB::table('direct_messages')->insert([
+
+        DB::table('service_messages')->insert([
+            'session_id' => $sessionId,
             'from_id' => $serviceId,
-            'to_id' => $userId,
+            'to_id' => $session->user_id,
             'content' => $content,
+            'msg_type' => $msgType === 'order' ? 'order' : 'text',
+            'order_id' => (int)$session->order_id,
             'created_at' => now(),
         ]);
+        DB::table('service_sessions')->where('id', $sessionId)->update([
+            'last_message' => mb_substr(preg_replace('/\s+/', ' ', $content), 0, 80),
+            'last_at' => now(),
+            'service_id' => $serviceId,
+            'user_unread' => DB::raw('user_unread + 1'),
+            'service_unread' => 0,
+        ]);
+
         $serviceUser = DB::table('users')->where('id', $serviceId)->first();
         $name = $serviceUser ? ($serviceUser->nickname ?: $serviceUser->username) : '客服';
-        // type=service：APP 通知列表点击后直接进入客服会话，不需要用户再手动找订单
-        $this->pushNotify($userId, 'service', $name . ' 回复了你的消息', mb_substr($content, 0, 80), 0, 0, $serviceId);
-        $this->logAction($request, '客服回复', '用户#' . $userId . ' ' . mb_substr($content, 0, 60));
-        return redirect('/admin/service?user=' . $userId)->with('ok', '回复已发送，用户会收到站内通知');
+        $this->pushNotify(
+            (int)$session->user_id,
+            'service',
+            $name . ' 回复了你的消息',
+            mb_substr(preg_replace('/\s+/', ' ', $content), 0, 80),
+            0,
+            (int)$session->order_id,
+            $serviceId
+        );
+        $this->logAction($request, '客服回复', '会话#' . $sessionId . ' ' . mb_substr($content, 0, 60));
+
+        return redirect('/admin/service?session=' . $sessionId)->with('ok', '回复已发送，用户会收到站内通知');
     }
 
+    /** 切换当前客服账号 */
     public function account(Request $request)
     {
         $userId = (int)$request->input('service_user_id');
         if ($userId <= 0 || !DB::table('users')->where('id', $userId)->exists()) {
-            return back()->with('err', '请选择有效的用户作为客服账号');
+            return back()->with('err', '请选择有效的客服账号');
         }
         $this->configSet('service_user_id', (string)$userId);
-        $this->logAction($request, '设置客服账号', '#' . $userId);
-        return back()->with('ok', '客服账号已更新，APP 客服页会立即使用该账号');
+        $this->logAction($request, '设置当前客服账号', '#' . $userId);
+        return back()->with('ok', '当前客服账号已切换');
+    }
+
+    /** 新增客服账号（可直接用该账号登录 APP） */
+    public function accountStore(Request $request)
+    {
+        $username = trim((string)$request->input('username'));
+        $password = (string)$request->input('password');
+        $nickname = mb_substr(trim((string)$request->input('nickname')), 0, 20);
+        if (!preg_match('/^[a-zA-Z][a-zA-Z0-9_]{2,15}$/', $username)) {
+            return back()->with('err', '客服账号需 3-16 位，字母开头，仅含字母数字下划线');
+        }
+        if (strlen($password) < 6) {
+            return back()->with('err', '密码至少 6 位');
+        }
+        if (DB::table('users')->where('username', $username)->exists()) {
+            return back()->with('err', '该账号已存在');
+        }
+        $id = DB::table('users')->insertGetId([
+            'username' => $username,
+            'email' => '',
+            'password' => password_hash($password, PASSWORD_DEFAULT),
+            'nickname' => $nickname !== '' ? $nickname : $username,
+            'avatar' => '',
+            'bio' => 'Echox 官方客服',
+            'coin' => 0,
+            'heat' => 0,
+            'status' => 1,
+            'created_at' => now(),
+            'updated_at' => now(),
+        ]);
+
+        $ids = array_filter(array_map('intval', explode(',', (string)$this->configGet('service_accounts', ''))));
+        $ids[] = $id;
+        $this->configSet('service_accounts', implode(',', array_unique($ids)));
+        if ($this->serviceUserId() <= 0) {
+            $this->configSet('service_user_id', (string)$id);
+        }
+        $this->logAction($request, '新增客服账号', $username);
+        return back()->with('ok', '客服账号已创建，可继续为该账号分配接待');
+    }
+
+    /** 移除客服账号（仅移出客服列表，不删除用户） */
+    public function accountDelete(Request $request, int $id)
+    {
+        $ids = array_filter(array_map('intval', explode(',', (string)$this->configGet('service_accounts', ''))));
+        $ids = array_values(array_diff(array_unique($ids), [$id]));
+        $this->configSet('service_accounts', implode(',', $ids));
+        if ($this->serviceUserId() === $id) {
+            $this->configSet('service_user_id', (string)($ids[0] ?? 0));
+        }
+        $this->logAction($request, '移除客服账号', '#' . $id);
+        return back()->with('ok', '已移出客服列表');
     }
 }

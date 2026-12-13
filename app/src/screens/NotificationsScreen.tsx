@@ -165,9 +165,9 @@ export function NotificationsScreen() {
       setUnread((prev) => Math.max(0, prev - 1));
       Api.readNotifications(item.id).catch(() => undefined);
     }
-    // 客服回复：直接进入客服会话，不需要用户再手动找订单
+    // 客服回复：直达对应的客服会话（订单会话 or 总对话）
     if (item.type === 'service') {
-      navigation.navigate('CustomerService');
+      navigation.navigate('CustomerService', item.order_id > 0 ? { orderId: item.order_id } : undefined);
       return;
     }
     if (item.type === 'message' && item.actor?.id) {

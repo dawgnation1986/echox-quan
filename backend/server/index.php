@@ -12,6 +12,7 @@ require __DIR__ . '/api/profile.php';
 require __DIR__ . '/api/personal.php';
 require __DIR__ . '/api/shop.php';
 require __DIR__ . '/api/social.php';
+require __DIR__ . '/api/service_chat.php';
 require __DIR__ . '/api/misc.php';
 require __DIR__ . '/api/recharge.php';
 require __DIR__ . '/api/notify.php';
@@ -79,6 +80,11 @@ $routes = [
     ['GET', '/me/orders', 'api_order_list'],
     ['GET', '/orders/{id}', 'api_order_detail'],
     ['GET', '/service', 'api_service_config'],
+    ['GET', '/service/sessions', 'api_service_sessions'],
+    ['POST', '/service/session', 'api_service_open_session'],
+    ['GET', '/service/session/{id}/messages', 'api_service_messages'],
+    ['POST', '/service/session/{id}/message', 'api_service_send'],
+    ['POST', '/service/session/{id}/read', 'api_service_read'],
     ['GET', '/me/coin-logs', 'api_coin_logs'],
     ['GET', '/me/downloads', 'api_me_downloads'],
     ['GET', '/addresses', 'api_address_list'],

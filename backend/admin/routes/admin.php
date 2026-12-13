@@ -59,6 +59,8 @@ Route::prefix('admin')->middleware('admin.auth')->name('admin.')->group(function
     Route::get('/service', [ServiceController::class, 'index'])->name('service');
     Route::post('/service/reply', [ServiceController::class, 'reply'])->name('service.reply');
     Route::post('/service/account', [ServiceController::class, 'account'])->name('service.account');
+    Route::post('/service/accounts', [ServiceController::class, 'accountStore'])->name('service.accounts.store');
+    Route::post('/service/accounts/{id}/delete', [ServiceController::class, 'accountDelete'])->name('service.accounts.delete')->whereNumber('id');
 
     Route::get('/goods', [ShopController::class, 'goods'])->name('goods');
     Route::post('/goods', [ShopController::class, 'goodsStore'])->name('goods.store');

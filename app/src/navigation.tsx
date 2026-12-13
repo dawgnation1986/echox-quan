@@ -14,6 +14,7 @@ import { CheckoutScreen } from './screens/CheckoutScreen';
 import { CoinScreen } from './screens/CoinScreen';
 import { ConversationsScreen } from './screens/ConversationsScreen';
 import { CustomerServiceScreen } from './screens/CustomerServiceScreen';
+import { ServiceSessionsScreen } from './screens/ServiceSessionsScreen';
 import { DebugScreen } from './screens/DebugScreen';
 import { DMScreen } from './screens/DMScreen';
 import { DownloadsScreen } from './screens/DownloadsScreen';
@@ -55,7 +56,8 @@ export type RootStackParamList = {
   Checkout: { goods: Goods };
   Orders: undefined;
   OrderDetail: { id: number };
-  CustomerService: { orderId?: number } | undefined;
+  CustomerService: { orderId?: number; sessionId?: number } | undefined;
+  ServiceSessions: undefined;
   Coin: undefined;
   Recharge: undefined;
   Addresses: undefined;
@@ -237,7 +239,8 @@ export function AppNavigator() {
         <Stack.Screen name="Checkout" component={CheckoutScreen} />
         <Stack.Screen name="Orders" component={OrdersScreen} />
         <Stack.Screen name="OrderDetail" component={OrderDetailScreen} />
-        <Stack.Screen name="CustomerService" component={CustomerServiceScreen} options={{ presentation: 'modal' }} />
+        <Stack.Screen name="CustomerService" component={CustomerServiceScreen} />
+        <Stack.Screen name="ServiceSessions" component={ServiceSessionsScreen} />
         <Stack.Screen name="Coin" component={CoinScreen} />
         <Stack.Screen name="Recharge" component={RechargeScreen} />
         <Stack.Screen name="Addresses" component={AddressesScreen} />

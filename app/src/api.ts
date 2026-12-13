@@ -562,6 +562,30 @@ export type NoticeItem = {
   actor: User;
 };
 
+export type ServiceSession = {
+  id: number;
+  session_key: string;
+  order_id: number;
+  title: string;
+  last_message: string;
+  last_at: string;
+  unread: number;
+  order: Order | null;
+};
+
+export type ServiceMessage = {
+  id: number;
+  session_id: number;
+  from_id: number;
+  to_id: number;
+  content: string;
+  msg_type: string;
+  order_id: number;
+  created_at: string;
+  mine: boolean;
+  read: boolean;
+};
+
 export type ServiceInfo = {
   title: string;
   desc: string;
@@ -631,6 +655,27 @@ export const Api = {
   orderDetail: (id: number) => request<{ order: Order }>(`/orders/${id}`),
 
   serviceInfo: () => request<ServiceInfo>('/service'),
+
+  serviceSessions: () =>
+    request<{ list: ServiceSession[]; unread: number; service: User | null; service_online: boolean }>(
+      '/service/sessions',
+    ),
+
+  openServiceSession: (orderId?: number) =>
+    request<{ session: ServiceSession; messages: ServiceMessage[]; service: User; order: Order | null }>(
+      '/service/session',
+      { method: 'POST', body: { order_id: orderId || 0 } },
+    ),
+
+  serviceMessages: (id: number, afterId = 0) =>
+    request<{ list: ServiceMessage[]; session: ServiceSession }>(
+      `/service/session/${id}/messages?after_id=${afterId}`,
+    ),
+
+  sendServiceMessage: (id: number, payload: { content?: string; msg_type?: string; order_id?: number }) =>
+    request<{ message: ServiceMessage }>(`/service/session/${id}/message`, { method: 'POST', body: payload }),
+
+  readServiceSession: (id: number) => request(`/service/session/${id}/read`, { method: 'POST' }),
 
   userProfile: (id: number) =>
     request<{ user: User; stats: Record<string, number>; is_following: boolean; is_self: boolean }>(

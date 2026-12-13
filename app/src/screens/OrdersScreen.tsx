@@ -68,7 +68,7 @@ export function OrdersScreen() {
         subtitle={user ? `${list.length} 笔订单 · ${logs.length} 条流水` : undefined}
         onBack={() => navigation.goBack()}
         right={
-          <Press onPress={() => navigation.navigate('CustomerService')} hitSlop={8}>
+          <Press onPress={() => navigation.navigate('ServiceSessions')} hitSlop={8}>
             <View style={styles.serviceBtn}>
               <Ionicons name="headset-outline" size={17} color={colors.blueDark} />
             </View>

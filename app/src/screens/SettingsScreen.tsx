@@ -300,7 +300,7 @@ export function SettingsScreen() {
                 <Ionicons name="chevron-forward" size={16} color={t.faint} />
               </View>
             </Press>
-            <Press onPress={() => navigation.navigate('CustomerService')}>
+            <Press onPress={() => navigation.navigate('ServiceSessions')}>
               <View style={[styles.infoRow, styles.linkInfoRow, { borderTopColor: t.line }]}>
                 <View>
                   <Text style={[styles.infoLabel, { color: t.text }]}>联系客服</Text>

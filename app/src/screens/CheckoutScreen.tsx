@@ -29,6 +29,7 @@ export function CheckoutScreen() {
   const [pickerOpen, setPickerOpen] = useState(false);
   const [quantity, setQuantity] = useState(1);
   const [submitting, setSubmitting] = useState(false);
+  const [confirmOpen, setConfirmOpen] = useState(false);
   const [done, setDone] = useState<{ order_id: number; order_no: string; amount: number } | null>(null);
 
   const load = useCallback(async () => {
@@ -59,13 +60,19 @@ export function CheckoutScreen() {
   const short = amount > coin ? amount - coin : 0;
   const maxQuantity = Math.max(1, Math.min(5, goods.stock));
 
-  const submit = async () => {
+  const submit = () => {
     if (!user) return navigation.navigate('Login');
     if (!selected) return toast.show('请先选择收货地址');
     if (short > 0) return toast.show(`回生点不足，还差 ${short}`);
+    setConfirmOpen(true);
+  };
+
+  const doSubmit = async () => {
+    if (!user || !selected) return;
     setSubmitting(true);
     try {
       const data = await Api.buyGoods(goods.id, { quantity, address_id: selected.id });
+      setConfirmOpen(false);
       setDone({ order_id: data.order_id, order_no: data.order_no, amount: data.amount });
       await refresh();
     } catch (error) {
@@ -263,6 +270,65 @@ export function CheckoutScreen() {
         </Press>
       </View>
 
+      <Modal visible={confirmOpen} transparent animationType="fade" onRequestClose={() => !submitting && setConfirmOpen(false)}>
+        <View style={styles.confirmMask}>
+          <View style={[styles.confirmCard, shadow.card]}>
+            <Text style={styles.confirmTitle}>确认兑换</Text>
+            <Text style={styles.confirmSubtitle}>请核对兑换信息，确认后将扣除回生点</Text>
+
+            <View style={styles.confirmGoods}>
+              <Image source={{ uri: goods.cover }} style={styles.confirmCover} contentFit="cover" />
+              <View style={{ flex: 1 }}>
+                <Text style={styles.confirmGoodsName} numberOfLines={2}>
+                  {goods.name}
+                </Text>
+                <Text style={styles.confirmGoodsMeta}>
+                  数量 x{quantity} · 共 {amount} 回生点
+                </Text>
+              </View>
+            </View>
+
+            <View style={styles.confirmRows}>
+              <View style={styles.confirmRow}>
+                <Text style={styles.confirmLabel}>收货人</Text>
+                <Text style={styles.confirmValue}>
+                  {selected ? `${selected.name} ${selected.phone}` : '-'}
+                </Text>
+              </View>
+              <View style={styles.confirmRow}>
+                <Text style={styles.confirmLabel}>收货地址</Text>
+                <Text style={[styles.confirmValue, { flex: 1, textAlign: 'right' }]} numberOfLines={2}>
+                  {selected?.full || '-'}
+                </Text>
+              </View>
+              <View style={styles.confirmRow}>
+                <Text style={styles.confirmLabel}>本次消耗</Text>
+                <Text style={[styles.confirmValue, { color: '#b45309' }]}>-{amount} 回生点</Text>
+              </View>
+              <View style={styles.confirmRow}>
+                <Text style={styles.confirmLabel}>兑换后余额</Text>
+                <Text style={styles.confirmValue}>{Math.max(coin - amount, 0)} 回生点</Text>
+              </View>
+            </View>
+
+            <Text style={styles.confirmNotice}>兑换成功后不支持自行撤销，如有问题请联系客服处理。</Text>
+
+            <View style={styles.confirmActions}>
+              <Press onPress={() => setConfirmOpen(false)} disabled={submitting} style={{ flex: 1 }}>
+                <View style={styles.confirmCancel}>
+                  <Text style={styles.confirmCancelText}>再想想</Text>
+                </View>
+              </Press>
+              <Press onPress={doSubmit} disabled={submitting} style={{ flex: 1 }}>
+                <View style={[styles.confirmOk, submitting && { opacity: 0.7 }]}>
+                  <Text style={styles.confirmOkText}>{submitting ? '兑换中…' : '确认兑换'}</Text>
+                </View>
+              </Press>
+            </View>
+          </View>
+        </View>
+      </Modal>
+
       <Modal visible={pickerOpen} transparent animationType="slide" onRequestClose={() => setPickerOpen(false)}>
         <View style={styles.modalMask}>
           <Press onPress={() => setPickerOpen(false)} style={{ flex: 1 }}>
@@ -459,4 +525,35 @@ const styles = StyleSheet.create({
   successValue: { fontSize: 12, fontWeight: '600', color: colors.ink, maxWidth: '70%' },
   successPrimary: { alignSelf: 'stretch', marginTop: 22 },
   successActions: { flexDirection: 'row', alignSelf: 'stretch', gap: 10, marginTop: 10 },
+
+  confirmMask: { flex: 1, backgroundColor: 'rgba(15,23,42,0.45)', alignItems: 'center', justifyContent: 'center', paddingHorizontal: 24 },
+  confirmCard: { width: '100%', maxWidth: 360, backgroundColor: colors.white, borderRadius: radius.xl, padding: 20 },
+  confirmTitle: { fontSize: 17, fontWeight: '800', color: colors.ink, textAlign: 'center' },
+  confirmSubtitle: { fontSize: 11, color: colors.faint, textAlign: 'center', marginTop: 5 },
+  confirmGoods: { flexDirection: 'row', gap: 10, alignItems: 'center', marginTop: 16 },
+  confirmCover: { width: 52, height: 52, borderRadius: 9, backgroundColor: colors.softBlue },
+  confirmGoodsName: { fontSize: 13, fontWeight: '700', color: colors.ink, lineHeight: 18 },
+  confirmGoodsMeta: { fontSize: 11, color: colors.muted, marginTop: 4 },
+  confirmRows: { marginTop: 14, gap: 9 },
+  confirmRow: { flexDirection: 'row', alignItems: 'flex-start', justifyContent: 'space-between', gap: 12 },
+  confirmLabel: { fontSize: 11.5, color: colors.muted },
+  confirmValue: { fontSize: 11.5, fontWeight: '600', color: colors.ink, maxWidth: '72%' },
+  confirmNotice: { fontSize: 10, color: colors.faint, lineHeight: 15, marginTop: 14 },
+  confirmActions: { flexDirection: 'row', gap: 10, marginTop: 18 },
+  confirmCancel: {
+    height: 42,
+    borderRadius: radius.pill,
+    backgroundColor: '#f1f5f9',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  confirmCancelText: { fontSize: 13.5, fontWeight: '600', color: colors.muted },
+  confirmOk: {
+    height: 42,
+    borderRadius: radius.pill,
+    backgroundColor: colors.blueDark,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  confirmOkText: { fontSize: 13.5, fontWeight: '700', color: colors.white },
 });
