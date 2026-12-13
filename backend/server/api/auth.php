@@ -81,6 +81,7 @@ function api_register(): void
     );
     $stmt->execute([$username, $email, password_hash($password, PASSWORD_DEFAULT), $nickname !== '' ? mb_substr($nickname, 0, 20) : $username]);
     $userId = (int)db()->lastInsertId();
+    vip_mark_login($userId);
     $user = db()->query("SELECT * FROM users WHERE id = $userId")->fetch();
     json_ok([
         'token' => issue_token($userId),
@@ -104,9 +105,14 @@ function api_login(): void
     if ((int)$user['status'] !== 1) {
         json_fail('该账号已被封禁', 403, 403);
     }
+    $uid = (int)$user['id'];
+    vip_mark_login($uid);
+    vip_sync_level($uid);
+    $fresh = db()->prepare('SELECT * FROM users WHERE id = ?');
+    $fresh->execute([$uid]);
     json_ok([
-        'token' => issue_token((int)$user['id']),
-        'user' => user_self($user),
+        'token' => issue_token($uid),
+        'user' => user_self($fresh->fetch()),
     ], '欢迎回来');
 }
 
@@ -122,5 +128,10 @@ function api_logout(): void
 function api_check(): void
 {
     $user = require_user();
-    json_ok(['user' => user_self($user)]);
+    $uid = (int)$user['id'];
+    vip_mark_login($uid);
+    vip_sync_level($uid);
+    $fresh = db()->prepare('SELECT * FROM users WHERE id = ?');
+    $fresh->execute([$uid]);
+    json_ok(['user' => user_self($fresh->fetch())]);
 }

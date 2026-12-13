@@ -39,6 +39,11 @@
                     <label>GitHub 仓库（APP 会优先读取这里的 Releases）</label>
                     <input type="text" name="update_github_repo" value="{{ $config['update_github_repo'] }}" placeholder="owner/repo">
                 </div>
+                <div class="field">
+                    <label>协议版本（只有修改这里才会让用户重新确认协议）</label>
+                    <input type="text" name="agreement_version" value="{{ $config['agreement_version'] }}" placeholder="1">
+                    <div class="hint">修改协议内容后把版本号 +1，APP 下次启动会重新弹出协议页；APP 升级或普通重装不会重复弹出</div>
+                </div>
                 <p class="muted" style="line-height:1.7;">
                     APP 启动时优先检测 GitHub 最新 Release（tag 形如 v1.1.0，附件为 APK），
                     检测不到或新版本低于这里配置的版本时，再使用上面的后台更新配置。

@@ -90,6 +90,11 @@ function api_source_detail(int $id): void
     $item = source_public($rows[0], true);
     $item['is_owner'] = $isOwner;
     $item['purchased'] = $isOwner || source_paid_by($viewerId, $id);
+    $vipDiscount = vip_discount_percent((int)($viewer['vip_level'] ?? 0));
+    $item['vip_discount'] = (int)$item['price'] > 0 ? $vipDiscount : 0;
+    $item['vip_price'] = $item['vip_discount'] > 0
+        ? max(1, (int)floor((int)$item['price'] * (100 - $vipDiscount) / 100))
+        : (int)$item['price'];
     json_ok(['source' => $item]);
 }
 

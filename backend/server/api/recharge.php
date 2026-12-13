@@ -217,16 +217,28 @@ function recharge_credit(int $orderId, int $adminId = 0, string $remark = ''): b
     }
     $userId = (int)$order['user_id'];
     $total = (int)$order['coin'] + (int)$order['bonus'];
-    db()->prepare('UPDATE users SET coin = coin + ? WHERE id = ?')->execute([$total, $userId]);
+    $vipStmt = db()->prepare('SELECT vip_level FROM users WHERE id = ? LIMIT 1');
+    $vipStmt->execute([$userId]);
+    $vipLevel = (int)($vipStmt->fetch()['vip_level'] ?? 0);
+    $vipBonus = (int)round($total * vip_recharge_percent($vipLevel) / 100);
+    $credit = $total + $vipBonus;
+    db()->prepare('UPDATE users SET coin = coin + ? WHERE id = ?')->execute([$credit, $userId]);
     $stmt = db()->prepare('SELECT coin FROM users WHERE id = ? LIMIT 1');
     $stmt->execute([$userId]);
     $balance = (int)($stmt->fetch()['coin'] ?? 0);
-    coin_log($userId, 'recharge', '充值到账 ' . $order['order_no'] . ' +' . $total, $total, $balance);
+    coin_log(
+        $userId,
+        'recharge',
+        '充值到账 ' . $order['order_no'] . ' +' . $credit . ($vipBonus > 0 ? '（VIP 加赠 +' . $vipBonus . '）' : ''),
+        $credit,
+        $balance
+    );
     notify(
         $userId,
         'coin',
-        '充值到账 +' . $total . ' 回生点',
-        '订单 ' . $order['order_no'] . ' · ' . $order['title'] . '，当前余额 ' . $balance,
+        '充值到账 +' . $credit . ' 回生点',
+        '订单 ' . $order['order_no'] . ' · ' . $order['title']
+            . ($vipBonus > 0 ? '，VIP 加赠 +' . $vipBonus : '') . '，当前余额 ' . $balance,
         0,
         0,
         0

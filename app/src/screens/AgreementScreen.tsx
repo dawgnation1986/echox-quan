@@ -5,13 +5,18 @@ import React, { useEffect, useState } from 'react';
 import { ActivityIndicator, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
+import { Api } from '../api';
 import { askNotificationPermissionOnce } from '../notifications';
 import { colors } from '../theme';
 import { useTheme } from '../theme-mode';
 import { Btn, Press } from '../ui';
-import { currentVersionName } from '../update';
+import { currentVersionCode } from '../update';
 
-const AGREED_KEY = 'echox:agreed';
+const AGREED_KEY = 'echox:agreed:version';
+/** 旧版本把 APP 版本号存在这个 key，升级后做一次迁移，避免重复弹协议 */
+const LEGACY_KEY = 'echox:agreed';
+const CACHE_KEY = 'echox:agreement_version';
+const FALLBACK_VERSION = '1';
 
 const sections: { title: string; body: string }[] = [
   {
@@ -32,19 +37,46 @@ const sections: { title: string; body: string }[] = [
   },
 ];
 
-/** 是否已同意当前版本的协议 */
-export async function hasAgreed(): Promise<boolean> {
+/** 已同意的协议版本；旧 key 存的是 APP 版本号，这里迁移一次 */
+async function readAgreedVersion(): Promise<string | null> {
   try {
     const saved = await AsyncStorage.getItem(AGREED_KEY);
-    return !!saved && saved === currentVersionName();
+    if (saved) return saved;
+    const legacy = await AsyncStorage.getItem(LEGACY_KEY);
+    if (legacy) {
+      const version = (await AsyncStorage.getItem(CACHE_KEY)) || FALLBACK_VERSION;
+      await AsyncStorage.setItem(AGREED_KEY, version);
+      return version;
+    }
   } catch {
-    return false;
+    // 读取失败按未同意处理
+  }
+  return null;
+}
+
+/** 云端协议版本；离线时退回本地缓存，再退回内置版本 */
+async function fetchAgreementVersion(): Promise<string> {
+  try {
+    const info = await Api.appVersion(currentVersionCode());
+    const version = String(info.agreement_version || '').trim();
+    if (version) {
+      await AsyncStorage.setItem(CACHE_KEY, version).catch(() => undefined);
+      return version;
+    }
+  } catch {
+    // 离线时使用缓存
+  }
+  try {
+    return (await AsyncStorage.getItem(CACHE_KEY)) || FALLBACK_VERSION;
+  } catch {
+    return FALLBACK_VERSION;
   }
 }
 
 /**
- * 首次启动的协议页：未同意时全屏展示协议摘要，同意后写入本地标记并渲染 children；
- * 已同意过则直接渲染 children。
+ * 协议页：只有两种情况会弹出——首次安装（本地没有同意记录），
+ * 或者云端协议版本号变化（后台「协议版本」被修改）。
+ * APP 升级不会重置本地记录，因此不会再反复弹协议。
  */
 export function AgreementGate({ children }: { children: React.ReactNode }) {
   const insets = useSafeAreaInsets();
@@ -55,13 +87,19 @@ export function AgreementGate({ children }: { children: React.ReactNode }) {
 
   useEffect(() => {
     let alive = true;
-    hasAgreed()
-      .then((ok) => {
-        if (alive) setScreen(ok ? 'done' : 'gate');
-      })
-      .catch(() => {
-        if (alive) setScreen('gate');
-      });
+    (async () => {
+      const agreed = await readAgreedVersion();
+      if (!alive) return;
+      if (!agreed) {
+        setScreen('gate');
+        return;
+      }
+      setScreen('done');
+      // 已同意过：后台比对云端协议版本，只有协议更新才重新弹出
+      const version = await fetchAgreementVersion();
+      if (!alive) return;
+      if (version !== agreed) setScreen('gate');
+    })();
     return () => {
       alive = false;
     };
@@ -69,7 +107,8 @@ export function AgreementGate({ children }: { children: React.ReactNode }) {
 
   const agree = async () => {
     try {
-      await AsyncStorage.setItem(AGREED_KEY, currentVersionName());
+      const version = await fetchAgreementVersion();
+      await AsyncStorage.setItem(AGREED_KEY, version);
     } catch {
       // 写入失败也放行，避免卡在协议页
     }

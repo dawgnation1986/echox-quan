@@ -21,6 +21,7 @@ const menuGroups: { title: string; items: { key: string; label: string; icon: Ic
   {
     title: '我的',
     items: [
+      { key: 'Vip', label: '会员中心', icon: 'diamond-outline' },
       { key: 'EditProfile', label: '个人中心', icon: 'person-outline' },
       { key: 'MySources', label: '我的源码', icon: 'cube-outline' },
       { key: 'myhome', label: '我的主页', icon: 'globe-outline' },

@@ -284,13 +284,19 @@ function api_source_buy(int $id): void
     if (!$source) {
         json_fail('源码不存在', 404, 404);
     }
-    $price = (int)$source['price'];
-    if ($price <= 0) {
+    $originPrice = (int)$source['price'];
+    if ($originPrice <= 0) {
         json_fail('该源码免费');
     }
     if ((int)$source['user_id'] === $uid) {
         json_fail('不能购买自己的源码');
     }
+    $vipLevel = (int)vip_sync_level($uid)['level'];
+    $discountPercent = vip_discount_percent($vipLevel);
+    $price = $discountPercent > 0
+        ? max(1, (int)floor($originPrice * (100 - $discountPercent) / 100))
+        : $originPrice;
+    $saved = $originPrice - $price;
 
     $orderStmt = db()->prepare('SELECT id FROM source_orders WHERE user_id = ? AND source_id = ? LIMIT 1');
     $orderStmt->execute([$uid, $id]);
@@ -340,5 +346,13 @@ function api_source_buy(int $id): void
         $uid
     );
     coin_log($uid, 'source_buy', '购买源码《' . body_preview((string)$source['title'], 24) . '》', -$price, $newCoin);
-    json_ok(['order_id' => $orderId, 'coin' => $newCoin, 'purchased' => true], '购买成功，已解锁下载');
+    json_ok([
+        'order_id' => $orderId,
+        'coin' => $newCoin,
+        'purchased' => true,
+        'price' => $price,
+        'discount' => $saved,
+    ], $saved > 0
+        ? '购买成功，VIP 立减 ' . $saved . ' 回生点'
+        : '购买成功，已解锁下载');
 }

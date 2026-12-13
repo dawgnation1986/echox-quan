@@ -382,6 +382,8 @@ export type SourceItem = {
   favorites: number;
   comments: number;
   price: number;
+  vip_price?: number;
+  vip_discount?: number;
   created_at: string;
   author: User;
   favorited: boolean;
@@ -611,7 +613,35 @@ export type AppVersion = {
   mirror_enabled: boolean;
   mirrors: string[];
   github_repo?: string;
+  agreement_version?: string;
   server_time: string;
+};
+
+export type VipLevelRule = {
+  level: number;
+  growth: number;
+  discount: number;
+  recharge_bonus: number;
+  signin_bonus: number;
+};
+
+export type VipInfo = {
+  level: number;
+  label: string;
+  growth: number;
+  calc_level: number;
+  login_days: number;
+  recharge_amount: number;
+  login_score: number;
+  recharge_score: number;
+  next_level: number | null;
+  next_growth: number | null;
+  progress: number;
+  max_level: number;
+  discount_percent: number;
+  recharge_percent: number;
+  signin_bonus: number;
+  levels: VipLevelRule[];
 };
 
 /* ------------------------------------------------------------------ api */
@@ -645,7 +675,9 @@ export const Api = {
     request('/me/password', { method: 'POST', body: { old_password, new_password } }),
 
   signin: () =>
-    request<{ coin: number; streak: number; user: User }>('/me/signin', { method: 'POST' }),
+    request<{ coin: number; vip_bonus: number; streak: number; user: User }>('/me/signin', { method: 'POST' }),
+
+  vip: () => request<VipInfo>('/vip'),
 
   mySources: (page = 1, per = 10) =>
     request<Paged<SourceItem>>(`/me/sources?page=${page}&per=${per}`),
@@ -703,7 +735,10 @@ export const Api = {
   purchases: () => request<{ list: PurchaseItem[] }>('/purchases'),
 
   buySource: (id: number) =>
-    request<{ order_id: number; coin: number; purchased: boolean }>(`/sources/${id}/buy`, { method: 'POST' }),
+    request<{ order_id: number; coin: number; purchased: boolean; price?: number; discount?: number }>(
+      `/sources/${id}/buy`,
+      { method: 'POST' },
+    ),
 
   userDetail: (id: number) => request<{ user: User }>(`/users/${id}`),
   userWebsites: (id: number) => request<{ list: Site[] }>(`/users/${id}/websites`),

@@ -114,6 +114,9 @@ export function SourceDetailScreen() {
   // 免费源码、已购买、作者本人 → 直接下载；付费未购买 → 走购买流程
   const needsBuy = !!source && source.price > 0 && !source.purchased && !source.is_owner;
   const purchased = !!source?.purchased;
+  // VIP 折扣价由接口按等级计算，未登录或非会员时等于原价
+  const payPrice = source ? source.vip_price ?? source.price : 0;
+  const vipSaved = source ? Math.max(0, source.price - payPrice) : 0;
 
   const openBuy = () => {
     if (!user) return navigation.navigate('Login');
@@ -132,7 +135,9 @@ export function SourceDetailScreen() {
       setSource({ ...source, purchased: true });
       applyUser({ ...user, coin: data.coin });
       setBuyOpen(false);
-      toast.show('购买成功，可立即下载');
+      toast.show(data.discount && data.discount > 0
+        ? `购买成功，VIP 立减 ${data.discount} 回生点`
+        : '购买成功，可立即下载');
     } catch (error) {
       toast.show(error instanceof ApiError ? error.message : '购买失败');
     } finally {
@@ -277,8 +282,13 @@ export function SourceDetailScreen() {
                 {source.price > 0 ? (
                   <View style={[styles.versionChip, { backgroundColor: purchased ? '#ecfdf5' : '#fff7ed' }]}>
                     <Text style={[styles.versionText, { color: purchased ? '#047857' : '#c2410c' }]}>
-                      {source.price} 回生点
+                      {payPrice} 回生点
                     </Text>
+                  </View>
+                ) : null}
+                {vipSaved > 0 ? (
+                  <View style={[styles.versionChip, { backgroundColor: '#fef3c7' }]}>
+                    <Text style={[styles.versionText, { color: '#b45309' }]}>VIP 立减 {vipSaved}</Text>
                   </View>
                 ) : null}
                 {purchased && source.price > 0 ? (
@@ -463,7 +473,7 @@ export function SourceDetailScreen() {
               color={colors.white}
             />
             <Text style={styles.downloadText}>
-              {needsBuy ? `购买源码 · ${source.price} 回生点` : '下载源码'}
+              {needsBuy ? `购买源码 · ${payPrice} 回生点` : '下载源码'}
             </Text>
           </View>
         </Press>
@@ -486,13 +496,19 @@ export function SourceDetailScreen() {
                 <Text style={styles.buyRowLabel}>源码价格</Text>
                 <Text style={styles.buyRowValue}>{source.price} 回生点</Text>
               </View>
+              {vipSaved > 0 ? (
+                <View style={styles.buyRow}>
+                  <Text style={styles.buyRowLabel}>VIP 折扣</Text>
+                  <Text style={[styles.buyRowValue, { color: '#047857' }]}>-{vipSaved} 回生点</Text>
+                </View>
+              ) : null}
               <View style={styles.buyRow}>
                 <Text style={styles.buyRowLabel}>当前余额</Text>
                 <Text style={styles.buyRowValue}>{user?.coin ?? 0} 回生点</Text>
               </View>
               <View style={styles.buyRow}>
                 <Text style={styles.buyRowLabel}>购买后余额</Text>
-                <Text style={styles.buyRowValueStrong}>{(user?.coin ?? 0) - source.price} 回生点</Text>
+                <Text style={styles.buyRowValueStrong}>{(user?.coin ?? 0) - payPrice} 回生点</Text>
               </View>
             </View>
             <Press onPress={confirmBuy} disabled={buying}>
@@ -500,7 +516,7 @@ export function SourceDetailScreen() {
                 {buying ? (
                   <ActivityIndicator size="small" color={colors.white} />
                 ) : (
-                  <Text style={styles.buyConfirmText}>确认购买 · {source.price} 回生点</Text>
+                  <Text style={styles.buyConfirmText}>确认购买 · {payPrice} 回生点</Text>
                 )}
               </View>
             </Press>

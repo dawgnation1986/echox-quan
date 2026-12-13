@@ -38,6 +38,7 @@ import { SettingsScreen } from './screens/SettingsScreen';
 import { ShopScreen } from './screens/ShopScreen';
 import { SourceDetailScreen } from './screens/SourceDetailScreen';
 import { UserProfileScreen } from './screens/UserProfileScreen';
+import { VipScreen } from './screens/VipScreen';
 import { WebsitesScreen } from './screens/WebsitesScreen';
 import { colors, shadow } from './theme';
 import { useTheme } from './theme-mode';
@@ -73,6 +74,7 @@ export type RootStackParamList = {
   Notifications: undefined;
   EditProfile: undefined;
   UserProfile: { id: number };
+  Vip: undefined;
   Legal: { doc?: 'about' | 'terms' | 'privacy' } | undefined;
   Debug: undefined;
 };
@@ -260,6 +262,7 @@ export function AppNavigator() {
         <Stack.Screen name="Notifications" component={NotificationsScreen} options={{ animation: 'fade_from_bottom' }} />
         <Stack.Screen name="EditProfile" component={EditProfileScreen} />
         <Stack.Screen name="UserProfile" component={UserProfileScreen} />
+        <Stack.Screen name="Vip" component={VipScreen} />
         <Stack.Screen name="Legal" component={LegalScreen} />
         <Stack.Screen name="Debug" component={DebugScreen} />
       </Stack.Navigator>

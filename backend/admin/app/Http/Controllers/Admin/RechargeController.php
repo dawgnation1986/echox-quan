@@ -146,8 +146,12 @@ class RechargeController extends Controller
         $total = (int)$order->coin + (int)$order->bonus;
         $adminId = (int)$request->session()->get('admin_id');
         $remark = mb_substr(trim((string)$request->input('remark', '')), 0, 200);
+        // VIP 充值加赠：每级 1%，最高 9%
+        $vipLevel = (int)(DB::table('users')->where('id', $order->user_id)->value('vip_level') ?? 0);
+        $vipBonus = (int)round($total * min(9, max(0, $vipLevel)) / 100);
+        $credit = $total + $vipBonus;
 
-        DB::transaction(function () use ($id, $order, $total, $adminId, $remark) {
+        DB::transaction(function () use ($id, $order, $credit, $vipBonus, $adminId, $remark) {
             $updated = DB::table('recharge_orders')
                 ->where('id', $id)
                 ->where('status', 0)
@@ -160,13 +164,13 @@ class RechargeController extends Controller
             if ($updated < 1) {
                 return;
             }
-            DB::table('users')->where('id', $order->user_id)->increment('coin', $total);
+            DB::table('users')->where('id', $order->user_id)->increment('coin', $credit);
             $balance = (int)(DB::table('users')->where('id', $order->user_id)->value('coin') ?? 0);
             DB::table('coin_logs')->insert([
                 'user_id' => $order->user_id,
                 'type' => 'recharge',
-                'title' => mb_substr('充值到账 ' . $order->order_no . ' +' . $total, 0, 120),
-                'amount' => $total,
+                'title' => mb_substr('充值到账 ' . $order->order_no . ' +' . $credit . ($vipBonus > 0 ? '（VIP 加赠 +' . $vipBonus . '）' : ''), 0, 120),
+                'amount' => $credit,
                 'balance' => $balance,
                 'created_at' => now(),
             ]);
@@ -174,8 +178,8 @@ class RechargeController extends Controller
                 'user_id' => $order->user_id,
                 'actor_id' => 0,
                 'type' => 'coin',
-                'title' => mb_substr('充值到账 +' . $total . ' 回生点', 0, 80),
-                'content' => mb_substr('订单 ' . $order->order_no . ' · ' . $order->title . '，当前余额 ' . $balance, 0, 255),
+                'title' => mb_substr('充值到账 +' . $credit . ' 回生点', 0, 80),
+                'content' => mb_substr('订单 ' . $order->order_no . ' · ' . $order->title . ($vipBonus > 0 ? '，VIP 加赠 +' . $vipBonus : '') . '，当前余额 ' . $balance, 0, 255),
                 'source_id' => 0,
                 'comment_id' => 0,
                 'order_id' => 0,
@@ -184,8 +188,8 @@ class RechargeController extends Controller
             ]);
         });
 
-        $this->logAction($request, '充值到账', $order->order_no . ' +' . $total);
-        return back()->with('ok', '已确认到账，用户回生点 +' . $total);
+        $this->logAction($request, '充值到账', $order->order_no . ' +' . $credit);
+        return back()->with('ok', '已确认到账，用户回生点 +' . $credit . ($vipBonus > 0 ? '（含 VIP 加赠 +' . $vipBonus . '）' : ''));
     }
 
     public function orderCancel(Request $request, int $id)

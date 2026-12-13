@@ -106,6 +106,7 @@ function api_notification_delete(): void
         'mirror_enabled' => app_config('mirror_enabled', '1') === '1',
         'mirrors' => $mirrors,
         'github_repo' => app_config('update_github_repo', 'dawgnation1986/echox-quan'),
+        'agreement_version' => app_config('agreement_version', '1'),
         'server_time' => date('Y-m-d H:i:s'),
     ]);
 }

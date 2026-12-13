@@ -16,6 +16,7 @@ require __DIR__ . '/api/service_chat.php';
 require __DIR__ . '/api/misc.php';
 require __DIR__ . '/api/recharge.php';
 require __DIR__ . '/api/notify.php';
+require __DIR__ . '/api/vip.php';
 
 header('Access-Control-Allow-Origin: *');
 header('Access-Control-Allow-Headers: Content-Type, Authorization, X-Requested-With');
@@ -75,6 +76,7 @@ $routes = [
     ['POST', '/me/avatar', 'api_me_avatar'],
     ['POST', '/me/password', 'api_me_password'],
     ['POST', '/me/signin', 'api_me_signin'],
+    ['GET', '/vip', 'api_vip_info'],
     ['GET', '/me/sources', 'api_me_sources'],
     ['GET', '/me/favorites', 'api_favorite_list'],
     ['GET', '/me/orders', 'api_order_list'],

@@ -97,6 +97,7 @@ class SystemController extends Controller
             'service_link' => $this->configGet('service_link', ''),
             'service_notice' => $this->configGet('service_notice', ''),
             'service_user_id' => $this->configGet('service_user_id', '1'),
+            'agreement_version' => $this->configGet('agreement_version', '1'),
         ];
         $mirrors = json_decode($config['mirror_urls'], true);
         $mirrorText = is_array($mirrors) ? implode("\n", $mirrors) : '';
@@ -147,6 +148,9 @@ class SystemController extends Controller
             $this->configSet('api_base', $apiBase);
             $this->logAction($request, '修改接口地址', $apiBase !== '' ? $apiBase : '留空，回退到默认接口地址');
         }
+
+        $agreementVersion = preg_replace('/[^0-9A-Za-z._-]/', '', trim((string)$request->input('agreement_version', '1')));
+        $this->configSet('agreement_version', $agreementVersion !== '' ? $agreementVersion : '1');
 
         $this->logAction($request, '修改更新与镜像设置');
         return back()->with('ok', '设置已保存，APP 下次检查更新时生效');

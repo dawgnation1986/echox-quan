@@ -7,6 +7,8 @@ function api_me(): void
 {
     $user = require_user();
     $uid = (int)$user['id'];
+    vip_mark_login($uid);
+    vip_sync_level($uid);
     $stat = function (string $sql) use ($uid): int {
         $stmt = db()->prepare($sql);
         $stmt->execute([$uid]);
@@ -126,17 +128,25 @@ function api_me_signin(): void
     }
     $yesterday = date('Y-m-d', strtotime('-1 day'));
     $streak = ($user['last_signin'] ?? '') === $yesterday ? ((int)$user['sign_streak'] + 1) : 1;
-    $coin = 5 + min($streak, 10);
+    $vipBonus = vip_signin_bonus((int)($user['vip_level'] ?? 0));
+    $coin = 5 + min($streak, 10) + $vipBonus;
     db()->prepare('UPDATE users SET last_signin = ?, sign_streak = ?, coin = coin + ?, heat = heat + 2 WHERE id = ?')
         ->execute([$today, $streak, $coin, (int)$user['id']]);
-    coin_log((int)$user['id'], 'signin', '每日签到 · 连续 ' . $streak . ' 天', $coin, (int)$user['coin'] + $coin);
+    coin_log(
+        (int)$user['id'],
+        'signin',
+        '每日签到 · 连续 ' . $streak . ' 天' . ($vipBonus > 0 ? ' · VIP 加成 +' . $vipBonus : ''),
+        $coin,
+        (int)$user['coin'] + $coin
+    );
     $stmt = db()->prepare('SELECT * FROM users WHERE id = ?');
     $stmt->execute([(int)$user['id']]);
     json_ok([
         'coin' => $coin,
+        'vip_bonus' => $vipBonus,
         'streak' => $streak,
         'user' => user_self($stmt->fetch()),
-    ], '签到成功，获得 ' . $coin . ' 回生点');
+    ], '签到成功，获得 ' . $coin . ' 回生点' . ($vipBonus > 0 ? '（VIP 加成 +' . $vipBonus . '）' : ''));
 }
 
 function api_me_sources(): void
