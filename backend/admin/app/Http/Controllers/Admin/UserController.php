@@ -106,12 +106,22 @@ class UserController extends Controller
         $user = DB::table('users')->where('id', $id)->first();
         abort_if(!$user, 404);
 
+        $coin = (int)$request->input('coin');
+        $heat = (int)$request->input('heat');
+        // 数值超出数据库 int 范围会直接抛 SQLSTATE 22003（500），这里先挡掉
+        if ($coin < 0 || $coin > 2147483647) {
+            return back()->with('err', '回生点需在 0 ~ 2147483647 之间')->withInput();
+        }
+        if ($heat < 0 || $heat > 2147483647) {
+            return back()->with('err', '人气值需在 0 ~ 2147483647 之间')->withInput();
+        }
+
         $data = [
             'nickname' => mb_substr(trim((string)$request->input('nickname')), 0, 20),
             'email' => mb_substr(trim((string)$request->input('email')), 0, 80),
             'bio' => mb_substr(trim((string)$request->input('bio')), 0, 100),
-            'coin' => max(0, (int)$request->input('coin')),
-            'heat' => max(0, (int)$request->input('heat')),
+            'coin' => $coin,
+            'heat' => $heat,
             'vip_level' => max(0, min(9, (int)$request->input('vip_level'))),
             'status' => (int)$request->input('status') === 1 ? 1 : 0,
         ];
@@ -134,6 +144,9 @@ class UserController extends Controller
             return back()->with('err', '请填写调整数量（正数增加，负数扣减）');
         }
         $next = max(0, (int)$user->coin + $delta);
+        if ($next > 2147483647) {
+            return back()->with('err', '调整后余额超出上限（2147483647），请减小调整数量');
+        }
         DB::table('users')->where('id', $id)->update(['coin' => $next]);
 
         $this->pushNotify(

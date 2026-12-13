@@ -145,6 +145,92 @@ class ServiceController extends Controller
         ));
     }
 
+    /** 工作台轮询：只返回新消息和未读数，前端直接追加，不用整页刷新 */
+    public function feed(Request $request)
+    {
+        $sessionId = (int)$request->query('session', 0);
+        $afterId = (int)$request->query('after_id', 0);
+
+        $unread = [];
+        foreach (DB::table('service_sessions')->limit(200)->get(['id', 'service_unread']) as $s) {
+            $unread[(string)$s->id] = (int)$s->service_unread;
+        }
+
+        $session = $sessionId > 0 ? DB::table('service_sessions')->where('id', $sessionId)->first() : null;
+        if (!$session) {
+            return response()->json(['ok' => 1, 'items' => [], 'unread' => $unread]);
+        }
+
+        $chatUser = DB::table('users')->where('id', $session->user_id)->first();
+        $chatName = $chatUser ? ($chatUser->nickname ?: $chatUser->username) : ('用户#' . $session->user_id);
+        $chatAvatar = $chatUser ? $this->uploadUrl((string)$chatUser->avatar) : '';
+
+        // 打开着的会话视为已读
+        DB::table('service_messages')
+            ->where('session_id', $sessionId)
+            ->where('from_id', $session->user_id)
+            ->whereNull('read_at')
+            ->update(['read_at' => now()]);
+        DB::table('service_sessions')->where('id', $sessionId)->update(['service_unread' => 0]);
+        $unread[(string)$sessionId] = 0;
+
+        $agentId = (int)$session->service_id > 0 ? (int)$session->service_id : $this->serviceUserId();
+        $agent = $agentId > 0 ? DB::table('users')->where('id', $agentId)->first() : null;
+
+        $rows = DB::table('service_messages')
+            ->where('session_id', $sessionId)
+            ->where('id', '>', $afterId)
+            ->orderBy('id')
+            ->limit(50)
+            ->get();
+
+        $senderIds = $rows->pluck('from_id')->unique()->values()->all();
+        $senders = [];
+        if ($senderIds) {
+            foreach (DB::table('users')->whereIn('id', $senderIds)->get(['id', 'nickname', 'username', 'avatar']) as $u) {
+                $senders[(int)$u->id] = [
+                    'name' => $u->nickname ?: $u->username,
+                    'avatar' => $this->uploadUrl((string)$u->avatar),
+                ];
+            }
+        }
+
+        $items = [];
+        foreach ($rows as $msg) {
+            $dt = \Carbon\Carbon::parse($msg->created_at);
+            $mine = (int)$msg->from_id !== (int)$session->user_id;
+            $sender = $senders[(int)$msg->from_id] ?? [];
+            $name = $sender['name'] ?? ($mine ? ($agent ? ($agent->nickname ?: $agent->username) : '客服') : $chatName);
+            $avatar = $mine
+                ? (string)($sender['avatar'] ?? '')
+                : $chatAvatar;
+
+            $html = '<div class="svc-msg ' . ($mine ? 'out' : 'in') . '">'
+                . '<div class="svc-msg-ava">'
+                . ($avatar !== '' ? '<img src="' . e($avatar) . '" alt="">' : e(mb_substr($name, 0, 1)))
+                . '</div><div class="svc-msg-body">'
+                . ($msg->msg_type === 'order'
+                    ? '<div class="svc-order-msg"><div class="t">订单信息</div><div class="c">' . nl2br(e($msg->content)) . '</div></div>'
+                    : '<div class="svc-bubble">' . nl2br(e($msg->content)) . '</div>')
+                . '<div class="svc-msg-time">' . $dt->format('H:i') . '</div>'
+                . '</div></div>';
+
+            $items[] = [
+                'id' => (int)$msg->id,
+                'day' => $dt->format('Y-m-d'),
+                'day_label' => $dt->isToday() ? '今天' : ($dt->isYesterday() ? '昨天' : $dt->format('Y年m月d日')),
+                'html' => $html,
+            ];
+        }
+
+        return response()->json([
+            'ok' => 1,
+            'items' => $items,
+            'unread' => $unread,
+            'agent_name' => $agent ? ($agent->nickname ?: $agent->username) : '',
+        ]);
+    }
+
     public function reply(Request $request)
     {
         $serviceId = $this->serviceUserId();

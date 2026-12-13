@@ -60,6 +60,7 @@ Route::prefix('admin')->middleware('admin.auth')->name('admin.')->group(function
     Route::post('/feedbacks/{id}/reply', [ContentController::class, 'feedbackReply'])->name('feedbacks.reply')->whereNumber('id');
 
     Route::get('/service', [ServiceController::class, 'index'])->name('service');
+    Route::get('/service/feed', [ServiceController::class, 'feed'])->name('service.feed');
     Route::post('/service/reply', [ServiceController::class, 'reply'])->name('service.reply');
     Route::post('/service/account', [ServiceController::class, 'account'])->name('service.account');
     Route::post('/service/accounts', [ServiceController::class, 'accountStore'])->name('service.accounts.store');

@@ -217,6 +217,7 @@
             <div class="svc-items">
                 @forelse ($sessions as $row)
                     <a class="svc-item {{ (int)$row->id === $sessionId ? 'active' : '' }}"
+                       data-session="{{ $row->id }}"
                        href="/admin/service?session={{ $row->id }}{{ $keyword !== '' ? '&keyword=' . urlencode($keyword) : '' }}{{ $status !== '' ? '&status=' . urlencode($status) : '' }}">
                         <div class="svc-ava">
                             @if (!empty($row->avatar_url))
@@ -275,7 +276,7 @@
                             <span>用户 ID {{ $chatSession->user_id }}</span>
                             @if ($serviceUser)
                                 <span>·</span>
-                                <span>当前接待 {{ $chatServiceName !== '' ? $chatServiceName : ($serviceUser->nickname ?: $serviceUser->username) }}</span>
+                                <span id="svcAgent">当前接待 {{ $chatServiceName !== '' ? $chatServiceName : ($serviceUser->nickname ?: $serviceUser->username) }}</span>
                             @endif
                         </div>
                     </div>
@@ -291,7 +292,7 @@
                     </div>
                 </div>
 
-                <div class="svc-msgs" id="svcMsgs">
+                <div class="svc-msgs" id="svcMsgs" data-session="{{ $chatSession->id }}">
                     @php $lastDate = ''; @endphp
                     @forelse ($messages as $msg)
                         @php
@@ -304,12 +305,12 @@
                             $senderAvatar = $sender['avatar'] ?? '';
                         @endphp
                         @if ($day !== $lastDate)
-                            <div class="svc-day">
+                            <div class="svc-day" data-day="{{ $day }}">
                                 {{ $dt->isToday() ? '今天' : ($dt->isYesterday() ? '昨天' : $dt->format('Y年m月d日')) }}
                             </div>
                             @php $lastDate = $day; @endphp
                         @endif
-                        <div class="svc-msg {{ $mine ? 'out' : 'in' }}">
+                        <div class="svc-msg {{ $mine ? 'out' : 'in' }}" data-id="{{ $msg->id }}">
                             <div class="svc-msg-ava">
                                 @if ($mine)
                                     @if ($senderAvatar !== '')
@@ -469,6 +470,94 @@
             }
             var box = document.getElementById('svcMsgs');
             if (box) { box.scrollTop = box.scrollHeight; }
+
+            // 每 3 秒拉一次：有会话时追加新消息，列表页更新未读小红点
+            var sessionId = box ? box.getAttribute('data-session') : '';
+            var agentEl = document.getElementById('svcAgent');
+            var lastId = 0;
+            var lastDay = '';
+            if (box) {
+                box.querySelectorAll('.svc-msg[data-id]').forEach(function (el) {
+                    lastId = Math.max(lastId, parseInt(el.getAttribute('data-id'), 10) || 0);
+                });
+                var days = box.querySelectorAll('.svc-day[data-day]');
+                if (days.length) { lastDay = days[days.length - 1].getAttribute('data-day'); }
+            }
+
+            function nearBottom() {
+                return !box || box.scrollHeight - box.scrollTop - box.clientHeight < 100;
+            }
+            function hintNewSession() {
+                if (document.getElementById('svcNewHint')) { return; }
+                var list = document.querySelector('.svc-items');
+                if (!list) { return; }
+                var hint = document.createElement('a');
+                hint.id = 'svcNewHint';
+                hint.href = window.location.href;
+                hint.textContent = '有新会话，点击刷新';
+                hint.style.cssText = 'display:block;margin:8px 12px;padding:7px 10px;border-radius:8px;background:#eef4ff;color:#1d4ed8;font-size:12px;font-weight:700;text-align:center;';
+                list.parentNode.insertBefore(hint, list);
+            }
+                function paintUnread(map) {
+                    Object.keys(map).forEach(function (id) {
+                        var item = document.querySelector('.svc-item[data-session="' + id + '"]');
+                        if (!item) { return; }
+                        var badge = item.querySelector('.svc-unread');
+                        var n = parseInt(map[id], 10) || 0;
+                        if (n > 0) {
+                            if (!badge) {
+                                badge = document.createElement('span');
+                                badge.className = 'svc-unread';
+                                badge.style.alignSelf = 'center';
+                                item.appendChild(badge);
+                            }
+                            badge.textContent = n > 99 ? '99+' : String(n);
+                        } else if (badge) {
+                            badge.parentNode.removeChild(badge);
+                        }
+                    });
+                }
+            function tick() {
+                if (document.hidden) { return; }
+                fetch('/admin/service/feed?session=' + encodeURIComponent(sessionId) + '&after_id=' + lastId, {
+                    headers: { 'Accept': 'application/json' },
+                    credentials: 'same-origin'
+                }).then(function (r) { return r.json(); }).then(function (d) {
+                    if (!d || !d.ok) { return; }
+                    if (d.unread) {
+                        paintUnread(d.unread);
+                        if (!box) {
+                            // 列表页：出现了页面上还没有的会话，提示刷新
+                            var missing = Object.keys(d.unread).some(function (id) {
+                                return !document.querySelector('.svc-item[data-session="' + id + '"]');
+                            });
+                            if (missing) { hintNewSession(); }
+                        }
+                    }
+                    if (d.agent_name && agentEl) { agentEl.textContent = '当前接待 ' + d.agent_name; }
+                    if (!box || !d.items || !d.items.length) { return; }
+                    var stick = nearBottom();
+                    d.items.forEach(function (it) {
+                        if (it.day !== lastDay) {
+                            var day = document.createElement('div');
+                            day.className = 'svc-day';
+                            day.setAttribute('data-day', it.day);
+                            day.textContent = it.day_label;
+                            box.appendChild(day);
+                            lastDay = it.day;
+                        }
+                        var tmp = document.createElement('div');
+                        tmp.innerHTML = it.html;
+                        if (tmp.firstElementChild) { box.appendChild(tmp.firstElementChild); }
+                        lastId = Math.max(lastId, it.id);
+                    });
+                    if (stick) { box.scrollTop = box.scrollHeight; }
+                }).catch(function () {});
+            }
+            setInterval(tick, 3000);
+            document.addEventListener('visibilitychange', function () {
+                if (!document.hidden) { tick(); }
+            });
             document.querySelectorAll('.svc-inputrow textarea').forEach(function (ta) {
                 ta.addEventListener('keydown', function (e) {
                     if ((e.ctrlKey || e.metaKey) && e.key === 'Enter') {
