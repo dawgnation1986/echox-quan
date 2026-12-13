@@ -69,6 +69,65 @@ function service_session_owned(int $sessionId, int $uid): array
     return $session;
 }
 
+/** 取（或创建）某个用户的总对话会话 */
+function service_general_session(int $uid, int $serviceId): ?array
+{
+    if ($uid <= 0 || $serviceId <= 0 || $uid === $serviceId) {
+        return null;
+    }
+    $stmt = db()->prepare('SELECT * FROM service_sessions WHERE user_id = ? AND session_key = ? LIMIT 1');
+    $stmt->execute([$uid, 'general']);
+    $session = $stmt->fetch();
+    if ($session) {
+        return $session;
+    }
+    try {
+        db()->prepare(
+            'INSERT INTO service_sessions (user_id, service_id, session_key, order_id, title, last_message, last_at, created_at)
+             VALUES (?,?,?,0,?,"",NOW(),NOW())'
+        )->execute([$uid, $serviceId, 'general', '在线咨询']);
+    } catch (Throwable $e) {
+        // 并发创建撞唯一键时忽略，下面再查一次
+    }
+    $stmt->execute([$uid, 'general']);
+    $session = $stmt->fetch();
+    return $session ?: null;
+}
+
+/**
+ * 旧版 APP 的「联系客服」走的是私信接口，这里把私信桥接进总对话，
+ * 保证老版本发来的消息在后台客服工作台里能看到，历史记录也不会丢。
+ */
+function service_bridge_dm(int $fromId, int $toId, string $content): void
+{
+    $account = service_account();
+    if (!$account) {
+        return;
+    }
+    $serviceId = (int)$account['id'];
+    if ($fromId !== $serviceId && $toId !== $serviceId) {
+        return;
+    }
+    $uid = $fromId === $serviceId ? $toId : $fromId;
+    $session = service_general_session($uid, $serviceId);
+    if (!$session) {
+        return;
+    }
+    $content = trim($content);
+    if ($content === '') {
+        return;
+    }
+    db()->prepare(
+        'INSERT INTO service_messages (session_id, from_id, to_id, content, msg_type, order_id, created_at)
+         VALUES (?,?,?,?,"text",0,NOW())'
+    )->execute([(int)$session['id'], $fromId, $toId, $content]);
+
+    $unreadField = $fromId === $serviceId ? 'user_unread' : 'service_unread';
+    db()->prepare(
+        'UPDATE service_sessions SET last_message = ?, last_at = NOW(), service_id = ?, ' . $unreadField . ' = ' . $unreadField . ' + 1 WHERE id = ?'
+    )->execute([body_preview($content, 80), $serviceId, (int)$session['id']]);
+}
+
 function service_mark_user_read(int $sessionId, int $uid): void
 {
     db()->prepare('UPDATE service_messages SET read_at = NOW() WHERE session_id = ? AND from_id <> ? AND read_at IS NULL')

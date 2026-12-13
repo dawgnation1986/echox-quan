@@ -47,7 +47,18 @@ class UserController extends Controller
             $avatarUrls[$row->id] = $this->uploadUrl((string)$row->avatar);
         }
 
-        return view('admin.users.index', compact('rows', 'pager', 'keyword', 'status', 'sourceCounts', 'avatarUrls'));
+        // 客服账号标记：app_config.service_accounts 保存客服用户 id
+        $serviceIds = array_filter(array_map('intval', explode(',', (string)$this->configGet('service_accounts', ''))));
+        $currentServiceId = (int)$this->configGet('service_user_id', '0');
+        if ($currentServiceId > 0) {
+            $serviceIds[] = $currentServiceId;
+        }
+        $serviceIds = array_values(array_unique($serviceIds));
+        $serviceAccounts = empty($serviceIds)
+            ? collect()
+            : DB::table('users')->whereIn('id', $serviceIds)->orderBy('id')->get(['id', 'username', 'nickname']);
+
+        return view('admin.users.index', compact('rows', 'pager', 'keyword', 'status', 'sourceCounts', 'avatarUrls', 'serviceIds', 'currentServiceId', 'serviceAccounts'));
     }
 
     public function show(int $id)

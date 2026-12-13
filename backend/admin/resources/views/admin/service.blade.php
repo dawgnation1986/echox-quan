@@ -1,97 +1,205 @@
 @extends('admin.layout')
 
 @section('title', '客服工作台')
-@section('subtitle', '按订单会话隔离 · 按订单号处理售后')
+@section('subtitle', '按订单隔离会话 · 客服账号在「用户管理」里创建')
 
 @section('content')
     <style>
-        .svc-wrap{display:flex;gap:14px;height:calc(100vh - 156px);min-height:560px;align-items:stretch}
-        .svc-sessions{width:290px;flex:0 0 290px;display:flex;flex-direction:column;padding:0;overflow:hidden}
-        .svc-thread{flex:1;display:flex;flex-direction:column;padding:0;overflow:hidden;min-width:0}
-        .svc-side{width:300px;flex:0 0 300px;padding:16px;overflow:auto}
-        .svc-session-head{padding:12px 14px;border-bottom:1px solid var(--line)}
-        .svc-session-head h2{font-size:13px;margin:0 0 8px}
-        .svc-filter{display:flex;gap:6px}
-        .svc-filter input{flex:1;height:32px;border:1px solid var(--line);border-radius:8px;padding:0 9px;font-size:12px}
-        .svc-filter button{height:32px;padding:0 12px;border:0;border-radius:8px;background:var(--blue);color:#fff;font-size:12px;cursor:pointer}
-        .svc-list{flex:1;overflow:auto}
-        .svc-item{display:flex;gap:10px;padding:11px 13px;border-bottom:1px solid var(--line);text-decoration:none;color:inherit}
-        .svc-item:hover{background:#f8fbff}
-        .svc-item.active{background:#eef4ff;box-shadow:inset 3px 0 0 var(--blue)}
-        .svc-avatar{width:36px;height:36px;border-radius:10px;background:#dbe7ff;color:#1d4ed8;display:flex;align-items:center;justify-content:center;font-weight:700;font-size:14px;flex:0 0 36px;overflow:hidden}
-        .svc-avatar img{width:100%;height:100%;object-fit:cover}
+        .svc-shell{
+            display:grid;grid-template-columns:292px minmax(0,1fr) 318px;
+            height:calc(100vh - 132px);min-height:620px;background:#fff;
+            border:1px solid var(--line);border-radius:14px;overflow:hidden;
+            box-shadow:0 10px 30px rgba(15,23,42,.05);
+        }
+        .svc-listpane{display:flex;flex-direction:column;min-width:0;border-right:1px solid var(--line);background:#fbfcff}
+        .svc-chatpane{display:flex;flex-direction:column;min-width:0;background:#f5f7fb}
+        .svc-side{display:flex;flex-direction:column;min-width:0;border-left:1px solid var(--line);background:#fbfcff}
+
+        /* 左侧会话列表 */
+        .svc-pane-head{padding:14px 14px 10px;border-bottom:1px solid var(--line);background:#fff}
+        .svc-pane-title{display:flex;align-items:center;gap:8px;font-size:14px;font-weight:800;color:var(--ink)}
+        .svc-pane-title .svc-dot{width:8px;height:8px;border-radius:50%;background:#22c55e}
+        .svc-pend{margin-left:auto;font-size:10.5px;font-weight:700;color:#b91c1c;background:var(--red-soft);border-radius:999px;padding:2px 8px}
+        .svc-pend.zero{color:var(--muted);background:#f1f5f9}
+        .svc-search{position:relative;margin-top:10px}
+        .svc-search input{
+            width:100%;height:34px;border:1px solid var(--line);border-radius:9px;
+            padding:0 11px 0 30px;font-size:12px;color:var(--ink);background:#f8fafc;outline:none;
+        }
+        .svc-search input:focus{border-color:#b9ceff;background:#fff;box-shadow:0 0 0 3px rgba(37,99,235,.08)}
+        .svc-search .ico{position:absolute;left:10px;top:9px;font-size:12px;color:var(--faint)}
+        .svc-tabs{display:flex;gap:6px;margin-top:10px}
+        .svc-tabs a{
+            flex:1;text-align:center;font-size:11.5px;padding:6px 0;border-radius:8px;
+            color:var(--muted);text-decoration:none;background:#f1f5f9;
+        }
+        .svc-tabs a.on{background:var(--blue);color:#fff;font-weight:700}
+        .svc-items{flex:1;overflow:auto;overscroll-behavior:contain}
+        .svc-item{display:flex;gap:10px;padding:12px 14px;border-bottom:1px solid #eef2f8;text-decoration:none;color:inherit;position:relative}
+        .svc-item:hover{background:#f2f6ff}
+        .svc-item.active{background:#eaf1ff}
+        .svc-item.active::before{content:"";position:absolute;left:0;top:10px;bottom:10px;width:3px;border-radius:0 3px 3px 0;background:var(--blue)}
+        .svc-ava{
+            width:38px;height:38px;flex:0 0 38px;border-radius:12px;overflow:hidden;
+            display:flex;align-items:center;justify-content:center;font-weight:700;font-size:14px;
+            background:#dbe7ff;color:#1d4ed8;
+        }
+        .svc-ava img{width:100%;height:100%;object-fit:cover;display:block}
+        .svc-ava.s{width:32px;height:32px;flex-basis:32px;border-radius:10px;font-size:12px}
         .svc-item-main{flex:1;min-width:0}
         .svc-item-top{display:flex;align-items:center;gap:6px}
-        .svc-item-name{font-size:12.5px;font-weight:700;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-        .svc-item-time{margin-left:auto;font-size:10px;color:#94a3b8;white-space:nowrap}
-        .svc-item-sub{font-size:11px;color:#64748b;margin-top:3px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-        .svc-item-tag{font-size:10px;color:#1d4ed8;background:#eef4ff;padding:0 5px;border-radius:4px;white-space:nowrap}
-        .svc-unread{min-width:17px;height:17px;border-radius:9px;background:#ef4444;color:#fff;font-size:10px;display:flex;align-items:center;justify-content:center;padding:0 5px}
-        .svc-thread-head{display:flex;align-items:center;gap:10px;padding:12px 16px;border-bottom:1px solid var(--line);flex:0 0 auto}
-        .svc-thread-title{font-size:13.5px;font-weight:700}
-        .svc-thread-sub{font-size:11px;color:#94a3b8;margin-top:2px}
-        .svc-order-chip{font-size:11px;color:#1d4ed8;background:#eef4ff;border-radius:6px;padding:3px 8px;max-width:320px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-        .svc-msgs{flex:1;overflow:auto;padding:16px;background:#f7faff;display:flex;flex-direction:column;gap:10px}
-        .svc-msg{max-width:72%;font-size:12.5px;line-height:19px;padding:9px 12px;border-radius:10px;white-space:pre-wrap;word-break:break-word}
-        .svc-msg.in{align-self:flex-start;background:#fff;border:1px solid #e6eefb;color:#0f172a;border-top-left-radius:3px}
-        .svc-msg.out{align-self:flex-end;background:#2563eb;color:#fff;border-top-right-radius:3px}
-        .svc-msg.order{align-self:flex-start;background:#fff;border:1px solid #bcd3ff;color:#0f172a;border-top-left-radius:3px;min-width:240px}
-        .svc-msg.order .svc-msg-label{font-size:10px;color:#1d4ed8;font-weight:700;margin-bottom:4px}
-        .svc-msg-meta{font-size:9.5px;color:#94a3b8;margin-top:3px;text-align:right}
-        .svc-msg.out .svc-msg-meta{color:rgba(255,255,255,.72)}
-        .svc-compose{flex:0 0 auto;border-top:1px solid var(--line);padding:10px 12px;background:#fff}
-        .svc-quick{display:flex;gap:6px;margin-bottom:8px}
-        .svc-quick form{display:inline;margin:0}
-        .svc-quick button{font-size:11px;border:1px solid var(--line);background:#f8fbff;border-radius:6px;padding:4px 9px;cursor:pointer;color:#475569}
-        .svc-quick button:hover{border-color:#bcd3ff;color:#1d4ed8}
-        .svc-compose-row{display:flex;gap:8px;align-items:flex-end}
-        .svc-compose textarea{flex:1;min-height:60px;max-height:130px;border:1px solid var(--line);border-radius:9px;padding:9px 11px;font-size:12.5px;resize:vertical;font-family:inherit}
-        .svc-send{height:38px;padding:0 20px;border:0;border-radius:9px;background:var(--blue);color:#fff;font-size:12.5px;cursor:pointer;font-weight:600}
-        .svc-side h3{font-size:12px;margin:0 0 9px;color:#0f172a}
-        .svc-side .svc-block{border:1px solid var(--line);border-radius:10px;padding:12px;margin-bottom:12px;background:#fff}
-        .svc-kv{display:flex;gap:8px;font-size:11.5px;margin-bottom:7px;line-height:17px}
-        .svc-kv b{flex:0 0 52px;color:#94a3b8;font-weight:500}
-        .svc-kv span{flex:1;color:#334155;word-break:break-all}
-        .svc-empty-thread{flex:1;display:flex;align-items:center;justify-content:center;color:#94a3b8;font-size:12.5px;flex-direction:column;gap:8px}
-        .svc-account{display:flex;align-items:center;gap:8px;padding:7px 0;border-bottom:1px dashed var(--line);font-size:11.5px}
-        .svc-account:last-child{border-bottom:0}
-        .svc-account .cur{font-size:9.5px;color:#047857;background:#e7f7ee;border-radius:4px;padding:1px 5px}
-        .svc-mini{font-size:11px;padding:3px 9px;border-radius:6px;border:1px solid var(--line);background:#fff;cursor:pointer}
-        .svc-account-form{display:flex;flex-direction:column;gap:7px;margin-top:10px}
-        .svc-account-form input{height:32px;border:1px solid var(--line);border-radius:8px;padding:0 9px;font-size:12px}
-        .svc-account-form button{height:32px;border:0;border-radius:8px;background:#0f766e;color:#fff;font-size:12px;cursor:pointer}
-        .svc-flash{font-size:11.5px;padding:8px 12px;border-radius:8px;margin-bottom:10px}
-        .svc-flash.ok{background:#e7f7ee;color:#047857}
-        .svc-flash.err{background:#fdecec;color:#b91c1c}
-        @media (max-width: 1180px){
-            .svc-side{display:none}
-            .svc-sessions{width:250px;flex-basis:250px}
+        .svc-item-name{font-size:13px;font-weight:700;color:var(--ink);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+        .svc-item-time{margin-left:auto;font-size:10px;color:var(--faint);white-space:nowrap}
+        .svc-item-sub{margin-top:4px;font-size:11.5px;color:var(--muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+        .svc-tag{font-size:10px;line-height:1;padding:3px 5px;border-radius:4px;background:var(--blue-soft);color:#1d4ed8;white-space:nowrap}
+        .svc-tag.general{background:var(--green-soft);color:var(--green)}
+        .svc-unread{
+            min-width:18px;height:18px;padding:0 5px;border-radius:9px;background:#ef4444;color:#fff;
+            font-size:10px;font-weight:700;display:flex;align-items:center;justify-content:center;
         }
-        @media (max-width: 860px){
-            .svc-wrap{flex-direction:column;height:auto}
-            .svc-sessions{width:auto;flex-basis:auto;max-height:300px}
-            .svc-thread{min-height:480px}
+        .svc-list-empty{padding:40px 16px;text-align:center;color:var(--faint);font-size:12px;line-height:20px}
+
+        /* 中间聊天区 */
+        .svc-chat-head{
+            display:flex;align-items:center;gap:10px;padding:12px 16px;
+            border-bottom:1px solid var(--line);background:#fff;flex:0 0 auto;
+        }
+        .svc-chat-name{font-size:14px;font-weight:800;color:var(--ink)}
+        .svc-chat-sub{font-size:11px;color:var(--faint);margin-top:3px;display:flex;align-items:center;gap:6px;flex-wrap:wrap}
+        .svc-order-chip{
+            display:inline-flex;align-items:center;gap:5px;font-size:11px;color:#1d4ed8;
+            background:var(--blue-soft);border-radius:6px;padding:4px 8px;max-width:260px;
+            overflow:hidden;text-overflow:ellipsis;white-space:nowrap;text-decoration:none;
+        }
+        .svc-order-chip.general{background:var(--green-soft);color:var(--green)}
+        .svc-head-actions{margin-left:auto;display:flex;align-items:center;gap:8px}
+        .svc-icon-btn{
+            width:32px;height:32px;border:1px solid var(--line);border-radius:9px;background:#fff;
+            display:inline-flex;align-items:center;justify-content:center;color:var(--muted);
+            cursor:pointer;text-decoration:none;font-size:14px;
+        }
+        .svc-icon-btn:hover{border-color:#b9ceff;color:var(--blue)}
+        .svc-back{display:none;align-items:center;gap:4px;font-size:12px;color:var(--muted);text-decoration:none;margin-right:2px}
+
+        .svc-msgs{flex:1;overflow:auto;padding:18px 20px 8px;display:flex;flex-direction:column;gap:14px;overscroll-behavior:contain}
+        .svc-day{align-self:center;font-size:10.5px;color:var(--faint);background:#e9eef7;border-radius:999px;padding:3px 10px}
+        .svc-msg{display:flex;gap:9px;align-items:flex-start;max-width:100%}
+        .svc-msg.out{flex-direction:row-reverse}
+        .svc-msg-body{max-width:min(72%,620px);display:flex;flex-direction:column;gap:4px;min-width:0}
+        .svc-msg.out .svc-msg-body{align-items:flex-end}
+        .svc-bubble{
+            font-size:12.8px;line-height:20px;padding:10px 13px;border-radius:12px;
+            white-space:pre-wrap;word-break:break-word;
+        }
+        .svc-msg.in .svc-bubble{background:#fff;border:1px solid #e8eef8;color:var(--ink);border-top-left-radius:4px}
+        .svc-msg.out .svc-bubble{background:#3b82f6;color:#fff;border-top-right-radius:4px}
+        .svc-msg-time{font-size:9.5px;color:#a8b3c4}
+        .svc-order-msg{
+            background:#fff;border:1px solid #cfe0ff;border-radius:12px;padding:11px 13px;
+            min-width:250px;max-width:100%;
+        }
+        .svc-order-msg .t{display:flex;align-items:center;gap:5px;font-size:10.5px;font-weight:800;color:#1d4ed8;margin-bottom:6px}
+        .svc-order-msg .c{font-size:12px;line-height:19px;color:var(--ink);white-space:pre-wrap;word-break:break-word}
+        .svc-msg-ava{width:34px;height:34px;flex:0 0 34px;border-radius:11px;overflow:hidden;background:#dbe7ff;color:#1d4ed8;display:flex;align-items:center;justify-content:center;font-size:12px;font-weight:700}
+        .svc-msg-ava img{width:100%;height:100%;object-fit:cover;display:block}
+        .svc-chat-empty{flex:1;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:8px;color:var(--faint);font-size:12.5px;text-align:center;padding:30px}
+        .svc-chat-empty .big{font-size:30px}
+
+        .svc-flash{font-size:12px;padding:9px 13px;border-radius:9px;margin:12px 16px 0}
+        .svc-flash.ok{background:var(--green-soft);color:var(--green)}
+        .svc-flash.err{background:var(--red-soft);color:#b91c1c}
+
+        .svc-composer{flex:0 0 auto;border-top:1px solid var(--line);background:#fff;padding:10px 14px 12px}
+        .svc-quick{display:flex;gap:6px;flex-wrap:wrap;margin-bottom:8px}
+        .svc-quick form{display:inline;margin:0}
+        .svc-quick button{
+            font-size:11.5px;border:1px solid var(--line);background:#f8fafc;border-radius:999px;
+            padding:5px 11px;cursor:pointer;color:var(--body);
+        }
+        .svc-quick button:hover{border-color:#b9ceff;background:#eff5ff;color:#1d4ed8}
+        .svc-inputrow{display:flex;gap:10px;align-items:flex-end}
+        .svc-inputrow textarea{
+            flex:1;min-height:58px;max-height:130px;border:1px solid var(--line);border-radius:11px;
+            padding:10px 12px;font-size:12.8px;line-height:19px;font-family:inherit;resize:vertical;
+            color:var(--ink);outline:none;background:#f8fafc;
+        }
+        .svc-inputrow textarea:focus{border-color:#b9ceff;background:#fff;box-shadow:0 0 0 3px rgba(37,99,235,.08)}
+        .svc-send{
+            height:40px;padding:0 22px;border:0;border-radius:11px;background:var(--blue);color:#fff;
+            font-size:13px;font-weight:700;cursor:pointer;
+        }
+        .svc-send:hover{background:var(--blue-dark)}
+        .svc-hint{font-size:10px;color:var(--faint);margin-top:6px}
+
+        /* 右侧详情 */
+        .svc-side-scroll{flex:1;overflow:auto;padding:14px}
+        .svc-block{border:1px solid var(--line);border-radius:12px;background:#fff;padding:12px 13px;margin-bottom:12px}
+        .svc-block-head{display:flex;align-items:center;gap:6px;font-size:12px;font-weight:800;color:var(--ink);margin-bottom:10px}
+        .svc-block-head .svc-tag{margin-left:auto}
+        .svc-kv{display:flex;gap:10px;font-size:11.5px;line-height:18px;margin-bottom:7px}
+        .svc-kv:last-of-type{margin-bottom:0}
+        .svc-kv b{flex:0 0 52px;color:var(--faint);font-weight:500}
+        .svc-kv span{flex:1;color:var(--body);word-break:break-all}
+        .svc-kv span.mono{font-family:ui-monospace,Menlo,Consolas,monospace;font-size:11px;color:var(--ink)}
+        .svc-link-btn{
+            display:flex;align-items:center;justify-content:center;gap:5px;width:100%;height:32px;margin-top:10px;
+            border:1px solid var(--line);border-radius:9px;background:#f8fafc;color:var(--body);
+            font-size:11.5px;text-decoration:none;
+        }
+        .svc-link-btn:hover{border-color:#b9ceff;color:#1d4ed8;background:#eff5ff}
+        .svc-account{display:flex;align-items:center;gap:8px;padding:8px 0;border-bottom:1px dashed #eef2f8;font-size:11.5px}
+        .svc-account:last-of-type{border-bottom:0}
+        .svc-account .cur{font-size:9.5px;color:var(--green);background:var(--green-soft);border-radius:4px;padding:1px 6px}
+        .svc-account .svc-mini{margin-left:auto}
+        .svc-mini{font-size:10.5px;padding:3px 9px;border-radius:6px;border:1px solid var(--line);background:#fff;cursor:pointer;color:var(--body);text-decoration:none}
+        .svc-mini:hover{border-color:#b9ceff;color:#1d4ed8}
+        .svc-mini.danger:hover{border-color:#fecaca;color:#b91c1c;background:#fef2f2}
+        .svc-side-note{font-size:10.5px;line-height:17px;color:var(--faint);margin-top:8px}
+        .svc-empty-block{font-size:11.5px;color:var(--faint);line-height:18px}
+
+        @media (max-width: 1360px){
+            .svc-shell{grid-template-columns:270px minmax(0,1fr) 290px}
+        }
+        @media (max-width: 1200px){
+            .svc-side{display:none}
+            .svc-shell{grid-template-columns:280px minmax(0,1fr)}
+        }
+        @media (max-width: 900px){
+            .svc-shell{grid-template-columns:1fr;height:auto;min-height:0}
+            .svc-listpane{border-right:0;min-height:72vh}
+            .svc-chatpane{display:none;min-height:72vh}
+            .svc-shell.has-chat .svc-listpane{display:none}
+            .svc-shell.has-chat .svc-chatpane{display:flex}
+            .svc-back{display:inline-flex}
+            .svc-msg-body{max-width:82%}
+            .svc-head-actions .svc-order-chip{display:none}
         }
     </style>
 
-    <div class="svc-wrap">
-        <aside class="card svc-sessions">
-            <div class="svc-session-head">
-                <h2>会话列表 <span class="muted">待回复 {{ $pendingCount }}</span></h2>
-                <form class="svc-filter" method="get" action="/admin/service">
-                    <input type="text" name="keyword" value="{{ $keyword }}" placeholder="用户 / 订单号">
-                    <select name="status" style="height:32px;border:1px solid var(--line);border-radius:8px;font-size:11px;">
-                        <option value="">全部</option>
-                        <option value="pending" @selected($status === 'pending')>待回复</option>
-                    </select>
-                    <button type="submit">筛选</button>
+    <div class="svc-shell {{ $chatSession ? 'has-chat' : '' }}">
+        <aside class="svc-listpane">
+            <div class="svc-pane-head">
+                <div class="svc-pane-title">
+                    <span class="svc-dot"></span>客服会话
+                    <span class="svc-pend {{ $pendingCount > 0 ? '' : 'zero' }}">{{ $pendingCount }} 待回复</span>
+                </div>
+                <form class="svc-search" method="get" action="/admin/service">
+                    <span class="ico">🔍</span>
+                    <input type="text" name="keyword" value="{{ $keyword }}" placeholder="搜索用户 / 订单号 / 内容">
+                    @if ($status !== '')
+                        <input type="hidden" name="status" value="{{ $status }}">
+                    @endif
                 </form>
+                <div class="svc-tabs">
+                    <a class="{{ $status === '' ? 'on' : '' }}" href="/admin/service{{ $keyword !== '' ? '?keyword=' . urlencode($keyword) : '' }}">全部会话</a>
+                    <a class="{{ $status === 'pending' ? 'on' : '' }}" href="/admin/service?status=pending{{ $keyword !== '' ? '&keyword=' . urlencode($keyword) : '' }}">待回复</a>
+                </div>
             </div>
-            <div class="svc-list">
+            <div class="svc-items">
                 @forelse ($sessions as $row)
                     <a class="svc-item {{ (int)$row->id === $sessionId ? 'active' : '' }}"
                        href="/admin/service?session={{ $row->id }}{{ $keyword !== '' ? '&keyword=' . urlencode($keyword) : '' }}{{ $status !== '' ? '&status=' . urlencode($status) : '' }}">
-                        <div class="svc-avatar">
+                        <div class="svc-ava">
                             @if (!empty($row->avatar))
                                 <img src="{{ $row->avatar }}" alt="">
                             @else
@@ -101,86 +209,131 @@
                         <div class="svc-item-main">
                             <div class="svc-item-top">
                                 <span class="svc-item-name">{{ $row->nickname ?: $row->username ?: ('用户#' . $row->user_id) }}</span>
-                                @if ((int)$row->order_id > 0)
-                                    <span class="svc-item-tag">订单</span>
-                                @else
-                                    <span class="svc-item-tag" style="background:#e7f7ee;color:#047857;">总对话</span>
-                                @endif
-                                @if ((int)$row->service_unread > 0)
-                                    <span class="svc-unread">{{ $row->service_unread }}</span>
-                                @endif
                                 <span class="svc-item-time">{{ $row->last_at ? \Carbon\Carbon::parse($row->last_at)->format('m-d H:i') : '' }}</span>
                             </div>
-                            <div class="svc-item-sub">{{ $row->title }} · {{ $row->last_message ?: '暂无消息' }}</div>
+                            <div class="svc-item-sub">
+                                @if ((int)$row->order_id > 0)
+                                    <span class="svc-tag">订单</span>
+                                @else
+                                    <span class="svc-tag general">总对话</span>
+                                @endif
+                                {{ $row->last_message ?: ($row->title ?: '暂无消息') }}
+                            </div>
                         </div>
+                        @if ((int)$row->service_unread > 0)
+                            <span class="svc-unread" style="align-self:center;">{{ $row->service_unread > 99 ? '99+' : $row->service_unread }}</span>
+                        @endif
                     </a>
                 @empty
-                    <div class="empty" style="padding:30px 12px;">还没有客服会话</div>
+                    <div class="svc-list-empty">
+                        <div style="font-size:26px;">💬</div>
+                        还没有客服会话<br>
+                        <span style="font-size:11px;">用户在 APP 里发起咨询后会出现在这里</span>
+                    </div>
                 @endforelse
             </div>
         </aside>
 
-        <section class="card svc-thread">
-            @if (session('ok'))
-                <div class="svc-flash ok" style="margin:10px 12px 0;">{{ session('ok') }}</div>
-            @endif
-            @if (session('err'))
-                <div class="svc-flash err" style="margin:10px 12px 0;">{{ session('err') }}</div>
-            @endif
-
+        <section class="svc-chatpane">
             @if ($chatSession)
-                <div class="svc-thread-head">
-                    <div class="svc-avatar">
+                @php
+                    $userName = $chatUser->nickname ?? $chatUser->username ?? ('用户#' . $chatSession->user_id);
+                @endphp
+                <div class="svc-chat-head">
+                    <a class="svc-back" href="/admin/service">‹ 会话</a>
+                    <div class="svc-ava">
                         @if ($chatUser && !empty($chatUser->avatar))
                             <img src="{{ $chatUser->avatar }}" alt="">
                         @else
-                            {{ mb_substr($chatUser->nickname ?? $chatUser->username ?? 'U', 0, 1) }}
+                            {{ mb_substr($userName, 0, 1) }}
                         @endif
                     </div>
                     <div style="min-width:0;">
-                        <div class="svc-thread-title">{{ $chatUser->nickname ?? $chatUser->username ?? ('用户#' . $chatSession->user_id) }}</div>
-                        <div class="svc-thread-sub">{{ $chatSession->title }} · 用户 ID {{ $chatSession->user_id }}</div>
+                        <div class="svc-chat-name">{{ $userName }}</div>
+                        <div class="svc-chat-sub">
+                            <span>{{ $chatSession->title }}</span>
+                            <span>·</span>
+                            <span>用户 ID {{ $chatSession->user_id }}</span>
+                        </div>
                     </div>
-                    @if ($order)
-                        <div class="svc-order-chip" style="margin-left:auto;">订单号 {{ $order->order_no }}</div>
-                    @else
-                        <div class="svc-order-chip" style="margin-left:auto;background:#e7f7ee;color:#047857;">总对话</div>
-                    @endif
+                    <div class="svc-head-actions">
+                        @if ($order)
+                            <a class="svc-order-chip" href="/admin/orders?keyword={{ urlencode($order->order_no) }}" title="到订单管理">
+                                🧾 {{ $order->order_no }}
+                            </a>
+                        @else
+                            <span class="svc-order-chip general">总对话 · 不关联订单</span>
+                        @endif
+                        <a class="svc-icon-btn" href="{{ request()->fullUrl() }}" title="刷新会话">⟳</a>
+                    </div>
                 </div>
 
                 <div class="svc-msgs" id="svcMsgs">
+                    @php $lastDate = ''; @endphp
                     @forelse ($messages as $msg)
-                        @php $mine = (int)$msg->from_id === (int)$serviceId; @endphp
-                        <div class="svc-msg {{ $mine ? 'out' : 'in' }} {{ $msg->msg_type === 'order' ? 'order' : '' }}">
-                            @if ($msg->msg_type === 'order')
-                                <div class="svc-msg-label">订单信息</div>
-                            @endif
-                            {!! nl2br(e($msg->content)) !!}
-                            <div class="svc-msg-meta">{{ \Carbon\Carbon::parse($msg->created_at)->format('m-d H:i') }}</div>
+                        @php
+                            $dt = \Carbon\Carbon::parse($msg->created_at);
+                            $day = $dt->format('Y-m-d');
+                            $mine = (int)$msg->from_id === (int)$serviceId;
+                        @endphp
+                        @if ($day !== $lastDate)
+                            <div class="svc-day">
+                                {{ $dt->isToday() ? '今天' : ($dt->isYesterday() ? '昨天' : $dt->format('Y年m月d日')) }}
+                            </div>
+                            @php $lastDate = $day; @endphp
+                        @endif
+                        <div class="svc-msg {{ $mine ? 'out' : 'in' }}">
+                            <div class="svc-msg-ava">
+                                @if ($mine)
+                                    @if ($serviceUser && !empty($serviceUser->avatar))
+                                        <img src="{{ $serviceUser->avatar }}" alt="">
+                                    @else
+                                        {{ mb_substr($serviceUser->nickname ?? $serviceUser->username ?? '客', 0, 1) }}
+                                    @endif
+                                @else
+                                    @if ($chatUser && !empty($chatUser->avatar))
+                                        <img src="{{ $chatUser->avatar }}" alt="">
+                                    @else
+                                        {{ mb_substr($userName, 0, 1) }}
+                                    @endif
+                                @endif
+                            </div>
+                            <div class="svc-msg-body">
+                                @if ($msg->msg_type === 'order')
+                                    <div class="svc-order-msg">
+                                        <div class="t">📋 订单信息</div>
+                                        <div class="c">{!! nl2br(e($msg->content)) !!}</div>
+                                    </div>
+                                @else
+                                    <div class="svc-bubble">{!! nl2br(e($msg->content)) !!}</div>
+                                @endif
+                                <div class="svc-msg-time">{{ $dt->format('H:i') }}</div>
+                            </div>
                         </div>
                     @empty
-                        <div class="svc-empty-thread">
-                            <div>还没有消息</div>
-                            <div style="font-size:11px;">可以先发送订单信息，用户点开就能看到订单号与物流</div>
+                        <div class="svc-chat-empty">
+                            <div class="big">👋</div>
+                            <div>还没有聊天记录</div>
+                            <div style="font-size:11px;">可以直接回复，或者点下面「发送订单信息」把订单卡片发给用户</div>
                         </div>
                     @endforelse
                 </div>
 
-                <div class="svc-compose">
+                <div class="svc-composer">
                     <div class="svc-quick">
                         @if ($order)
                             <form method="post" action="/admin/service/reply">
                                 @csrf
                                 <input type="hidden" name="session_id" value="{{ $chatSession->id }}">
                                 <input type="hidden" name="msg_type" value="order">
-                                <button type="submit">一键发送订单信息</button>
+                                <button type="submit">📋 发送订单信息</button>
                             </form>
                         @endif
                         <form method="post" action="/admin/service/reply">
                             @csrf
                             <input type="hidden" name="session_id" value="{{ $chatSession->id }}">
-                            <input type="hidden" name="content" value="您好，已经收到您的问题，正在为您核实处理。">
-                            <button type="submit">你好，正在处理</button>
+                            <input type="hidden" name="content" value="您好，已经收到您的问题，正在为您核实处理，请稍等。">
+                            <button type="submit">正在为您核实</button>
                         </form>
                         <form method="post" action="/admin/service/reply">
                             @csrf
@@ -189,79 +342,85 @@
                             <button type="submit">已安排发货</button>
                         </form>
                     </div>
-                    <form method="post" action="/admin/service/reply" class="svc-compose-row">
+                    <form method="post" action="/admin/service/reply" class="svc-inputrow">
                         @csrf
                         <input type="hidden" name="session_id" value="{{ $chatSession->id }}">
-                        <textarea name="content" placeholder="输入回复内容，Ctrl+Enter 发送" required></textarea>
+                        <textarea name="content" placeholder="输入回复内容…（Ctrl + Enter 发送）" required></textarea>
                         <button class="svc-send" type="submit">发送</button>
                     </form>
+                    <div class="svc-hint">回复会实时出现在用户 APP 的对应会话里，同时给用户发一条站内通知。</div>
                 </div>
             @else
-                <div class="svc-empty-thread">
-                    <div style="font-size:30px;">💬</div>
+                <div class="svc-chat-empty">
+                    <div class="big">💬</div>
                     <div>从左侧选择一个会话开始回复</div>
+                    <div style="font-size:11px;">每条订单会话相互隔离，用户点订单进入哪条会话，这里就只看到哪条</div>
                 </div>
             @endif
         </section>
 
-        <aside class="card svc-side">
-            @if ($order)
-                <div class="svc-block">
-                    <h3>订单信息</h3>
-                    <div class="svc-kv"><b>订单号</b><span>{{ $order->order_no }}</span></div>
-                    <div class="svc-kv"><b>商品</b><span>{{ $order->goods_name }} x{{ $order->quantity }}</span></div>
-                    <div class="svc-kv"><b>状态</b><span>{{ ['待发货','已发货','已完成','已取消'][(int)$order->status] ?? '待发货' }}</span></div>
-                    <div class="svc-kv"><b>快递</b><span>{{ $order->express_company ?: '快递' }} {{ $order->tracking_no ?: '待发货' }}</span></div>
-                    <div class="svc-kv"><b>金额</b><span>{{ (int)$order->amount }} 回生点</span></div>
-                    <div class="svc-kv"><b>收货</b><span>{{ $order->contact }}</span></div>
-                    <div class="svc-kv"><b>地址</b><span>{{ $order->address }}</span></div>
-                    <a class="btn btn-sm btn-light" href="/admin/orders?keyword={{ urlencode($order->order_no) }}" style="margin-top:4px;">到订单管理处理</a>
-                </div>
-            @endif
-
-            @if ($chatUser)
-                <div class="svc-block">
-                    <h3>用户信息</h3>
-                    <div class="svc-kv"><b>昵称</b><span>{{ $chatUser->nickname ?: '-' }}</span></div>
-                    <div class="svc-kv"><b>账号</b><span>{{ $chatUser->username }}</span></div>
-                    <div class="svc-kv"><b>回生点</b><span>{{ (int)$chatUser->coin }}</span></div>
-                    <div class="svc-kv"><b>注册</b><span>{{ $chatUser->created_at }}</span></div>
-                </div>
-            @endif
-
-            <div class="svc-block">
-                <h3>客服账号</h3>
-                @forelse ($accounts as $acc)
-                    <div class="svc-account">
-                        <span>{{ $acc->nickname ?: $acc->username }}</span>
-                        @if ((int)$acc->id === $serviceId)
-                            <span class="cur">当前</span>
-                        @else
-                            <form method="post" action="/admin/service/account" style="margin-left:auto;">
-                                @csrf
-                                <input type="hidden" name="service_user_id" value="{{ $acc->id }}">
-                                <button class="svc-mini" type="submit">设为当前</button>
-                            </form>
-                        @endif
-                        @if (count($accounts) > 1)
-                            <form method="post" action="/admin/service/accounts/{{ $acc->id }}/delete" onsubmit="return confirm('将该账号移出客服列表？');" style="margin-left:auto;">
-                                @csrf
-                                <button class="svc-mini" type="submit" style="color:#b91c1c;">移除</button>
-                            </form>
-                        @endif
+        <aside class="svc-side">
+            <div class="svc-side-scroll">
+                @if ($order)
+                    <div class="svc-block">
+                        <div class="svc-block-head">订单信息 <span class="svc-tag">订单号隔离</span></div>
+                        <div class="svc-kv"><b>订单号</b><span class="mono">{{ $order->order_no }}</span></div>
+                        <div class="svc-kv"><b>商品</b><span>{{ $order->goods_name }} ×{{ $order->quantity }}</span></div>
+                        <div class="svc-kv"><b>状态</b><span>{{ ['待发货','已发货','已完成','已取消'][(int)$order->status] ?? '待发货' }}</span></div>
+                        <div class="svc-kv"><b>快递</b><span>{{ $order->express_company ?: '快递' }} {{ $order->tracking_no ?: '待发货' }}</span></div>
+                        <div class="svc-kv"><b>金额</b><span>{{ (int)$order->amount }} 回生点</span></div>
+                        <div class="svc-kv"><b>收货人</b><span>{{ $order->contact }}</span></div>
+                        <div class="svc-kv"><b>地址</b><span>{{ $order->address }}</span></div>
+                        <a class="svc-link-btn" href="/admin/orders?keyword={{ urlencode($order->order_no) }}">到订单管理处理 →</a>
                     </div>
-                @empty
-                    <div class="muted" style="font-size:11.5px;">还没有客服账号，先创建一个</div>
-                @endforelse
+                @elseif ($chatSession)
+                    <div class="svc-block">
+                        <div class="svc-block-head">会话信息</div>
+                        <div class="svc-empty-block">这是用户的「总对话」，不关联具体订单。订单相关的问题会让用户从订单页进入独立会话。</div>
+                    </div>
+                @endif
 
-                <form class="svc-account-form" method="post" action="/admin/service/accounts">
-                    @csrf
-                    <input type="text" name="username" placeholder="登录账号（字母开头 3-16 位）" required>
-                    <input type="text" name="nickname" placeholder="客服昵称，如 Echox 小助手">
-                    <input type="password" name="password" placeholder="登录密码（至少 6 位）" required>
-                    <button type="submit">新增客服账号</button>
-                </form>
-                <div class="muted" style="font-size:10.5px;margin-top:8px;line-height:16px;">新账号可直接登录 APP 作为客服身份，也被用于后台回复时显示。</div>
+                @if ($chatUser)
+                    <div class="svc-block">
+                        <div class="svc-block-head">用户信息</div>
+                        <div class="svc-kv"><b>昵称</b><span>{{ $chatUser->nickname ?: '-' }}</span></div>
+                        <div class="svc-kv"><b>账号</b><span>{{ $chatUser->username }}</span></div>
+                        <div class="svc-kv"><b>回生点</b><span>{{ (int)$chatUser->coin }}</span></div>
+                        <div class="svc-kv"><b>注册</b><span>{{ $chatUser->created_at }}</span></div>
+                        <a class="svc-link-btn" href="/admin/users/{{ $chatUser->id }}">查看用户资料 →</a>
+                    </div>
+                @endif
+
+                <div class="svc-block">
+                    <div class="svc-block-head">客服账号</div>
+                    @forelse ($accounts as $acc)
+                        <div class="svc-account">
+                            <span>{{ $acc->nickname ?: $acc->username }}</span>
+                            @if ((int)$acc->id === $serviceId)
+                                <span class="cur">当前接待</span>
+                            @else
+                                <form method="post" action="/admin/service/account" style="margin-left:auto;">
+                                    @csrf
+                                    <input type="hidden" name="service_user_id" value="{{ $acc->id }}">
+                                    <button class="svc-mini" type="submit">设为当前</button>
+                                </form>
+                            @endif
+                            @if (count($accounts) > 1)
+                                <form method="post" action="/admin/service/accounts/{{ $acc->id }}/delete"
+                                      class="{{ (int)$acc->id === $serviceId ? 'svc-mini' : '' }}"
+                                      onsubmit="return confirm('把该账号移出客服列表？用户仍会保留。');"
+                                      style="{{ (int)$acc->id === $serviceId ? 'margin-left:auto;' : '' }}">
+                                    @csrf
+                                    <button class="svc-mini danger" type="submit">移除</button>
+                                </form>
+                            @endif
+                        </div>
+                    @empty
+                        <div class="svc-empty-block">还没有客服账号，先去「用户管理」创建一个。</div>
+                    @endforelse
+                    <a class="svc-link-btn" href="/admin/users">＋ 到用户管理创建客服账号</a>
+                    <div class="svc-side-note">招聘新客服时：在用户管理里创建账号 → 勾选为客服 → 回到这里「设为当前」，该账号即可登录 APP 接待。</div>
+                </div>
             </div>
         </aside>
     </div>
@@ -270,7 +429,7 @@
         (function () {
             var box = document.getElementById('svcMsgs');
             if (box) { box.scrollTop = box.scrollHeight; }
-            document.querySelectorAll('.svc-compose textarea').forEach(function (ta) {
+            document.querySelectorAll('.svc-inputrow textarea').forEach(function (ta) {
                 ta.addEventListener('keydown', function (e) {
                     if ((e.ctrlKey || e.metaKey) && e.key === 'Enter') {
                         e.preventDefault();

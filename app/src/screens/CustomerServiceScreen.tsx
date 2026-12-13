@@ -13,12 +13,38 @@ import { RootStackParamList } from '../navigation';
 import { colors, radius, shadow } from '../theme';
 import { useTheme } from '../theme-mode';
 import { Avatar, Backdrop, Empty, Loader, Press, TopBar, useToast } from '../ui';
-import { formatCount, timeAgo } from '../utils';
+import { formatCount } from '../utils';
 
 type Nav = NativeStackNavigationProp<RootStackParamList>;
 type ServiceRoute = RouteProp<RootStackParamList, 'CustomerService'>;
 
 const ORDER_STATUS = ['待发货', '已发货', '已完成', '已取消'];
+
+const pad2 = (value: number) => (value < 10 ? `0${value}` : String(value));
+
+function parseTime(value: string): Date {
+  const normalized = String(value || '').replace(' ', 'T');
+  const date = new Date(normalized);
+  return Number.isNaN(date.getTime()) ? new Date() : date;
+}
+
+/** 时间分隔条：今天 / 昨天 / 12月12日 */
+function timeLabel(value: string): string {
+  const date = parseTime(value);
+  const now = new Date();
+  const hm = `${pad2(date.getHours())}:${pad2(date.getMinutes())}`;
+  if (date.toDateString() === now.toDateString()) return `今天 ${hm}`;
+  const yesterday = new Date(now.getTime() - 86400000);
+  if (date.toDateString() === yesterday.toDateString()) return `昨天 ${hm}`;
+  return `${date.getMonth() + 1}月${date.getDate()}日 ${hm}`;
+}
+
+function needTimeDivider(list: ServiceMessage[], index: number): boolean {
+  if (index === 0) return true;
+  const current = parseTime(list[index].created_at).getTime();
+  const previous = parseTime(list[index - 1].created_at).getTime();
+  return current - previous > 5 * 60 * 1000;
+}
 
 export function CustomerServiceScreen() {
   const route = useRoute<ServiceRoute>();
@@ -42,7 +68,7 @@ export function CustomerServiceScreen() {
   const scrollRef = useRef<ScrollView>(null);
   const lastIdRef = useRef(0);
   const keyboardHeight = useKeyboardHeight();
-  const bottomPad = Math.max(insets.bottom, 12);
+  const bottomPad = Math.max(insets.bottom, 10);
 
   const load = useCallback(async () => {
     if (!user) {
@@ -98,9 +124,9 @@ export function CustomerServiceScreen() {
     lastIdRef.current = Math.max(lastIdRef.current, message.id);
   };
 
-  const send = async () => {
+  const sendContent = async (raw: string) => {
     if (!user) return navigation.navigate('Login');
-    const content = text.trim();
+    const content = raw.trim();
     if (!content || sending || !session) return;
     setSending(true);
     try {
@@ -128,24 +154,34 @@ export function CustomerServiceScreen() {
     }
   };
 
-  const serviceName = service?.nickname || service?.username || 'Echox 客服';
+  const serviceName = service?.nickname || service?.username || 'Echox 官方客服';
   const statusText = order ? ORDER_STATUS[order.status] || '待发货' : '';
   const tracking = order?.tracking_no
     ? `${order.express_company || '快递'} ${order.tracking_no}`
     : '待发货';
+  const quickQuestions = order
+    ? ['我的订单什么时候发货？', '能帮我查一下物流到哪了吗？', '收到的商品有问题，怎么处理？']
+    : ['怎么兑换商城里的商品？', '回生点怎么充值？', '遇到问题怎么联系你们？'];
 
   return (
     <View style={[styles.root, { backgroundColor: t.bg }]}>
       <Backdrop />
       <TopBar
         title={serviceName}
-        subtitle={user ? '在线客服 · 有问题随时问我' : '登录后咨询客服'}
+        subtitle={info?.hours ? `在线时间 ${info.hours}` : '每天 9:00 - 22:00 · 在线'}
         onBack={() => navigation.goBack()}
         right={
           user ? (
-            <Press onPress={() => navigation.navigate('ServiceSessions')} hitSlop={8}>
-              <Ionicons name="albums-outline" size={20} color={t.body} />
-            </Press>
+            <View style={{ flexDirection: 'row', alignItems: 'center', gap: 14 }}>
+              {order ? (
+                <Press onPress={() => setMenuOpen(true)} hitSlop={8}>
+                  <Ionicons name="ellipsis-horizontal" size={19} color={t.body} />
+                </Press>
+              ) : null}
+              <Press onPress={() => navigation.navigate('ServiceSessions')} hitSlop={8}>
+                <Ionicons name="albums-outline" size={19} color={t.body} />
+              </Press>
+            </View>
           ) : undefined
         }
       />
@@ -165,16 +201,25 @@ export function CustomerServiceScreen() {
           <>
             <ScrollView
               ref={scrollRef}
-              contentContainerStyle={{ padding: 14, paddingBottom: 20, gap: 12 }}
+              contentContainerStyle={styles.listContent}
               onContentSizeChange={() => scrollRef.current?.scrollToEnd({ animated: false })}
               keyboardShouldPersistTaps="handled"
               keyboardDismissMode="on-drag"
               showsVerticalScrollIndicator={false}
             >
               {order ? (
-                <View style={[styles.orderCard, { backgroundColor: t.card, borderColor: t.line }, soft ? t.cardShadow : null]}>
+                <View
+                  style={[
+                    styles.orderCard,
+                    { backgroundColor: t.card, borderColor: soft ? 'transparent' : t.line },
+                    soft ? t.cardShadow : null,
+                  ]}
+                >
                   <View style={styles.orderHead}>
-                    <Text style={[styles.orderHeadTitle, { color: t.text }]}>订单信息</Text>
+                    <Ionicons name="cube-outline" size={15} color={t.accent} />
+                    <Text style={[styles.orderHeadTitle, { color: t.text }]} numberOfLines={1}>
+                      {order.goods_name} ×{order.quantity}
+                    </Text>
                     <View
                       style={[
                         styles.statusPill,
@@ -190,110 +235,106 @@ export function CustomerServiceScreen() {
                         {statusText}
                       </Text>
                     </View>
-                    <Press onPress={() => setMenuOpen(true)} hitSlop={10} style={{ marginLeft: 'auto' }}>
-                      <Ionicons name="ellipsis-horizontal" size={18} color={t.muted} />
-                    </Press>
                   </View>
-                  <View style={styles.orderBody}>
-                    <View style={[styles.cover, { backgroundColor: t.sunken }]}>
-                      <Ionicons name="cube-outline" size={22} color={t.faint} />
-                    </View>
-                    <View style={{ flex: 1 }}>
-                      <Text style={[styles.goodsName, { color: t.text }]} numberOfLines={2}>
-                        {order.goods_name} x{order.quantity}
-                      </Text>
-                      <Text style={[styles.orderAmount, { color: t.accent }]}>{formatCount(order.amount)} 回生点</Text>
-                    </View>
-                  </View>
-                  <View style={[styles.orderDivider, { backgroundColor: t.line }]} />
-                  <View style={styles.orderRow}>
-                    <Text style={[styles.orderLabel, { color: t.faint }]}>订单号</Text>
-                    <Text style={[styles.orderValue, { color: t.body }]} numberOfLines={1}>
+                  <View style={styles.orderMetaRow}>
+                    <Text style={[styles.orderMetaLabel, { color: t.faint }]}>订单号</Text>
+                    <Text style={[styles.orderMetaValue, { color: t.body }]} numberOfLines={1}>
                       {order.order_no}
                     </Text>
                   </View>
-                  <View style={styles.orderRow}>
-                    <Text style={[styles.orderLabel, { color: t.faint }]}>快递单号</Text>
-                    <Text style={[styles.orderValue, { color: t.body }]} numberOfLines={1}>
+                  <View style={styles.orderMetaRow}>
+                    <Text style={[styles.orderMetaLabel, { color: t.faint }]}>快递单号</Text>
+                    <Text style={[styles.orderMetaValue, { color: t.body }]} numberOfLines={1}>
                       {tracking}
                     </Text>
                   </View>
-                  <View style={styles.orderRow}>
-                    <Text style={[styles.orderLabel, { color: t.faint }]}>收货信息</Text>
-                    <Text style={[styles.orderValue, { color: t.body }]} numberOfLines={2}>
-                      {order.contact} · {order.address}
-                    </Text>
+                  <View style={[styles.orderFooter, { borderTopColor: t.line }]}>
+                    <Text style={[styles.orderAmount, { color: t.accent }]}>{formatCount(order.amount)} 回生点</Text>
+                    <Press onPress={() => navigation.navigate('OrderDetail', { id: order.id })} hitSlop={6}>
+                      <Text style={[styles.orderDetailLink, { color: t.accent }]}>查看订单 ›</Text>
+                    </Press>
                   </View>
                 </View>
               ) : (
-                <View style={[styles.introCard, { backgroundColor: soft ? t.card : '#f4f8ff' }, soft ? t.cardShadow : null]}>
+                <View
+                  style={[
+                    styles.introCard,
+                    { backgroundColor: t.card, borderColor: soft ? 'transparent' : t.line },
+                    soft ? t.cardShadow : null,
+                  ]}
+                >
                   <Ionicons name="headset-outline" size={18} color={t.accent} />
                   <View style={{ flex: 1 }}>
                     <Text style={[styles.introTitle, { color: t.text }]}>{info?.title || serviceName}</Text>
                     <Text style={[styles.introDesc, { color: t.muted }]}>
                       {info?.notice || info?.desc || '有任何问题都可以在这里咨询，客服看到后会尽快回复'}
                     </Text>
-                    {info?.hours ? (
-                      <Text style={[styles.introHours, { color: t.faint }]}>服务时间：{info.hours}</Text>
-                    ) : null}
                   </View>
                 </View>
               )}
 
               {messages.length === 0 ? (
-                <View style={styles.guideWrap}>
-                  <Text style={[styles.guideText, { color: t.faint }]}>
-                    {order ? '咨询前可以先点订单卡右上角「…」把订单信息发给客服' : '描述一下你遇到的问题，客服会尽快回复'}
-                  </Text>
+                <View style={[styles.quickCard, { backgroundColor: t.card }, soft ? t.cardShadow : null]}>
+                  <Text style={[styles.quickTitle, { color: t.faint }]}>为您推荐问题如下</Text>
+                  {quickQuestions.map((question) => (
+                    <Press key={question} onPress={() => sendContent(question)}>
+                      <View style={[styles.quickRow, { borderTopColor: t.line }]}>
+                        <Text style={[styles.quickText, { color: t.text }]} numberOfLines={1}>
+                          {question}
+                        </Text>
+                        <Ionicons name="chevron-forward" size={14} color={t.faint} />
+                      </View>
+                    </Press>
+                  ))}
                 </View>
               ) : null}
 
-              {messages.map((item) => {
-                if (item.msg_type === 'order') {
-                  return (
-                    <View key={item.id} style={[styles.msgRow, item.mine && styles.msgRowMine]}>
-                      <View
-                        style={[
-                          styles.orderMsg,
-                          { backgroundColor: t.card, borderColor: t.accentSoft },
-                          soft ? t.cardShadow : null,
-                        ]}
-                      >
-                        <View style={styles.orderMsgHead}>
-                          <Ionicons name="receipt-outline" size={14} color={t.accent} />
-                          <Text style={[styles.orderMsgLabel, { color: t.accent }]}>订单信息</Text>
-                        </View>
-                        <Text style={[styles.orderMsgText, { color: t.text }]}>{item.content}</Text>
-                        <Text style={[styles.msgTime, { color: t.faint }]}>{timeAgo(item.created_at)}</Text>
-                      </View>
-                    </View>
-                  );
-                }
+              {messages.map((item, index) => {
+                const divider = needTimeDivider(messages, index);
+                const isOrder = item.msg_type === 'order';
                 return (
-                  <View key={item.id} style={[styles.msgRow, item.mine && styles.msgRowMine]}>
-                    {!item.mine ? (
-                      <Avatar uri={service?.avatar} name={serviceName} size={32} />
+                  <React.Fragment key={item.id}>
+                    {divider ? (
+                      <Text style={[styles.timeDivider, { color: t.faint }]}>{timeLabel(item.created_at)}</Text>
                     ) : null}
-                    <View style={{ maxWidth: '76%', alignItems: item.mine ? 'flex-end' : 'flex-start' }}>
-                      <View
-                        style={[
-                          styles.bubble,
-                          item.mine
-                            ? { backgroundColor: t.accent, borderTopRightRadius: 5 }
-                            : { backgroundColor: t.card, borderTopLeftRadius: 5 },
-                          !item.mine && soft ? t.cardShadow : null,
-                        ]}
-                      >
-                        <Text style={[styles.bubbleText, { color: item.mine ? colors.white : t.text }]}>
-                          {item.content}
-                        </Text>
-                      </View>
-                      <Text style={[styles.msgTime, { color: t.faint, marginTop: 4 }]}>
-                        {timeAgo(item.created_at)}
-                      </Text>
+                    <View style={[styles.msgRow, item.mine && styles.msgRowMine]}>
+                      {!item.mine ? <Avatar uri={service?.avatar} name={serviceName} size={34} /> : null}
+                      {isOrder ? (
+                        <View
+                          style={[
+                            styles.orderMsg,
+                            { backgroundColor: t.card, borderColor: t.accentSoft },
+                            soft ? t.cardShadow : null,
+                          ]}
+                        >
+                          <View style={styles.orderMsgHead}>
+                            <Ionicons name="receipt-outline" size={13} color={t.accent} />
+                            <Text style={[styles.orderMsgLabel, { color: t.accent }]}>订单信息</Text>
+                          </View>
+                          <Text style={[styles.orderMsgText, { color: t.text }]}>{item.content}</Text>
+                        </View>
+                      ) : (
+                        <View
+                          style={[
+                            styles.bubble,
+                            item.mine
+                              ? { backgroundColor: t.accent, borderTopRightRadius: 4 }
+                              : {
+                                  backgroundColor: t.card,
+                                  borderTopLeftRadius: 4,
+                                  borderWidth: soft ? 0 : StyleSheet.hairlineWidth,
+                                  borderColor: t.line,
+                                },
+                            !item.mine && soft ? t.cardShadow : null,
+                          ]}
+                        >
+                          <Text style={[styles.bubbleText, { color: item.mine ? colors.white : t.text }]}>
+                            {item.content}
+                          </Text>
+                        </View>
+                      )}
                     </View>
-                    {item.mine ? <Avatar uri={user.avatar} name={user.nickname} size={32} /> : null}
-                  </View>
+                  </React.Fragment>
                 );
               })}
             </ScrollView>
@@ -301,26 +342,26 @@ export function CustomerServiceScreen() {
             <View style={[styles.inputBar, { paddingBottom: bottomPad, backgroundColor: t.card, borderTopColor: t.line }]}>
               {order ? (
                 <Press onPress={sendOrderCard} hitSlop={6}>
-                  <View style={[styles.plusBtn, { backgroundColor: t.sunken, borderRadius: t.radius.control }]}>
-                    <Ionicons name="receipt-outline" size={17} color={t.muted} />
+                  <View style={[styles.sideBtn, { backgroundColor: t.sunken }]}>
+                    <Ionicons name="receipt-outline" size={18} color={t.body} />
                   </View>
                 </Press>
               ) : null}
               <TextInput
                 value={text}
                 onChangeText={setText}
-                placeholder="请描述你的问题…"
+                placeholder="描述一下遇到的问题"
                 placeholderTextColor={t.faint}
                 style={[styles.input, { backgroundColor: t.sunken, color: t.text }]}
                 maxLength={500}
                 multiline
               />
-              <Press onPress={send} disabled={sending} hitSlop={6}>
-                <View style={[styles.sendBtn, { backgroundColor: t.accent }]}>
+              <Press onPress={() => sendContent(text)} disabled={sending} hitSlop={6}>
+                <View style={[styles.sendBtn, { backgroundColor: text.trim() ? t.accent : t.sunken }]}>
                   {sending ? (
                     <ActivityIndicator size="small" color={colors.white} />
                   ) : (
-                    <Ionicons name="send" size={16} color={colors.white} />
+                    <Ionicons name="paper-plane" size={16} color={text.trim() ? colors.white : t.faint} />
                   )}
                 </View>
               </Press>
@@ -367,48 +408,37 @@ export function CustomerServiceScreen() {
 const styles = StyleSheet.create({
   root: { flex: 1, backgroundColor: colors.bg },
 
-  orderCard: {
-    borderWidth: StyleSheet.hairlineWidth,
-    borderRadius: radius.lg,
-    padding: 13,
+  listContent: {
+    paddingHorizontal: 12,
+    paddingTop: 14,
+    paddingBottom: 18,
   },
-  orderHead: { flexDirection: 'row', alignItems: 'center', gap: 8 },
-  orderHeadTitle: { fontSize: 12.5, fontWeight: '700' },
-  statusPill: { paddingHorizontal: 7, paddingVertical: 2, borderRadius: 5 },
-  statusText: { fontSize: 10, fontWeight: '700' },
-  orderBody: { flexDirection: 'row', alignItems: 'center', gap: 10, marginTop: 10 },
-  cover: { width: 46, height: 46, borderRadius: 9, alignItems: 'center', justifyContent: 'center' },
-  goodsName: { fontSize: 12.5, fontWeight: '600', lineHeight: 18 },
-  orderAmount: { fontSize: 12, fontWeight: '700', marginTop: 3 },
-  orderDivider: { height: StyleSheet.hairlineWidth, marginVertical: 10 },
-  orderRow: { flexDirection: 'row', alignItems: 'flex-start', gap: 10, marginBottom: 5 },
-  orderLabel: { width: 56, fontSize: 11 },
-  orderValue: { flex: 1, fontSize: 11, lineHeight: 16 },
-
-  introCard: {
+  timeDivider: {
+    alignSelf: 'center',
+    fontSize: 10,
+    marginTop: 6,
+    marginBottom: 12,
+  },
+  msgRow: {
     flexDirection: 'row',
     alignItems: 'flex-start',
-    gap: 10,
-    padding: 13,
-    borderRadius: radius.lg,
+    gap: 8,
+    marginBottom: 14,
   },
-  introTitle: { fontSize: 12.5, fontWeight: '700' },
-  introDesc: { fontSize: 11.5, lineHeight: 17, marginTop: 3 },
-  introHours: { fontSize: 10.5, marginTop: 4 },
-
-  guideWrap: { paddingVertical: 10, alignItems: 'center' },
-  guideText: { fontSize: 10.5, textAlign: 'center' },
-
-  msgRow: { flexDirection: 'row', alignItems: 'flex-start', gap: 8 },
   msgRowMine: { justifyContent: 'flex-end' },
-  bubble: { paddingHorizontal: 13, paddingVertical: 10, borderRadius: 16 },
-  bubbleText: { fontSize: 13, lineHeight: 20 },
-  msgTime: { fontSize: 9 },
+
+  bubble: {
+    maxWidth: '76%',
+    paddingHorizontal: 13,
+    paddingVertical: 10,
+    borderRadius: 14,
+  },
+  bubbleText: { fontSize: 13.5, lineHeight: 20 },
 
   orderMsg: {
-    maxWidth: '86%',
+    maxWidth: '84%',
     borderWidth: StyleSheet.hairlineWidth,
-    borderRadius: radius.lg,
+    borderRadius: 12,
     paddingHorizontal: 12,
     paddingVertical: 10,
   },
@@ -416,30 +446,80 @@ const styles = StyleSheet.create({
   orderMsgLabel: { fontSize: 10.5, fontWeight: '700' },
   orderMsgText: { fontSize: 11.5, lineHeight: 18 },
 
+  orderCard: {
+    borderWidth: StyleSheet.hairlineWidth,
+    borderRadius: 14,
+    paddingHorizontal: 13,
+    paddingTop: 12,
+    paddingBottom: 10,
+    marginBottom: 14,
+  },
+  orderHead: { flexDirection: 'row', alignItems: 'center', gap: 6 },
+  orderHeadTitle: { flex: 1, fontSize: 12.5, fontWeight: '700' },
+  statusPill: { paddingHorizontal: 7, paddingVertical: 2, borderRadius: 5 },
+  statusText: { fontSize: 10, fontWeight: '700' },
+  orderMetaRow: { flexDirection: 'row', alignItems: 'center', gap: 8, marginTop: 7 },
+  orderMetaLabel: { width: 52, fontSize: 11 },
+  orderMetaValue: { flex: 1, fontSize: 11.5, fontWeight: '600' },
+  orderFooter: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    marginTop: 10,
+    paddingTop: 8,
+    borderTopWidth: StyleSheet.hairlineWidth,
+  },
+  orderAmount: { flex: 1, fontSize: 12, fontWeight: '800' },
+  orderDetailLink: { fontSize: 11.5, fontWeight: '600' },
+
+  introCard: {
+    flexDirection: 'row',
+    alignItems: 'flex-start',
+    gap: 10,
+    padding: 13,
+    borderRadius: 14,
+    borderWidth: StyleSheet.hairlineWidth,
+    marginBottom: 14,
+  },
+  introTitle: { fontSize: 12.5, fontWeight: '700' },
+  introDesc: { fontSize: 11.5, lineHeight: 17, marginTop: 3 },
+
+  quickCard: {
+    borderRadius: 14,
+    paddingHorizontal: 14,
+    paddingTop: 12,
+    paddingBottom: 4,
+    marginBottom: 16,
+    overflow: 'hidden',
+  },
+  quickTitle: { fontSize: 10.5, marginBottom: 4 },
+  quickRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+    paddingVertical: 12,
+    borderTopWidth: StyleSheet.hairlineWidth,
+  },
+  quickText: { flex: 1, fontSize: 13 },
+
   inputBar: {
     flexDirection: 'row',
     alignItems: 'flex-end',
     gap: 8,
-    paddingHorizontal: 14,
-    paddingTop: 10,
+    paddingHorizontal: 12,
+    paddingTop: 8,
     borderTopWidth: 1,
   },
-  plusBtn: { width: 38, height: 38, alignItems: 'center', justifyContent: 'center' },
+  sideBtn: { width: 38, height: 38, borderRadius: 19, alignItems: 'center', justifyContent: 'center' },
   input: {
     flex: 1,
-    borderRadius: radius.lg,
-    paddingHorizontal: 14,
-    paddingVertical: 10,
-    fontSize: 13,
+    borderRadius: 19,
+    paddingHorizontal: 15,
+    paddingTop: 9,
+    paddingBottom: 9,
+    fontSize: 13.5,
     maxHeight: 96,
   },
-  sendBtn: {
-    width: 40,
-    height: 40,
-    borderRadius: 20,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
+  sendBtn: { width: 40, height: 40, borderRadius: 20, alignItems: 'center', justifyContent: 'center' },
 
   mask: { flex: 1, backgroundColor: 'rgba(15,23,42,0.4)', justifyContent: 'flex-end' },
   menuSheet: { borderTopLeftRadius: 18, borderTopRightRadius: 18, paddingTop: 8 },

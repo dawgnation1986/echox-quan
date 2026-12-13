@@ -235,6 +235,10 @@ function api_dm_send(int $userId): void
     db()->prepare('INSERT INTO direct_messages (from_id, to_id, content, created_at) VALUES (?, ?, ?, NOW())')
         ->execute([$uid, $userId, $content]);
     $messageId = (int)db()->lastInsertId();
+    // 对方是客服账号时，同步进客服会话（老版本 APP 的「联系客服」仍走私信）
+    if (function_exists('service_bridge_dm')) {
+        service_bridge_dm($uid, $userId, $content);
+    }
     notify(
         $userId,
         'message',

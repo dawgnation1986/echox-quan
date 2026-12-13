@@ -161,6 +161,13 @@ class ServiceController extends Controller
             'order_id' => (int)$session->order_id,
             'created_at' => now(),
         ]);
+        // 老版本 APP 的「联系客服」仍读私信，这里镜像一份，保证老客户端也能收到回复
+        DB::table('direct_messages')->insert([
+            'from_id' => $serviceId,
+            'to_id' => (int)$session->user_id,
+            'content' => $content,
+            'created_at' => now(),
+        ]);
         DB::table('service_sessions')->where('id', $sessionId)->update([
             'last_message' => mb_substr(preg_replace('/\s+/', ' ', $content), 0, 80),
             'last_at' => now(),

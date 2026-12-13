@@ -4,6 +4,70 @@
 @section('subtitle', '查询资料、调整回生点、封禁与重置密码')
 
 @section('content')
+    <style>
+        .kf-card{margin-bottom:14px;padding:0;overflow:hidden}
+        .kf-card summary{display:flex;align-items:center;gap:10px;padding:14px 16px;cursor:pointer;list-style:none}
+        .kf-card summary::-webkit-details-marker{display:none}
+        .kf-card summary .kf-title{font-size:13px;font-weight:800;color:var(--ink)}
+        .kf-card summary .kf-hint{font-size:11px;color:var(--faint)}
+        .kf-card summary .kf-action{margin-left:auto;font-size:11.5px;color:var(--blue);font-weight:700}
+        .kf-body{border-top:1px solid var(--line);padding:14px 16px 16px;background:#fbfcff}
+        .kf-current{display:flex;flex-wrap:wrap;gap:8px;margin-bottom:12px}
+        .kf-chip{display:inline-flex;align-items:center;gap:6px;font-size:11.5px;background:#fff;border:1px solid var(--line);border-radius:999px;padding:5px 11px}
+        .kf-chip.cur{border-color:#a7f3d0;background:var(--green-soft);color:var(--green);font-weight:700}
+        .kf-form{display:grid;grid-template-columns:repeat(auto-fit,minmax(180px,1fr));gap:10px;align-items:end}
+        .kf-form label{display:block;font-size:11px;color:var(--muted);margin-bottom:5px}
+        .kf-form input{width:100%;height:34px;border:1px solid var(--line);border-radius:9px;padding:0 10px;font-size:12.5px;background:#fff;outline:none}
+        .kf-form input:focus{border-color:#b9ceff;box-shadow:0 0 0 3px rgba(37,99,235,.08)}
+        .kf-form button{height:34px;border:0;border-radius:9px;background:var(--blue);color:#fff;font-size:12.5px;font-weight:700;cursor:pointer}
+        .kf-tip{font-size:10.5px;color:var(--faint);line-height:17px;margin-top:10px}
+        .kf-badge{display:inline-block;margin-left:6px;font-size:9.5px;line-height:1;padding:3px 5px;border-radius:4px;background:#e7f6f2;color:var(--green);font-weight:700;vertical-align:middle}
+    </style>
+
+    <div class="card kf-card">
+        <details {{ $serviceIds ? '' : 'open' }}>
+            <summary>
+                <span class="kf-title">客服账号</span>
+                <span class="kf-hint">{{ $serviceIds ? ('已配置 ' . count($serviceIds) . ' 个客服账号') : '还没有客服账号' }}</span>
+                <span class="kf-action">＋ 创建客服账号 / 查看客服</span>
+            </summary>
+            <div class="kf-body">
+                <div class="kf-current">
+                    @forelse ($serviceAccounts as $acc)
+                        <span class="kf-chip {{ (int)$acc->id === (int)$currentServiceId ? 'cur' : '' }}">
+                            {{ $acc->nickname ?: $acc->username }}
+                            <span style="color:var(--faint);">#{{ $acc->id }}</span>
+                            @if ((int)$acc->id === (int)$currentServiceId)
+                                当前接待
+                            @endif
+                        </span>
+                    @empty
+                        <span style="font-size:11.5px;color:var(--faint);">创建后可在「客服工作台」右侧切换当前接待账号。</span>
+                    @endforelse
+                </div>
+                <form class="kf-form" method="post" action="/admin/service/accounts">
+                    @csrf
+                    <div>
+                        <label>登录账号</label>
+                        <input type="text" name="username" placeholder="字母开头 3-16 位" required>
+                    </div>
+                    <div>
+                        <label>客服昵称</label>
+                        <input type="text" name="nickname" placeholder="如 Echox 小助手">
+                    </div>
+                    <div>
+                        <label>登录密码</label>
+                        <input type="password" name="password" placeholder="至少 6 位" required>
+                    </div>
+                    <div>
+                        <button type="submit">创建客服账号</button>
+                    </div>
+                </form>
+                <div class="kf-tip">创建后就是一个普通用户账号，可直接登录 APP 作为客服身份；在「客服工作台」可把它设为当前接待，前台客服回复会以该账号展示。</div>
+            </div>
+        </details>
+    </div>
+
     <div class="card">
         <form class="filter-bar" method="get" action="/admin/users">
             <div class="field">
@@ -49,6 +113,9 @@
                         </td>
                         <td>
                             <a class="cell-title" href="/admin/users/{{ $row->id }}">{{ $row->nickname ?: $row->username }}</a>
+                            @if (in_array((int)$row->id, $serviceIds, true))
+                                <span class="kf-badge">{{ (int)$row->id === (int)$currentServiceId ? '客服·当前' : '客服' }}</span>
+                            @endif
                             <div class="cell-sub">ID {{ $row->id }} · {{ $row->username }}</div>
                         </td>
                         <td>{{ $row->coin }}</td>
