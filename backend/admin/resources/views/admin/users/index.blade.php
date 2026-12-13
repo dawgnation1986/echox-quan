@@ -25,6 +25,41 @@
     </style>
 
     <div class="card kf-card">
+        <details>
+            <summary>
+                <span class="kf-title">创建普通用户</span>
+                <span class="kf-hint">后台直接开通一个 APP 账号</span>
+                <span class="kf-action">+ 展开创建</span>
+            </summary>
+            <div class="kf-body">
+                <form class="kf-form" method="post" action="/admin/users">
+                    @csrf
+                    <div>
+                        <label>登录账号</label>
+                        <input type="text" name="username" placeholder="字母开头 3-16 位" required>
+                    </div>
+                    <div>
+                        <label>昵称</label>
+                        <input type="text" name="nickname" placeholder="默认与账号相同">
+                    </div>
+                    <div>
+                        <label>初始密码</label>
+                        <input type="password" name="password" placeholder="至少 6 位" required>
+                    </div>
+                    <div>
+                        <label>初始回生点</label>
+                        <input type="number" name="coin" value="0" min="0">
+                    </div>
+                    <div>
+                        <button type="submit">创建用户</button>
+                    </div>
+                </form>
+                <div class="kf-tip">创建后即可在 APP 用该账号密码登录；调整资料、回生点、重置密码、封禁、发通知请点列表里的「管理」。</div>
+            </div>
+        </details>
+    </div>
+
+    <div class="card kf-card">
         <details {{ $serviceIds ? '' : 'open' }}>
             <summary>
                 <span class="kf-title">客服账号</span>

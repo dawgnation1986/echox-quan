@@ -9,6 +9,26 @@ use Symfony\Component\HttpFoundation\Response;
 
 class AdminAuth
 {
+    /** 后台路径 → 权限 key（与 admin_roles.permissions 里的模块对应） */
+    private const PERMISSION_MAP = [
+        'users' => 'users',
+        'sources' => 'sources',
+        'categories' => 'categories',
+        'comments' => 'comments',
+        'announcements' => 'announcements',
+        'messages' => 'messages',
+        'feedbacks' => 'feedbacks',
+        'service' => 'service',
+        'goods' => 'goods',
+        'orders' => 'orders',
+        'recharge' => 'recharge',
+        'releases' => 'releases',
+        'settings' => 'settings',
+        'admins' => 'admins',
+        'roles' => 'admins',
+        'logs' => 'logs',
+    ];
+
     public function handle(Request $request, Closure $next): Response
     {
         $id = (int)$request->session()->get('admin_id', 0);
@@ -20,7 +40,56 @@ class AdminAuth
             $request->session()->forget('admin_id');
             return redirect('/admin/login');
         }
+
+        $roleCode = (string)($admin->role ?: 'admin');
+        $role = DB::table('admin_roles')->where('code', $roleCode)->first();
+        if (!$role && $roleCode === 'admin') {
+            // 还没执行权限组升级 SQL 时，超管保持全权限
+            $permissions = '*';
+            $roleName = '超级管理员';
+        } elseif (!$role) {
+            $permissions = [];
+            $roleName = '未分组';
+        } else {
+            $raw = trim((string)$role->permissions);
+            $permissions = $raw === '*' ? '*' : array_values(array_filter(array_map('trim', explode(',', $raw))));
+            $roleName = $role->name;
+        }
+
+        // 当前访问的模块是否在权限组内
+        $segments = explode('/', trim($request->path(), '/'));
+        $segment = $segments[1] ?? '';
+        $need = $segment === '' ? 'dashboard' : (self::PERMISSION_MAP[$segment] ?? '');
+        if ($permissions !== '*' && $need !== '' && !in_array($need, $permissions, true)) {
+            abort(403, '当前权限组没有「' . $this->label($need) . '」的访问权限');
+        }
+
         view()->share('adminUser', $admin);
+        view()->share('adminRoleName', $roleName);
+        view()->share('adminPermissions', $permissions);
         return $next($request);
+    }
+
+    private function label(string $key): string
+    {
+        $labels = [
+            'dashboard' => '数据概览',
+            'users' => '用户管理',
+            'sources' => '源码管理',
+            'categories' => '分类管理',
+            'comments' => '评论管理',
+            'announcements' => '公告管理',
+            'messages' => '群聊消息',
+            'feedbacks' => '用户反馈',
+            'service' => '客服工作台',
+            'goods' => '商城商品',
+            'orders' => '订单管理',
+            'recharge' => '充值',
+            'releases' => '版本发布',
+            'settings' => '更新与镜像',
+            'admins' => '管理员与权限组',
+            'logs' => '操作日志',
+        ];
+        return $labels[$key] ?? $key;
     }
 }

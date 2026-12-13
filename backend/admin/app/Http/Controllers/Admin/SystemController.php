@@ -155,7 +155,109 @@ class SystemController extends Controller
     public function admins(Request $request)
     {
         $rows = DB::table('admin_users')->orderBy('id')->get();
-        return view('admin.admins', compact('rows'));
+        $roles = DB::table('admin_roles')->orderBy('id')->get();
+        $roleMap = $roles->keyBy('code');
+        $catalog = self::permissionCatalog();
+        return view('admin.admins', compact('rows', 'roles', 'roleMap', 'catalog'));
+    }
+
+    /** 后台模块权限清单 */
+    public static function permissionCatalog(): array
+    {
+        return [
+            'dashboard' => '数据概览',
+            'users' => '用户管理',
+            'sources' => '源码管理',
+            'categories' => '分类管理',
+            'comments' => '评论管理',
+            'announcements' => '公告管理',
+            'messages' => '群聊消息',
+            'feedbacks' => '用户反馈',
+            'service' => '客服工作台',
+            'goods' => '商城商品',
+            'orders' => '订单管理',
+            'recharge' => '充值套餐与订单',
+            'releases' => '版本发布',
+            'settings' => '更新与镜像',
+            'admins' => '管理员与权限组',
+            'logs' => '操作日志',
+        ];
+    }
+
+    private function pickedPermissions(Request $request): string
+    {
+        $all = array_keys(self::permissionCatalog());
+        $picked = array_values(array_intersect($all, (array)$request->input('permissions', [])));
+        return implode(',', $picked);
+    }
+
+    public function roleStore(Request $request)
+    {
+        $name = trim((string)$request->input('name'));
+        $code = strtolower(trim((string)$request->input('code')));
+        if (mb_strlen($name) < 2) {
+            return back()->with('err', '权限组名称至少 2 个字');
+        }
+        if (!preg_match('/^[a-z][a-z0-9_]{1,15}$/', $code)) {
+            return back()->with('err', '标识需小写字母开头，2-16 位小写字母、数字或下划线');
+        }
+        if (DB::table('admin_roles')->where('code', $code)->exists()) {
+            return back()->with('err', '该标识已存在');
+        }
+        DB::table('admin_roles')->insert([
+            'name' => mb_substr($name, 0, 40),
+            'code' => $code,
+            'permissions' => $this->pickedPermissions($request),
+            'status' => 1,
+            'created_at' => now(),
+        ]);
+        $this->logAction($request, '新增权限组', $name . '(' . $code . ')');
+        return back()->with('ok', '权限组已创建');
+    }
+
+    public function roleUpdate(Request $request, int $id)
+    {
+        $role = DB::table('admin_roles')->where('id', $id)->first();
+        if (!$role) {
+            return back()->with('err', '权限组不存在');
+        }
+        if ($role->code === 'admin') {
+            return back()->with('err', '超级管理员默认拥有全部权限，不能修改');
+        }
+        DB::table('admin_roles')->where('id', $id)->update(['permissions' => $this->pickedPermissions($request)]);
+        $this->logAction($request, '修改权限组', $role->name);
+        return back()->with('ok', '「' . $role->name . '」权限已保存');
+    }
+
+    public function roleDelete(Request $request, int $id)
+    {
+        $role = DB::table('admin_roles')->where('id', $id)->first();
+        if (!$role) {
+            return back()->with('err', '权限组不存在');
+        }
+        if ($role->code === 'admin') {
+            return back()->with('err', '超级管理员不能删除');
+        }
+        if (DB::table('admin_users')->where('role', $role->code)->exists()) {
+            return back()->with('err', '还有管理员属于该权限组，请先调整他们的权限组');
+        }
+        DB::table('admin_roles')->where('id', $id)->delete();
+        $this->logAction($request, '删除权限组', $role->name);
+        return back()->with('ok', '权限组已删除');
+    }
+
+    public function adminRole(Request $request, int $id)
+    {
+        $code = (string)$request->input('role');
+        if (!DB::table('admin_roles')->where('code', $code)->exists()) {
+            return back()->with('err', '权限组不存在');
+        }
+        if ((int)$request->session()->get('admin_id') === $id) {
+            return back()->with('err', '不能修改自己当前登录账号的权限组');
+        }
+        DB::table('admin_users')->where('id', $id)->update(['role' => $code]);
+        $this->logAction($request, '调整管理员权限组', "#{$id} → {$code}");
+        return back()->with('ok', '权限组已调整，对方下次刷新后台即生效');
     }
 
     public function adminStore(Request $request)
@@ -168,15 +270,19 @@ class SystemController extends Controller
         if (DB::table('admin_users')->where('username', $username)->exists()) {
             return back()->with('err', '该账号已存在');
         }
+        $role = (string)$request->input('role', 'admin');
+        if (!DB::table('admin_roles')->where('code', $role)->exists()) {
+            $role = 'admin';
+        }
         DB::table('admin_users')->insert([
             'username' => $username,
             'password' => password_hash($password, PASSWORD_DEFAULT),
             'nickname' => mb_substr(trim((string)$request->input('nickname')) ?: $username, 0, 40),
-            'role' => 'admin',
+            'role' => $role,
             'status' => 1,
             'created_at' => now(),
         ]);
-        $this->logAction($request, '新增管理员', $username);
+        $this->logAction($request, '新增管理员', $username . '（' . $role . '）');
         return back()->with('ok', '管理员已添加');
     }
 

@@ -21,6 +21,7 @@ Route::prefix('admin')->middleware('admin.auth')->name('admin.')->group(function
     Route::get('/', [DashboardController::class, 'index'])->name('dashboard');
 
     Route::get('/users', [UserController::class, 'index'])->name('users');
+    Route::post('/users', [UserController::class, 'store'])->name('users.store');
     Route::get('/users/{id}', [UserController::class, 'show'])->name('users.show')->whereNumber('id');
     Route::post('/users/{id}', [UserController::class, 'update'])->name('users.update')->whereNumber('id');
     Route::post('/users/{id}/coin', [UserController::class, 'coin'])->name('users.coin')->whereNumber('id');
@@ -91,7 +92,12 @@ Route::prefix('admin')->middleware('admin.auth')->name('admin.')->group(function
     Route::get('/admins', [SystemController::class, 'admins'])->name('admins');
     Route::post('/admins', [SystemController::class, 'adminStore'])->name('admins.store');
     Route::post('/admins/{id}/password', [SystemController::class, 'adminPassword'])->name('admins.password')->whereNumber('id');
+    Route::post('/admins/{id}/role', [SystemController::class, 'adminRole'])->name('admins.role')->whereNumber('id');
     Route::post('/admins/{id}/delete', [SystemController::class, 'adminDelete'])->name('admins.delete')->whereNumber('id');
+
+    Route::post('/roles', [SystemController::class, 'roleStore'])->name('roles.store');
+    Route::post('/roles/{id}', [SystemController::class, 'roleUpdate'])->name('roles.update')->whereNumber('id');
+    Route::post('/roles/{id}/delete', [SystemController::class, 'roleDelete'])->name('roles.delete')->whereNumber('id');
 
     Route::get('/logs', [SystemController::class, 'logs'])->name('logs');
 });

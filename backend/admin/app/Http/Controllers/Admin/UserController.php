@@ -191,6 +191,43 @@ class UserController extends Controller
         return back()->with('ok', '通知已发送');
     }
 
+    /** 后台创建普通用户（APP 账号） */
+    public function store(Request $request)
+    {
+        $username = trim((string)$request->input('username'));
+        $password = (string)$request->input('password');
+        $nickname = trim((string)$request->input('nickname'));
+        $coin = max(0, (int)$request->input('coin', 0));
+
+        if (!preg_match('/^[A-Za-z][A-Za-z0-9_]{2,15}$/', $username)) {
+            return back()->with('err', '账号需字母开头、3-16 位字母/数字/下划线');
+        }
+        if (mb_strlen($password) < 6) {
+            return back()->with('err', '密码至少 6 位');
+        }
+        if (DB::table('users')->where('username', $username)->exists()) {
+            return back()->with('err', '该账号已存在');
+        }
+
+        DB::table('users')->insert([
+            'username' => $username,
+            'email' => '',
+            'password' => password_hash($password, PASSWORD_DEFAULT),
+            'nickname' => mb_substr($nickname !== '' ? $nickname : $username, 0, 40),
+            'avatar' => '',
+            'bio' => '',
+            'coin' => $coin,
+            'heat' => 0,
+            'vip_level' => 0,
+            'sign_streak' => 0,
+            'status' => 1,
+            'created_at' => now(),
+            'updated_at' => now(),
+        ]);
+        $this->logAction($request, '创建普通用户', $username . '，初始回生点 ' . $coin);
+        return back()->with('ok', '用户「' . $username . '」已创建，可直接用该账号登录 APP');
+    }
+
     public function destroy(Request $request, int $id)
     {
         $user = DB::table('users')->where('id', $id)->first();

@@ -33,71 +33,110 @@
             </div>
         </div>
 
+        @php
+            $navPerms = $adminPermissions ?? '*';
+            $canSee = function (string $perm) use ($navPerms) {
+                return $navPerms === '*' || in_array($perm, (array)$navPerms, true);
+            };
+        @endphp
+
         <div class="nav-group">
             <div class="nav-title">总览</div>
+            @if ($canSee('dashboard'))
             <a class="nav-item {{ request()->is('admin') ? 'active' : '' }}" href="/admin">
                 <span class="nav-dot"></span>数据概览
             </a>
+            @endif
         </div>
 
         <div class="nav-group">
             <div class="nav-title">内容</div>
+            @if ($canSee('users'))
             <a class="nav-item {{ request()->is('admin/users*') ? 'active' : '' }}" href="/admin/users">
                 <span class="nav-dot"></span>用户管理
             </a>
+            @endif
+            @if ($canSee('sources'))
             <a class="nav-item {{ request()->is('admin/sources*') ? 'active' : '' }}" href="/admin/sources">
                 <span class="nav-dot"></span>源码管理
             </a>
+            @endif
+            @if ($canSee('categories'))
             <a class="nav-item {{ request()->is('admin/categories*') ? 'active' : '' }}" href="/admin/categories">
                 <span class="nav-dot"></span>分类管理
             </a>
+            @endif
+            @if ($canSee('comments'))
             <a class="nav-item {{ request()->is('admin/comments*') ? 'active' : '' }}" href="/admin/comments">
                 <span class="nav-dot"></span>评论管理
             </a>
+            @endif
         </div>
 
         <div class="nav-group">
             <div class="nav-title">运营</div>
+            @if ($canSee('announcements'))
             <a class="nav-item {{ request()->is('admin/announcements*') ? 'active' : '' }}" href="/admin/announcements">
                 <span class="nav-dot"></span>公告管理
             </a>
+            @endif
+            @if ($canSee('messages'))
             <a class="nav-item {{ request()->is('admin/messages*') ? 'active' : '' }}" href="/admin/messages">
                 <span class="nav-dot"></span>群聊消息
             </a>
+            @endif
+            @if ($canSee('feedbacks'))
             <a class="nav-item {{ request()->is('admin/feedbacks*') ? 'active' : '' }}" href="/admin/feedbacks">
                 <span class="nav-dot"></span>用户反馈
             </a>
+            @endif
+            @if ($canSee('service'))
             <a class="nav-item {{ request()->is('admin/service*') ? 'active' : '' }}" href="/admin/service">
                 <span class="nav-dot"></span>客服工作台
             </a>
+            @endif
+            @if ($canSee('goods'))
             <a class="nav-item {{ request()->is('admin/goods*') ? 'active' : '' }}" href="/admin/goods">
                 <span class="nav-dot"></span>商城商品
             </a>
+            @endif
+            @if ($canSee('orders'))
             <a class="nav-item {{ request()->is('admin/orders*') ? 'active' : '' }}" href="/admin/orders">
                 <span class="nav-dot"></span>订单管理
             </a>
+            @endif
+            @if ($canSee('recharge'))
             <a class="nav-item {{ request()->is('admin/recharge') ? 'active' : '' }}" href="/admin/recharge">
                 <span class="nav-dot"></span>充值套餐
             </a>
             <a class="nav-item {{ request()->is('admin/recharge/orders*') ? 'active' : '' }}" href="/admin/recharge/orders">
                 <span class="nav-dot"></span>充值订单
             </a>
+            @endif
         </div>
 
         <div class="nav-group">
             <div class="nav-title">系统</div>
+            @if ($canSee('releases'))
             <a class="nav-item {{ request()->is('admin/releases*') ? 'active' : '' }}" href="/admin/releases">
                 <span class="nav-dot"></span>版本发布
             </a>
+            @endif
+            @if ($canSee('settings'))
             <a class="nav-item {{ request()->is('admin/settings*') ? 'active' : '' }}" href="/admin/settings">
                 <span class="nav-dot"></span>更新与镜像
             </a>
-            <a class="nav-item {{ request()->is('admin/admins*') ? 'active' : '' }}" href="/admin/admins">
-                <span class="nav-dot"></span>管理员
+            @endif
+            @if ($canSee('admins'))
+            <a class="nav-item {{ request()->is('admin/admins*') || request()->is('admin/roles*') ? 'active' : '' }}" href="/admin/admins">
+                <span class="nav-dot"></span>管理员与权限组
             </a>
+            @endif
+            @if ($canSee('logs'))
             <a class="nav-item {{ request()->is('admin/logs*') ? 'active' : '' }}" href="/admin/logs">
                 <span class="nav-dot"></span>操作日志
             </a>
+            @endif
         </div>
     </aside>
 
@@ -118,7 +157,7 @@
                 <div class="avatar-mini">{{ mb_substr($adminUser->nickname ?: $adminUser->username, 0, 1) }}</div>
                 <div class="topbar-user">
                     <div style="color:var(--ink);font-weight:600;">{{ $adminUser->nickname ?: $adminUser->username }}</div>
-                    <div style="font-size:10.5px;color:var(--faint);">超级管理员</div>
+                    <div style="font-size:10.5px;color:var(--faint);">{{ $adminRoleName ?? '超级管理员' }}</div>
                 </div>
                 <form method="post" action="/admin/logout">
                     @csrf
