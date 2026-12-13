@@ -275,7 +275,7 @@
                             <span>用户 ID {{ $chatSession->user_id }}</span>
                             @if ($serviceUser)
                                 <span>·</span>
-                                <span>当前接待 {{ $serviceUser->nickname ?: $serviceUser->username }}</span>
+                                <span>当前接待 {{ $chatServiceName !== '' ? $chatServiceName : ($serviceUser->nickname ?: $serviceUser->username) }}</span>
                             @endif
                         </div>
                     </div>
@@ -419,24 +419,30 @@
                 @endif
 
                 <div class="svc-block">
-                    <div class="svc-block-head">客服账号</div>
+                    @php $curAgentId = $chatSession ? (int)$chatServiceId : (int)$serviceId; @endphp
+                    <div class="svc-block-head">接待客服
+                        <span class="svc-tag">{{ $chatSession ? '只改本会话' : '默认接待' }}</span>
+                    </div>
                     @forelse ($accounts as $acc)
                         <div class="svc-account">
                             <span>{{ $acc->nickname ?: $acc->username }}</span>
-                            @if ((int)$acc->id === $serviceId)
-                                <span class="cur">当前接待</span>
+                            @if ((int)$acc->id === $curAgentId)
+                                <span class="cur">{{ $chatSession ? '本会话接待' : '默认接待' }}</span>
                             @else
                                 <form method="post" action="/admin/service/account" style="margin-left:auto;">
                                     @csrf
                                     <input type="hidden" name="service_user_id" value="{{ $acc->id }}">
-                                    <button class="svc-mini" type="submit">设为当前</button>
+                                    @if ($chatSession)
+                                        <input type="hidden" name="session_id" value="{{ $chatSession->id }}">
+                                    @endif
+                                    <button class="svc-mini" type="submit">{{ $chatSession ? '接待本会话' : '设为默认' }}</button>
                                 </form>
                             @endif
                             @if (count($accounts) > 1)
                                 <form method="post" action="/admin/service/accounts/{{ $acc->id }}/delete"
-                                      class="{{ (int)$acc->id === $serviceId ? 'svc-mini' : '' }}"
+                                      class="{{ (int)$acc->id === $curAgentId ? 'svc-mini' : '' }}"
                                       onsubmit="return confirm('把该账号移出客服列表？用户仍会保留。');"
-                                      style="{{ (int)$acc->id === $serviceId ? 'margin-left:auto;' : '' }}">
+                                      style="{{ (int)$acc->id === $curAgentId ? 'margin-left:auto;' : '' }}">
                                     @csrf
                                     <button class="svc-mini danger" type="submit">移除</button>
                                 </form>
@@ -446,7 +452,7 @@
                         <div class="svc-empty-block">还没有客服账号，先去「用户管理」创建一个。</div>
                     @endforelse
                     <a class="svc-link-btn" href="/admin/users">+ 到用户管理创建客服账号</a>
-                    <div class="svc-side-note">招聘新客服时：在用户管理里创建账号 → 勾选为客服 → 回到这里「设为当前」，该账号即可登录 APP 接待。切换接待员时会自动给最近一天有互动的会话发一条交接提示，用户能看到是谁接手，原来的接待员也会留在列表里随时切回。</div>
+                    <div class="svc-side-note">打开某条会话时，「接待本会话」只改这一条会话的接待客服并给这位用户发一条交接提示；在会话列表页切换时改的是默认接待，只对之后新进来的会话生效。被切换到的客服会一直留在列表里，随时能切回。</div>
                 </div>
             </div>
         </aside>

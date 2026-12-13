@@ -119,10 +119,17 @@ class ServiceController extends Controller
 
         $pendingCount = DB::table('service_sessions')->where('service_unread', '>', 0)->count();
 
+        // 会话自己的接待客服（切换过接待员时以会话上的为准）
+        $chatServiceId = $chatSession && (int)$chatSession->service_id > 0 ? (int)$chatSession->service_id : $serviceId;
+        $chatServiceUser = $chatServiceId > 0 ? DB::table('users')->where('id', $chatServiceId)->first() : null;
+        $chatServiceName = $chatServiceUser ? ($chatServiceUser->nickname ?: $chatServiceUser->username) : '';
+
         return view('admin.service', compact(
             'serviceId',
             'serviceUser',
             'serviceAvatar',
+            'chatServiceId',
+            'chatServiceName',
             'chatAvatar',
             'accounts',
             'sessions',
@@ -151,6 +158,8 @@ class ServiceController extends Controller
         if (!$session) {
             return back()->with('err', '会话不存在');
         }
+        // 回复人按这条会话当前的接待客服算（切换过接待员时以会话上的为准）
+        $senderId = (int)$session->service_id > 0 ? (int)$session->service_id : $serviceId;
 
         if ($msgType === 'order') {
             if ((int)$session->order_id <= 0) {
@@ -178,7 +187,7 @@ class ServiceController extends Controller
 
         DB::table('service_messages')->insert([
             'session_id' => $sessionId,
-            'from_id' => $serviceId,
+            'from_id' => $senderId,
             'to_id' => $session->user_id,
             'content' => $content,
             'msg_type' => $msgType === 'order' ? 'order' : 'text',
@@ -187,7 +196,7 @@ class ServiceController extends Controller
         ]);
         // 老版本 APP 的「联系客服」仍读私信，这里镜像一份，保证老客户端也能收到回复
         DB::table('direct_messages')->insert([
-            'from_id' => $serviceId,
+            'from_id' => $senderId,
             'to_id' => (int)$session->user_id,
             'content' => $content,
             'created_at' => now(),
@@ -195,12 +204,12 @@ class ServiceController extends Controller
         DB::table('service_sessions')->where('id', $sessionId)->update([
             'last_message' => mb_substr(preg_replace('/\s+/', ' ', $content), 0, 80),
             'last_at' => now(),
-            'service_id' => $serviceId,
+            'service_id' => $senderId,
             'user_unread' => DB::raw('user_unread + 1'),
             'service_unread' => 0,
         ]);
 
-        $serviceUser = DB::table('users')->where('id', $serviceId)->first();
+        $serviceUser = DB::table('users')->where('id', $senderId)->first();
         $name = $serviceUser ? ($serviceUser->nickname ?: $serviceUser->username) : '客服';
         $this->pushNotify(
             (int)$session->user_id,
@@ -224,73 +233,74 @@ class ServiceController extends Controller
         if (!$user) {
             return back()->with('err', '请选择有效的客服账号');
         }
-
-        $oldId = $this->serviceUserId();
-        if ($oldId === $userId) {
-            return back()->with('ok', '当前已经是「' . ($user->nickname ?: $user->username) . '」接待');
-        }
-
-        // 新旧客服都留在客服账号列表里，切换后还能切回来
-        $ids = array_filter(array_map('intval', explode(',', (string)$this->configGet('service_accounts', ''))));
-        foreach ([$oldId, $userId] as $keep) {
-            if ($keep > 0 && !in_array($keep, $ids, true)) {
-                $ids[] = $keep;
-            }
-        }
-        $this->configSet('service_accounts', implode(',', array_values(array_unique($ids))));
-        $this->configSet('service_user_id', (string)$userId);
-
         $name = $user->nickname ?: $user->username;
+
+        // 被切换到的账号要留在客服账号列表里，方便随时切回
+        $ids = array_filter(array_map('intval', explode(',', (string)$this->configGet('service_accounts', ''))));
+        if (!in_array($userId, $ids, true)) {
+            $ids[] = $userId;
+            $this->configSet('service_accounts', implode(',', array_values(array_unique($ids))));
+        }
+
+        $sessionId = (int)$request->input('session_id');
+        $session = $sessionId > 0 ? DB::table('service_sessions')->where('id', $sessionId)->first() : null;
+
+        // 没有指定会话时，改的是「默认接待」，只影响之后新进来的会话，不动已有会话
+        if (!$session) {
+            if ($this->serviceUserId() === $userId) {
+                return back()->with('ok', '默认接待已经是「' . $name . '」');
+            }
+            $this->configSet('service_user_id', (string)$userId);
+            $this->logAction($request, '设置默认接待客服', '#' . $userId);
+            return back()->with('ok', '默认接待客服已改为「' . $name . '」，只对之后新进来的会话生效');
+        }
+
+        $oldId = (int)$session->service_id;
+        if ($oldId === $userId) {
+            return back()->with('ok', '这条会话已经由「' . $name . '」接待');
+        }
         $oldUser = $oldId > 0 ? DB::table('users')->where('id', $oldId)->first() : null;
         $oldName = $oldUser ? ($oldUser->nickname ?: $oldUser->username) : '';
         $notice = $oldName !== ''
             ? '接待客服已由「' . $oldName . '」切换为「' . $name . '」，接下来由「' . $name . '」继续为您服务。'
             : '接待客服已切换为「' . $name . '」，接下来由我继续为您服务。';
 
-        // 给最近一天还有互动的会话发一条交接提示，用户在 APP 里能直接看到
-        $notified = 0;
-        $recent = DB::table('service_sessions')
-            ->where('user_id', '>', 0)
-            ->where('last_at', '>=', now()->subDay())
-            ->get();
-        foreach ($recent as $session) {
-            DB::table('service_messages')->insert([
-                'session_id' => (int)$session->id,
-                'from_id' => $userId,
-                'to_id' => (int)$session->user_id,
-                'content' => $notice,
-                'msg_type' => 'text',
-                'order_id' => (int)$session->order_id,
-                'created_at' => now(),
-            ]);
-            // 老版本 APP 走私信，镜像一份保证也能收到
-            DB::table('direct_messages')->insert([
-                'from_id' => $userId,
-                'to_id' => (int)$session->user_id,
-                'content' => $notice,
-                'created_at' => now(),
-            ]);
-            DB::table('service_sessions')->where('id', $session->id)->update([
-                'service_id' => $userId,
-                'last_message' => mb_substr($notice, 0, 80),
-                'last_at' => now(),
-                'user_unread' => DB::raw('user_unread + 1'),
-            ]);
-            $this->pushNotify(
-                (int)$session->user_id,
-                'service',
-                '客服已切换为「' . $name . '」',
-                $notice,
-                0,
-                (int)$session->order_id,
-                $userId
-            );
-            $notified++;
-        }
+        // 只改这一条会话，并给这位用户发一条交接提示
+        DB::table('service_messages')->insert([
+            'session_id' => (int)$session->id,
+            'from_id' => $userId,
+            'to_id' => (int)$session->user_id,
+            'content' => $notice,
+            'msg_type' => 'text',
+            'order_id' => (int)$session->order_id,
+            'created_at' => now(),
+        ]);
+        DB::table('direct_messages')->insert([
+            'from_id' => $userId,
+            'to_id' => (int)$session->user_id,
+            'content' => $notice,
+            'created_at' => now(),
+        ]);
+        DB::table('service_sessions')->where('id', $session->id)->update([
+            'service_id' => $userId,
+            'last_message' => mb_substr($notice, 0, 80),
+            'last_at' => now(),
+            'user_unread' => DB::raw('user_unread + 1'),
+            'service_unread' => 0,
+        ]);
+        $this->pushNotify(
+            (int)$session->user_id,
+            'service',
+            '接待客服已切换为「' . $name . '」',
+            $notice,
+            0,
+            (int)$session->order_id,
+            $userId
+        );
 
-        $this->logAction($request, '设置当前客服账号', '#' . $userId . ' 并通知 ' . $notified . ' 个会话');
+        $this->logAction($request, '切换会话接待', '会话#' . $session->id . ' → ' . $name);
 
-        return back()->with('ok', '当前客服账号已切换为「' . $name . '」，已给 ' . $notified . ' 个进行中的会话发送交接提示');
+        return back()->with('ok', '这条会话的接待客服已切换为「' . $name . '」，用户会收到一条交接提示');
     }
 
     /** 新增客服账号（可直接用该账号登录 APP） */
