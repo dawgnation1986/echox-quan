@@ -188,6 +188,8 @@
             .svc-composer{padding:8px 10px 10px}
             .svc-quick{overflow-x:auto;flex-wrap:nowrap;padding-bottom:2px}
             .svc-quick button{white-space:nowrap}
+            /* 手机端输入框字号低于 16px 时 iOS 会自动放大整页，导致输入框被顶出屏幕 */
+            .svc-inputrow textarea, .svc-search input{font-size:16px}
         }
     </style>
 
