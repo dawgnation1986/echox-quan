@@ -16,12 +16,15 @@ function api_goods_list(): void
     $stmt->execute($params);
     $list = [];
     foreach ($stmt->fetchAll() as $r) {
+        $type = ($r['price_currency'] ?? 'coin') === 'balance' ? 'balance' : 'coin';
         $list[] = [
             'id' => (int)$r['id'],
             'name' => $r['name'],
             'description' => $r['description'],
             'cover' => upload_url($r['cover']),
-            'price' => (int)$r['price'],
+            'price' => $type === 'balance' ? 0 : (int)$r['price'],
+            'price_currency' => $type,
+            'price_balance' => number_format((float)($r['price_balance'] ?? 0), 2, '.', ''),
             'stock' => (int)$r['stock'],
             'category' => $r['category'],
         ];
@@ -43,10 +46,16 @@ function api_goods_buy(int $goodsId): void
     if ((int)$goods['stock'] < $quantity) {
         json_fail('库存不足');
     }
-    $amount = (int)$goods['price'] * $quantity;
-    if ((int)$user['coin'] < $amount) {
-        json_fail('回生点不足，当前余额 ' . (int)$user['coin']);
+
+    $currency = ($goods['price_currency'] ?? 'coin') === 'balance' ? 'balance' : 'coin';
+    $unitCoin = (int)$goods['price'];
+    $unitBalance = round((float)($goods['price_balance'] ?? 0), 2);
+    $unit = $currency === 'balance' ? $unitBalance : $unitCoin;
+    if ($unit <= 0) {
+        json_fail('商品价格异常，请联系管理员');
     }
+    $amount = $currency === 'balance' ? round($unit * $quantity, 2) : $unit * $quantity;
+
     $addressId = int_input('address_id');
     $address = '';
     $contact = '';
@@ -66,15 +75,96 @@ function api_goods_buy(int $goodsId): void
     if ($address === '' || $contact === '') {
         json_fail('请填写收货信息');
     }
+
     $orderNo = date('YmdHis') . str_pad((string)random_int(0, 9999), 4, '0', STR_PAD_LEFT);
-    db()->prepare(
-        'INSERT INTO orders (order_no, user_id, goods_id, goods_name, cover, price, quantity, amount, status, address, contact, created_at)
-         VALUES (?,?,?,?,?,?,?,?,0,?,?,NOW())'
-    )->execute([$orderNo, (int)$user['id'], $goodsId, $goods['name'], $goods['cover'], (int)$goods['price'], $quantity, $amount, $address, $contact]);
-    $orderId = (int)db()->lastInsertId();
-    db()->prepare('UPDATE goods SET stock = stock - ? WHERE id = ?')->execute([$quantity, $goodsId]);
-    db()->prepare('UPDATE users SET coin = coin - ? WHERE id = ?')->execute([$amount, (int)$user['id']]);
-    coin_log((int)$user['id'], 'shop', '兑换「' . body_preview((string)$goods['name'], 20) . '」x' . $quantity, -$amount, (int)$user['coin'] - $amount);
+    $orderId = 0;
+    $leftCoin = (int)$user['coin'];
+    $leftBalance = round((float)($user['balance'] ?? 0), 2);
+
+    try {
+        db()->beginTransaction();
+
+        $lock = db()->prepare('SELECT coin, balance FROM users WHERE id = ? FOR UPDATE');
+        $lock->execute([(int)$user['id']]);
+        $me = $lock->fetch() ?: ['coin' => 0, 'balance' => 0];
+
+        if ($currency === 'balance') {
+            $leftBalance = round((float)$me['balance'], 2);
+            if ($leftBalance + 0.001 < $amount) {
+                db()->rollBack();
+                json_fail('余额不足，还差 ￥' . number_format($amount - $leftBalance, 2));
+            }
+            $leftCoin = (int)$me['coin'];
+        } else {
+            $leftCoin = (int)$me['coin'];
+            if ($leftCoin < $amount) {
+                db()->rollBack();
+                json_fail('回生点不足，当前 ' . $leftCoin);
+            }
+            $leftBalance = round((float)$me['balance'], 2);
+        }
+
+        $stock = db()->prepare('UPDATE goods SET stock = stock - ? WHERE id = ? AND stock >= ?');
+        $stock->execute([$quantity, $goodsId, $quantity]);
+        if ($stock->rowCount() < 1) {
+            db()->rollBack();
+            json_fail('库存不足');
+        }
+
+        db()->prepare(
+            'INSERT INTO orders (order_no, user_id, goods_id, goods_name, cover, price, quantity, amount, price_currency, price_balance, amount_balance, status, address, contact, created_at)
+             VALUES (?,?,?,?,?,?,?,?,?,?,?,0,?,?,NOW())'
+        )->execute([
+            $orderNo,
+            (int)$user['id'],
+            $goodsId,
+            $goods['name'],
+            $goods['cover'],
+            $currency === 'balance' ? 0 : $unitCoin,
+            $quantity,
+            $currency === 'balance' ? 0 : $amount,
+            $currency,
+            $currency === 'balance' ? $unitBalance : 0,
+            $currency === 'balance' ? $amount : 0,
+            $address,
+            $contact,
+        ]);
+        $orderId = (int)db()->lastInsertId();
+
+        if ($currency === 'balance') {
+            $leftBalance = round($leftBalance - $amount, 2);
+            db()->prepare('UPDATE users SET balance = ? WHERE id = ?')->execute([$leftBalance, (int)$user['id']]);
+        } else {
+            $leftCoin -= $amount;
+            db()->prepare('UPDATE users SET coin = ? WHERE id = ?')->execute([$leftCoin, (int)$user['id']]);
+        }
+
+        db()->commit();
+    } catch (Throwable $ex) {
+        if (db()->inTransaction()) {
+            db()->rollBack();
+        }
+        log_line('goods buy fail: ' . $ex->getMessage());
+        json_fail('兑换失败，请稍后再试', 500, 500);
+    }
+
+    if ($currency === 'balance') {
+        balance_log(
+            (int)$user['id'],
+            'shop',
+            '兑换「' . body_preview((string)$goods['name'], 20) . '」x' . $quantity,
+            -$amount,
+            $leftBalance
+        );
+    } else {
+        coin_log(
+            (int)$user['id'],
+            'shop',
+            '兑换「' . body_preview((string)$goods['name'], 20) . '」x' . $quantity,
+            -$amount,
+            $leftCoin
+        );
+    }
     notify(
         (int)$user['id'],
         'order',
@@ -85,21 +175,38 @@ function api_goods_buy(int $goodsId): void
         0,
         $orderId
     );
-    json_ok(['order_id' => $orderId, 'order_no' => $orderNo, 'amount' => $amount], '兑换成功，订单已提交');
+
+    json_ok([
+        'order_id' => $orderId,
+        'order_no' => $orderNo,
+        'amount' => $currency === 'balance' ? number_format($amount, 2, '.', '') : $amount,
+        'currency' => $currency,
+        'coin' => $leftCoin,
+        'balance' => number_format($leftBalance, 2, '.', ''),
+    ], '兑换成功，订单已提交');
 }
 
 /** 订单统一的输出结构（列表与详情共用） */
 function order_public(array $r): array
 {
+    $currency = ($r['price_currency'] ?? 'coin') === 'balance' ? 'balance' : 'coin';
+    $unit = $currency === 'balance' ? (float)($r['price_balance'] ?? 0) : (int)$r['price'];
+    $total = $currency === 'balance' ? (float)($r['amount_balance'] ?? 0) : (int)$r['amount'];
     return [
         'id' => (int)$r['id'],
         'order_no' => $r['order_no'],
         'goods_id' => (int)$r['goods_id'],
         'goods_name' => $r['goods_name'],
         'cover' => upload_url($r['cover']),
-        'price' => (int)$r['price'],
+        'price' => $currency === 'balance' ? 0 : (int)$r['price'],
+        'price_currency' => $currency,
+        'price_balance' => number_format($currency === 'balance' ? $unit : 0, 2, '.', ''),
         'quantity' => (int)$r['quantity'],
-        'amount' => (int)$r['amount'],
+        'amount' => $currency === 'balance' ? 0 : (int)$r['amount'],
+        'amount_balance' => number_format($currency === 'balance' ? $total : 0, 2, '.', ''),
+        'amount_text' => $currency === 'balance'
+            ? '￥' . number_format($total, 2)
+            : (int)$r['amount'] . ' 回生点',
         'status' => (int)$r['status'],
         'status_text' => ['待发货', '已发货', '已完成', '已取消'][(int)$r['status']] ?? '待发货',
         'address' => $r['address'],
@@ -171,12 +278,15 @@ function api_goods_detail(int $id): void
     if (!$r) {
         json_fail('商品不存在', 404, 404);
     }
+    $type = ($r['price_currency'] ?? 'coin') === 'balance' ? 'balance' : 'coin';
     json_ok(['goods' => [
         'id' => (int)$r['id'],
         'name' => $r['name'],
         'description' => $r['description'],
         'cover' => upload_url($r['cover']),
-        'price' => (int)$r['price'],
+        'price' => $type === 'balance' ? 0 : (int)$r['price'],
+        'price_currency' => $type,
+        'price_balance' => number_format((float)($r['price_balance'] ?? 0), 2, '.', ''),
         'stock' => (int)$r['stock'],
         'category' => $r['category'],
     ]]);

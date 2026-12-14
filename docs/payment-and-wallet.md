@@ -249,3 +249,44 @@ mysql -h127.0.0.1 -P3307 -uechox -p echox < backend/database/upgrade_20261214_wa
 - [ ] Cloudflare / WAF 已放行 `/api/pay/notify`
 - [ ] 数据库已执行两份升级脚本
 - [ ] `backend/storage/logs` 与 `pay-notify.log` 可写
+
+---
+
+## 12. 补充：商品余额定价、兑换比例、品牌开屏（2026-12-14 晚）
+
+### 商品也能用余额买
+
+`goods` 增加 `price_currency`（`coin` / `balance`）与 `price_balance`，后台「商城商品」新增/编辑时可选定价方式：
+回生点价格与余额价格两个输入框，填哪个看币种。
+
+`POST /api/goods/{id}/buy` 按币种分支：余额订单写 `orders.price_currency / price_balance / amount_balance`，
+`amount` 保持 0（那是回生点字段）。整段在事务里 `FOR UPDATE` 锁用户行，并且库存用
+`UPDATE ... WHERE stock >= ?` 条件扣减，避免超卖。
+
+订单列表与详情统一用 `amount_text` 展示（`￥39.90` 或 `150 回生点`），旧订单也能正常显示。
+
+### 兑换比例可单独调
+
+`app_config.wallet_exchange_ratio`：余额 → 回生点的比例，**不复用充值比例**。
+后台「充值套餐」页有「充值比例 / 兑换比例 / 余额兑换开关」三项，留空或 0 时退回充值比例。
+
+### 品牌开屏
+
+图标与字标都从 `Echo源码网.jpg` 切出来（PHP GD 一次性脚本，脚本留在 `.cache/make-logo.php`）：
+
+| 文件 | 用途 |
+| --- | --- |
+| `app/assets/icon.png` | 应用图标 1024 |
+| `app/assets/adaptive-icon.png` | Android 自适应前景 1024（白底） |
+| `app/assets/splash-icon.png` | 原生启动图 512 |
+| `app/assets/logo-mark.png` | 开屏动效里的图标 512 |
+| `app/assets/logo-wordmark.png` | 开屏动效里的 EchoX 字标 |
+
+动效：图标从 -150° 旋转归位并放大到 1（900ms），340ms 后字标从右侧 46px 滑入（620ms），
+1600ms 后整体淡出 320ms。
+
+- 原生：`app/src/splash.tsx`，改 `SPLASH_TOTAL_MS` 就是改开屏停留时间；
+- Web：`scripts/web-loading.html`，对应常量 `MIN_SPLASH_MS`；
+- `app/src/splash.web.tsx` 是 Web 替身，避免 logo 图片被打进 web 包。
+
+底部文字「源码社区」是开屏的收尾，不需要可以直接删掉那行 `<Text>` / `<p>`。

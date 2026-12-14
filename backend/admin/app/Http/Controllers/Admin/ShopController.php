@@ -23,11 +23,14 @@ class ShopController extends Controller
         if ($name === '') {
             return back()->with('err', '请填写商品名称');
         }
+        $creditType = (string)$request->input('price_currency', 'coin') === 'balance' ? 'balance' : 'coin';
         $id = DB::table('goods')->insertGetId([
             'name' => $name,
             'description' => mb_substr(trim((string)$request->input('description')), 0, 300),
             'cover' => trim((string)$request->input('cover')),
-            'price' => max(0, (int)$request->input('price')),
+            'price' => $creditType === 'coin' ? max(0, (int)$request->input('price')) : 0,
+            'price_currency' => $creditType,
+            'price_balance' => $creditType === 'balance' ? round(max(0, (float)$request->input('price_balance')), 2) : 0,
             'stock' => max(0, (int)$request->input('stock')),
             'category' => mb_substr(trim((string)$request->input('category')), 0, 20) ?: '实物',
             'status' => 1,
@@ -42,11 +45,14 @@ class ShopController extends Controller
         $row = DB::table('goods')->where('id', $id)->first();
         abort_if(!$row, 404);
 
+        $creditType = (string)$request->input('price_currency', $row->price_currency ?? 'coin') === 'balance' ? 'balance' : 'coin';
         DB::table('goods')->where('id', $id)->update([
             'name' => mb_substr(trim((string)$request->input('name')), 0, 60),
             'description' => mb_substr(trim((string)$request->input('description')), 0, 300),
             'cover' => trim((string)$request->input('cover')),
-            'price' => max(0, (int)$request->input('price')),
+            'price' => $creditType === 'coin' ? max(0, (int)$request->input('price')) : 0,
+            'price_currency' => $creditType,
+            'price_balance' => $creditType === 'balance' ? round(max(0, (float)$request->input('price_balance')), 2) : 0,
             'stock' => max(0, (int)$request->input('stock')),
             'category' => mb_substr(trim((string)$request->input('category')), 0, 20),
             'status' => (int)$request->input('status') === 1 ? 1 : 0,

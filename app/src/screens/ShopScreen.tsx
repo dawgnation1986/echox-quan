@@ -6,7 +6,7 @@ import React, { useCallback, useEffect, useState } from 'react';
 import { ScrollView, StyleSheet, Text, useWindowDimensions, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
-import { Api, Goods } from '../api';
+import { Api, goodsPriceText, Goods } from '../api';
 import { useAuth } from '../auth';
 import { RootStackParamList } from '../navigation';
 import { colors, radius, shadow } from '../theme';
@@ -112,8 +112,12 @@ export function ShopScreen() {
                     </Text>
                     <View style={styles.foot}>
                       <View style={styles.priceRow}>
-                        <Ionicons name="logo-bitcoin" size={11} color="#b45309" />
-                        <Text style={styles.price}>{item.price}</Text>
+                        <Ionicons
+                          name={item.price_currency === 'balance' ? 'wallet-outline' : 'logo-bitcoin'}
+                          size={11}
+                          color="#b45309"
+                        />
+                        <Text style={styles.price}>{goodsPriceText(item)}</Text>
                       </View>
                       <Text style={styles.stock}>库存 {item.stock}</Text>
                     </View>

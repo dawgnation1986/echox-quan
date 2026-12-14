@@ -630,9 +630,13 @@ export function SourceCard({
           ]}
         >
           <Image source={{ uri: item.cover }} style={styles.cardCover} contentFit="cover" transition={220} />
-          {item.price > 0 ? (
+          {item.price > 0 || Number(item.price_balance ?? 0) > 0 ? (
             <View style={[styles.priceBadge, { backgroundColor: t.accent }]}>
-              <Text style={[styles.priceTagText, { color: colors.white }]}>{item.price} 回生点</Text>
+              <Text style={[styles.priceTagText, { color: colors.white }]}>
+                {item.price_currency === 'balance'
+                  ? `￥${Number(item.price_balance ?? 0).toFixed(2)}`
+                  : `${item.price} 回生点`}
+              </Text>
             </View>
           ) : (
             <View style={[styles.priceBadge, { backgroundColor: t.mode === 'soft' ? 'rgba(255,255,255,0.88)' : '#ffffff' }]}>

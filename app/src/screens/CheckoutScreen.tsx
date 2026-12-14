@@ -6,7 +6,7 @@ import React, { useCallback, useState } from 'react';
 import { Modal, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
-import { Address, Api, ApiError } from '../api';
+import { Address, Api, ApiError, goodsPriceText, goodsUnitPrice } from '../api';
 import { useAuth } from '../auth';
 import { RootStackParamList } from '../navigation';
 import { colors, radius, shadow } from '../theme';
@@ -30,7 +30,7 @@ export function CheckoutScreen() {
   const [quantity, setQuantity] = useState(1);
   const [submitting, setSubmitting] = useState(false);
   const [confirmOpen, setConfirmOpen] = useState(false);
-  const [done, setDone] = useState<{ order_id: number; order_no: string; amount: number } | null>(null);
+  const [done, setDone] = useState<{ order_id: number; order_no: string; amount: number | string; currency?: 'coin' | 'balance' } | null>(null);
 
   const load = useCallback(async () => {
     try {
@@ -55,15 +55,21 @@ export function CheckoutScreen() {
   );
 
   const selected = addresses.find((item) => item.id === selectedId) || null;
-  const amount = goods.price * quantity;
-  const coin = user?.coin ?? 0;
-  const short = amount > coin ? amount - coin : 0;
+  const isBalance = goods.price_currency === 'balance';
+  const unit = goodsUnitPrice(goods);
+  const amount = isBalance ? Math.round(unit * quantity * 100) / 100 : unit * quantity;
+  const funds = isBalance ? Number(user?.balance ?? 0) : user?.coin ?? 0;
+  const short = amount > funds ? Math.round((amount - funds) * 100) / 100 : 0;
+  const moneyText = isBalance ? `￥${amount.toFixed(2)}` : `${amount} 回生点`;
+  const fundText = isBalance ? `￥${funds.toFixed(2)}` : `${funds}`;
   const maxQuantity = Math.max(1, Math.min(5, goods.stock));
 
   const submit = () => {
     if (!user) return navigation.navigate('Login');
     if (!selected) return toast.show('请先选择收货地址');
-    if (short > 0) return toast.show(`回生点不足，还差 ${short}`);
+    if (short > 0) {
+      return toast.show(isBalance ? `余额不足，还差 ￥${short.toFixed(2)}` : `回生点不足，还差 ${short}`);
+    }
     setConfirmOpen(true);
   };
 
@@ -73,7 +79,7 @@ export function CheckoutScreen() {
     try {
       const data = await Api.buyGoods(goods.id, { quantity, address_id: selected.id });
       setConfirmOpen(false);
-      setDone({ order_id: data.order_id, order_no: data.order_no, amount: data.amount });
+      setDone({ order_id: data.order_id, order_no: data.order_no, amount: data.amount, currency: data.currency });
       await refresh();
     } catch (error) {
       toast.show(error instanceof ApiError ? error.message : '兑换失败');
@@ -100,8 +106,10 @@ export function CheckoutScreen() {
                 <Text style={styles.successValue}>{done.order_no}</Text>
               </View>
               <View style={styles.successRow}>
-                <Text style={styles.successLabel}>消耗回生点</Text>
-                <Text style={styles.successValue}>{done.amount}</Text>
+                <Text style={styles.successLabel}>{done.currency === 'balance' ? '消耗余额' : '消耗回生点'}</Text>
+                <Text style={styles.successValue}>
+                  {done.currency === 'balance' ? `￥${Number(done.amount).toFixed(2)}` : done.amount}
+                </Text>
               </View>
               <View style={styles.successRow}>
                 <Text style={styles.successLabel}>收货信息</Text>
@@ -186,8 +194,8 @@ export function CheckoutScreen() {
                 </Text>
                 <Text style={styles.goodsCategory}>{goods.category} · 库存 {goods.stock}</Text>
                 <View style={styles.priceRow}>
-                  <Ionicons name="logo-bitcoin" size={12} color="#b45309" />
-                  <Text style={styles.price}>{goods.price} 回生点</Text>
+                  <Ionicons name={isBalance ? 'wallet-outline' : 'logo-bitcoin'} size={12} color="#b45309" />
+                  <Text style={styles.price}>{goodsPriceText(goods)}</Text>
                 </View>
               </View>
             </View>
@@ -223,19 +231,21 @@ export function CheckoutScreen() {
 
             <View style={[styles.panel, shadow.card]}>
               <View style={styles.panelRow}>
-                <Text style={styles.panelLabel}>当前回生点</Text>
-                <Text style={styles.panelValue}>{coin}</Text>
+                <Text style={styles.panelLabel}>当前{isBalance ? '余额' : '回生点'}</Text>
+                <Text style={styles.panelValue}>{fundText}</Text>
               </View>
               <View style={styles.panelDivider} />
               <View style={styles.panelRow}>
                 <Text style={styles.panelLabel}>本次消耗</Text>
-                <Text style={[styles.panelValue, { color: '#b45309', fontWeight: '800' }]}>-{amount}</Text>
+                <Text style={[styles.panelValue, { color: '#b45309', fontWeight: '800' }]}>-{moneyText}</Text>
               </View>
               <View style={styles.panelDivider} />
               <View style={styles.panelRow}>
                 <Text style={styles.panelLabel}>兑换后余额</Text>
                 <Text style={[styles.panelValue, short > 0 && { color: colors.danger }]}>
-                  {Math.max(coin - amount, 0)}
+                  {isBalance
+                    ? `￥${Math.max(funds - amount, 0).toFixed(2)}`
+                    : `${Math.max(funds - amount, 0)}`}
                 </Text>
               </View>
               {short > 0 ? <Text style={styles.shortHint}>回生点不足，还差 {short}，可先去签到或打赏获取</Text> : null}
@@ -253,9 +263,9 @@ export function CheckoutScreen() {
         <View style={{ flex: 1 }}>
           <Text style={styles.bottomLabel}>合计</Text>
           <View style={styles.bottomAmountRow}>
-            <Ionicons name="logo-bitcoin" size={14} color="#b45309" />
-            <Text style={styles.bottomAmount}>{amount}</Text>
-            <Text style={styles.bottomUnit}>回生点</Text>
+            <Ionicons name={isBalance ? 'wallet-outline' : 'logo-bitcoin'} size={14} color="#b45309" />
+            <Text style={styles.bottomAmount}>{isBalance ? amount.toFixed(2) : amount}</Text>
+            <Text style={styles.bottomUnit}>{isBalance ? '元' : '回生点'}</Text>
           </View>
         </View>
         <Press onPress={submit} disabled={submitting || loading || !selected || short > 0}>
@@ -283,7 +293,7 @@ export function CheckoutScreen() {
                   {goods.name}
                 </Text>
                 <Text style={styles.confirmGoodsMeta}>
-                  数量 x{quantity} · 共 {amount} 回生点
+                  数量 x{quantity} · 共 {moneyText}
                 </Text>
               </View>
             </View>
@@ -303,11 +313,15 @@ export function CheckoutScreen() {
               </View>
               <View style={styles.confirmRow}>
                 <Text style={styles.confirmLabel}>本次消耗</Text>
-                <Text style={[styles.confirmValue, { color: '#b45309' }]}>-{amount} 回生点</Text>
+                <Text style={[styles.confirmValue, { color: '#b45309' }]}>-{moneyText}</Text>
               </View>
               <View style={styles.confirmRow}>
                 <Text style={styles.confirmLabel}>兑换后余额</Text>
-                <Text style={styles.confirmValue}>{Math.max(coin - amount, 0)} 回生点</Text>
+                <Text style={styles.confirmValue}>
+                  {isBalance
+                    ? `￥${Math.max(funds - amount, 0).toFixed(2)}`
+                    : `${Math.max(funds - amount, 0)} 回生点`}
+                </Text>
               </View>
             </View>
 

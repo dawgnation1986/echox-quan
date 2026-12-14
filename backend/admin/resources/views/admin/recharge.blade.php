@@ -27,8 +27,19 @@
                     </select>
                 </div>
                 <div class="field" style="flex:0 1 130px;">
-                    <label>兑换比例（1 元 = ? 点）</label>
+                    <label>充值比例（1 元 = ? 点）</label>
                     <input type="number" name="recharge_ratio" value="{{ $config['recharge_ratio'] }}" min="1">
+                </div>
+                <div class="field" style="flex:0 1 150px;">
+                    <label>兑换比例（1 元 = ? 点）</label>
+                    <input type="number" name="wallet_exchange_ratio" value="{{ $config['wallet_exchange_ratio'] }}" min="1">
+                </div>
+                <div class="field f-md">
+                    <label>余额兑换开关</label>
+                    <select name="wallet_exchange_enabled">
+                        <option value="1" @selected($config['wallet_exchange_enabled'] === '1')>开启</option>
+                        <option value="0" @selected($config['wallet_exchange_enabled'] !== '1')>关闭</option>
+                    </select>
                 </div>
                 <div class="field" style="flex:0 1 110px;">
                     <label>最低金额（元）</label>

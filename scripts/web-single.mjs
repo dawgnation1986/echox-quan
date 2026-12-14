@@ -107,8 +107,19 @@ const rawBootstrapCss = fs
 const rawLoadingHtml = fs.readFileSync(path.join(root, 'scripts', 'web-loading.html'), 'utf8');
 const shellBytesBefore = Buffer.byteLength(rawBootstrapCss, 'utf8') + Buffer.byteLength(rawLoadingHtml, 'utf8');
 
+// 开屏 logo 直接内联，单文件不额外请求图片
+const b64 = (name) =>
+  fs.readFileSync(path.join(root, 'scripts', 'vendor', name)).toString('base64');
+const loaderWithLogos = rawLoadingHtml
+  .replace('{{MARK_B64}}', b64('logo-mark-176.png'))
+  .replace('{{WORD_B64}}', b64('logo-wordmark-224.png'));
+if (loaderWithLogos.includes('{{')) {
+  console.error('加载页占位符未替换干净，请检查 web-loading.html');
+  process.exit(1);
+}
+
 const bootstrapCss = rawBootstrapCss.replace(/\/\*[\s\S]*?\*\//g, '').trim();
-const loadingHtml = rawLoadingHtml
+const loadingHtml = loaderWithLogos
   .replace(/<!--[\s\S]*?-->/g, '')
   .replace(/>\s+</g, '><')
   .trim();

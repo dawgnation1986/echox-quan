@@ -13,9 +13,20 @@
                     <label>商品名称</label>
                     <input type="text" name="name" placeholder="例如：回生点礼包 1000">
                 </div>
+                <div class="field f-md">
+                    <label>定价方式</label>
+                    <select name="price_currency">
+                        <option value="coin">回生点</option>
+                        <option value="balance">余额（元）</option>
+                    </select>
+                </div>
                 <div class="field" style="flex:0 1 130px;">
-                    <label>价格（回生点）</label>
+                    <label>回生点价格</label>
                     <input type="number" name="price" value="0" min="0">
+                </div>
+                <div class="field" style="flex:0 1 130px;">
+                    <label>余额价格（元）</label>
+                    <input type="number" name="price_balance" value="0" min="0" step="0.01">
                 </div>
                 <div class="field" style="flex:0 1 120px;">
                     <label>库存</label>
@@ -51,7 +62,13 @@
                             <div class="cell-sub">{{ mb_substr((string)$row->description, 0, 40) ?: '暂无描述' }}</div>
                         </td>
                         <td>{{ $row->category }}</td>
-                        <td>{{ $row->price }}</td>
+                        <td>
+                            @if (($row->price_currency ?? 'coin') === 'balance')
+                                ￥{{ number_format((float)$row->price_balance, 2) }}
+                            @else
+                                {{ $row->price }}
+                            @endif
+                        </td>
                         <td>{{ $row->stock }}</td>
                         <td>
                             @if ((int)$row->status === 1)
@@ -78,9 +95,20 @@
                                             <label>名称</label>
                                             <input type="text" name="name" value="{{ $row->name }}">
                                         </div>
-                                        <div class="field" style="flex:0 1 120px;">
-                                            <label>价格</label>
+                                        <div class="field f-md">
+                                            <label>定价方式</label>
+                                            <select name="price_currency">
+                                                <option value="coin" @selected(($row->price_currency ?? 'coin') === 'coin')>回生点</option>
+                                                <option value="balance" @selected(($row->price_currency ?? 'coin') === 'balance')>余额（元）</option>
+                                            </select>
+                                        </div>
+                                        <div class="field" style="flex:0 1 110px;">
+                                            <label>回生点价格</label>
                                             <input type="number" name="price" value="{{ $row->price }}" min="0">
+                                        </div>
+                                        <div class="field" style="flex:0 1 110px;">
+                                            <label>余额价格</label>
+                                            <input type="number" name="price_balance" value="{{ $row->price_balance ?? 0 }}" min="0" step="0.01">
                                         </div>
                                         <div class="field" style="flex:0 1 110px;">
                                             <label>库存</label>

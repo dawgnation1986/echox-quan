@@ -54,10 +54,11 @@ function balance_change(int $userId, float $delta, string $type, string $title):
     return $next;
 }
 
-/** 兑换比例：1 元 → 多少回生点 */
+/** 兑换比例：1 元 → 多少回生点（后台「充值套餐」可单独调，留空退回充值比例） */
 function wallet_ratio(): int
 {
-    return max(1, (int)app_config('recharge_ratio', '5'));
+    $own = (int)app_config('wallet_exchange_ratio', '0');
+    return $own > 0 ? $own : max(1, (int)app_config('recharge_ratio', '5'));
 }
 
 /** 钱包总览：余额、回生点、兑换配置与双份流水 */

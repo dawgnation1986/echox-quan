@@ -1,63 +1,35 @@
-<!-- Web 版加载页：Bootstrap 5 样式，构建时插入到单文件 web.html 的 body 最前面 -->
+<!-- Web 版开屏：品牌动画 + 加载进度，构建时插入到单文件 web.html 的 body 最前面 -->
 <div id="echox-loader" class="echox-loader" role="status" aria-live="polite">
-  <div class="echox-loader-card card border-0 shadow-lg">
-    <div class="card-body p-4 p-sm-5">
-      <div class="d-flex align-items-center gap-3 mb-4">
-        <img src="/download/icon.png" width="48" height="48" class="echox-logo rounded-3" alt="Echox" />
-        <div class="min-w-0">
-          <div class="fw-semibold fs-5 lh-sm">Echox 源码社区</div>
-          <div class="text-secondary small">Web 版 · 自包含单文件</div>
-        </div>
-        <span class="badge rounded-pill text-bg-primary-subtle text-primary-emphasis ms-auto d-none d-sm-inline">免安装</span>
-      </div>
-
-      <h1 class="h4 fw-bold mb-2">正在加载应用</h1>
-      <p class="text-secondary small mb-4">
-        当前页面是 <strong class="text-body">{{SIZE}}</strong> 的自包含单文件，界面、字体与图标全部内嵌在 HTML 中。
-        首次打开需要先下载并解析应用代码，完成后会自动进入，无需任何操作。
-      </p>
-
-      <div class="d-flex justify-content-between align-items-center small mb-2">
-        <span class="text-primary fw-semibold" id="echox-loader-phase">正在接收页面资源</span>
-        <span class="text-secondary tabular-nums" id="echox-loader-percent">0%</span>
-      </div>
-      <div class="progress echox-progress mb-4" role="progressbar" aria-label="应用加载进度" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0" id="echox-loader-progress">
-        <div class="progress-bar progress-bar-striped progress-bar-animated" id="echox-loader-bar" style="width: 0%"></div>
-      </div>
-
-      <ul class="echox-steps list-unstyled small mb-0">
-        <li class="echox-step is-active">
-          <span class="echox-step-dot"></span>
-          <span class="spinner-border spinner-border-sm echox-step-spin" aria-hidden="true"></span>
-          <span class="echox-step-tick" aria-hidden="true">&#10003;</span>
-          <span class="echox-step-text">下载页面资源</span>
-        </li>
-        <li class="echox-step">
-          <span class="echox-step-dot"></span>
-          <span class="spinner-border spinner-border-sm echox-step-spin" aria-hidden="true"></span>
-          <span class="echox-step-tick" aria-hidden="true">&#10003;</span>
-          <span class="echox-step-text">解析应用代码</span>
-        </li>
-        <li class="echox-step">
-          <span class="echox-step-dot"></span>
-          <span class="spinner-border spinner-border-sm echox-step-spin" aria-hidden="true"></span>
-          <span class="echox-step-tick" aria-hidden="true">&#10003;</span>
-          <span class="echox-step-text">启动界面</span>
-        </li>
-      </ul>
-
-      <div class="alert alert-warning d-none mt-4 mb-0 py-2 px-3 small" id="echox-loader-warn" role="alert">
-        <div class="fw-semibold">加载时间比预期长</div>
-        <div class="text-secondary" id="echox-loader-error">请检查网络连接后重新加载。</div>
-        <button type="button" class="btn btn-sm btn-dark mt-2" onclick="location.reload()">重新加载</button>
-      </div>
+  <div class="echox-splash">
+    <div class="echox-brand">
+      <img class="echox-brand-mark" src="data:image/png;base64,{{MARK_B64}}" width="88" height="88" alt="" />
+      <img class="echox-brand-word" src="data:image/png;base64,{{WORD_B64}}" height="34" alt="EchoX" />
     </div>
-    <div class="card-footer bg-body-tertiary border-0 small text-secondary py-3 px-4">
-      本页面不依赖任何外部 CDN，加载完成后自动进入应用。
+    <p class="echox-tagline">源码社区 · Web 版</p>
+
+    <div class="echox-progress" id="echox-loader-progress" role="progressbar" aria-label="应用加载进度" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0">
+      <div class="echox-progress-bar" id="echox-loader-bar"></div>
+    </div>
+
+    <div class="echox-status">
+      <span id="echox-loader-phase">正在接收页面资源</span>
+      <span id="echox-loader-percent">0%</span>
+    </div>
+
+    <ul class="echox-steps" aria-hidden="true">
+      <li class="echox-step is-active"><span class="echox-step-dot"></span><span class="echox-step-text">下载</span></li>
+      <li class="echox-step"><span class="echox-step-dot"></span><span class="echox-step-text">解析</span></li>
+      <li class="echox-step"><span class="echox-step-dot"></span><span class="echox-step-text">启动</span></li>
+    </ul>
+
+    <div class="echox-warn d-none" id="echox-loader-warn" role="alert">
+      <div class="echox-warn-title">加载时间比预期长</div>
+      <div class="echox-warn-text" id="echox-loader-error">请检查网络连接后重新加载。</div>
+      <button type="button" class="echox-warn-btn" onclick="location.reload()">重新加载</button>
     </div>
   </div>
   <noscript>
-    <div class="alert alert-danger echox-noscript">当前浏览器未启用 JavaScript，无法运行 Web 版应用。</div>
+    <div class="echox-noscript">当前浏览器未启用 JavaScript，无法运行 Web 版应用。</div>
   </noscript>
 </div>
 
@@ -69,87 +41,129 @@
     display: flex;
     align-items: center;
     justify-content: center;
-    padding: 20px;
-    overflow: auto;
-    background:
-      radial-gradient(900px 480px at 18% -10%, #e7ecff 0%, rgba(231, 236, 255, 0) 60%),
-      radial-gradient(760px 420px at 100% 0%, #eef2ff 0%, rgba(238, 242, 255, 0) 55%),
-      #f6f8fc;
-    transition: opacity .35s ease, visibility .35s ease;
+    padding: 24px;
+    background: #ffffff;
+    transition: opacity .36s ease, visibility .36s ease;
   }
-  .echox-loader.is-done {
-    opacity: 0;
-    visibility: hidden;
-    pointer-events: none;
+  .echox-loader.is-done { opacity: 0; visibility: hidden; pointer-events: none; }
+
+  .echox-splash {
+    width: min(92vw, 380px);
+    text-align: center;
+    animation: echox-fade .4s ease both;
   }
-  .echox-loader-card {
-    width: 100%;
-    max-width: 560px;
-    border-radius: 20px;
-    overflow: hidden;
-    animation: echox-rise .45s ease both;
-  }
-  .echox-logo { object-fit: cover; }
-  .echox-progress {
-    height: 8px;
-    border-radius: 999px;
-    background: #e8edf6;
-  }
-  .echox-progress .progress-bar {
-    border-radius: 999px;
-    background: linear-gradient(90deg, #3b6cf6, #6d4aff);
-    transition: width .18s linear;
-  }
-  .echox-steps { display: grid; gap: 10px; }
-  .echox-step {
+
+  .echox-brand {
     display: flex;
     align-items: center;
-    gap: 10px;
+    justify-content: center;
+    gap: 14px;
+  }
+  .echox-brand-mark {
+    width: 88px;
+    height: 88px;
+    object-fit: contain;
+    animation: echox-mark-in 900ms cubic-bezier(.22,.75,.2,1) both;
+  }
+  .echox-brand-word {
+    height: 34px;
+    width: auto;
+    animation: echox-word-in 620ms cubic-bezier(.22,.75,.2,1) 340ms both;
+  }
+  .echox-tagline {
+    margin: 14px 0 0;
+    font-size: 12px;
+    letter-spacing: .14em;
+    text-transform: uppercase;
     color: #94a3b8;
-    transition: color .2s ease;
+    animation: echox-fade .5s ease 620ms both;
   }
-  .echox-step-dot {
-    width: 14px;
-    height: 14px;
-    flex: 0 0 auto;
-    border: 2px solid #cbd5e1;
-    border-radius: 50%;
-    transition: border-color .2s ease;
+
+  .echox-progress {
+    height: 3px;
+    margin: 30px auto 10px;
+    width: 168px;
+    border-radius: 999px;
+    background: #eef2f7;
+    overflow: hidden;
   }
-  .echox-step-spin, .echox-step-tick { display: none; flex: 0 0 auto; }
-  .echox-step-tick {
-    width: 14px;
-    height: 14px;
-    line-height: 14px;
-    color: #16a34a;
-    font-weight: 700;
+  .echox-progress-bar {
+    height: 100%;
+    width: 0%;
+    border-radius: 999px;
+    background: linear-gradient(90deg, #1d4ed8, #38bdf8);
+    transition: width .2s linear;
   }
-  .echox-step.is-active { color: #1d4ed8; font-weight: 600; }
-  .echox-step.is-active .echox-step-dot { display: none; }
-  .echox-step.is-active .echox-step-spin {
-    display: inline-block;
-    width: 14px;
-    height: 14px;
-    border-width: 2px;
-    color: #3b6cf6;
+
+  .echox-status {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: 8px;
+    font-size: 11.5px;
+    color: #94a3b8;
   }
-  .echox-step.is-done { color: #15803d; }
-  .echox-step.is-done .echox-step-dot { display: none; }
-  .echox-step.is-done .echox-step-tick { display: inline-block; }
+  .echox-status #echox-loader-percent { font-variant-numeric: tabular-nums; color: #64748b; }
+
+  .echox-steps {
+    display: flex;
+    justify-content: center;
+    gap: 8px;
+    margin: 14px 0 0;
+    padding: 0;
+    list-style: none;
+  }
+  .echox-step { display: flex; align-items: center; gap: 5px; font-size: 10.5px; color: #cbd5e1; transition: color .2s ease; }
+  .echox-step-dot { width: 5px; height: 5px; border-radius: 50%; background: currentColor; }
+  .echox-step.is-active { color: #1d4ed8; }
+  .echox-step.is-done { color: #94a3b8; }
+  .echox-step.is-done .echox-step-dot { background: #16a34a; }
+
+  .echox-warn {
+    margin-top: 22px;
+    padding: 12px 14px;
+    border: 1px solid #fde68a;
+    background: #fffbeb;
+    border-radius: 12px;
+    text-align: left;
+  }
+  .echox-warn-title { font-size: 12px; font-weight: 600; color: #92400e; }
+  .echox-warn-text { font-size: 11.5px; color: #78716c; margin-top: 4px; line-height: 1.6; }
+  .echox-warn-btn {
+    margin-top: 8px;
+    border: 0;
+    border-radius: 8px;
+    background: #0f172a;
+    color: #fff;
+    font-size: 11.5px;
+    padding: 6px 12px;
+    cursor: pointer;
+  }
+
   .echox-noscript {
     position: fixed;
     left: 50%;
     bottom: 24px;
     transform: translateX(-50%);
-    margin: 0;
+    font-size: 12px;
+    color: #b91c1c;
   }
-  @keyframes echox-rise {
-    from { opacity: 0; transform: translateY(10px); }
-    to { opacity: 1; transform: translateY(0); }
+
+  @keyframes echox-mark-in {
+    from { opacity: 0; transform: rotate(-150deg) scale(.86); }
+    to { opacity: 1; transform: rotate(0deg) scale(1); }
+  }
+  @keyframes echox-word-in {
+    from { opacity: 0; transform: translateX(46px); }
+    to { opacity: 1; transform: translateX(0); }
+  }
+  @keyframes echox-fade {
+    from { opacity: 0; }
+    to { opacity: 1; }
   }
   @media (prefers-reduced-motion: reduce) {
-    .echox-loader-card { animation: none; }
-    .echox-progress .progress-bar { transition: none; }
+    .echox-brand-mark, .echox-brand-word, .echox-tagline, .echox-splash { animation: none; }
+    .echox-progress-bar { transition: none; }
   }
 </style>
 
@@ -157,6 +171,10 @@
 (function () {
   var loader = document.getElementById('echox-loader');
   if (!loader) return;
+
+  /* 开屏时长：动画播完 + 至少停留到这个时间，再收起加载页 */
+  var MIN_SPLASH_MS = 1600;
+  var startedAt = Date.now();
 
   var bar = document.getElementById('echox-loader-bar');
   var progress = document.getElementById('echox-loader-progress');
@@ -200,7 +218,7 @@
   paint();
 
   setTimeout(function () { phase('正在接收页面资源', 36, 0); }, 300);
-  setTimeout(function () { phase('正在解析应用代码', 58, 1); }, 1500);
+  setTimeout(function () { phase('正在解析应用代码', 58, 1); }, 1300);
 
   document.addEventListener('DOMContentLoaded', function () {
     phase('正在解析应用代码', 66, 1);
@@ -229,12 +247,15 @@
     progress.setAttribute('aria-valuenow', '100');
     phaseEl.textContent = '加载完成，正在进入应用';
     setStep(steps.length);
+
+    var elapsed = Date.now() - startedAt;
+    var hold = Math.max(0, MIN_SPLASH_MS - elapsed);
     setTimeout(function () {
       loader.classList.add('is-done');
       setTimeout(function () {
         if (loader.parentNode) loader.parentNode.removeChild(loader);
-      }, 700);
-    }, 260);
+      }, 720);
+    }, hold + 220);
   }
 
   function watchRoot() {
@@ -258,7 +279,7 @@
     var holder = document.getElementById('echox-bundle');
     if (!holder) { fail('未找到应用代码，构建文件可能不完整。'); return; }
     phase('正在解析应用代码', 58, 1);
-    // 先让加载页完成首帧渲染，再执行体积较大的应用代码，避免白屏
+    // 先让开屏完成首帧渲染，再执行体积较大的应用代码，避免白屏
     requestAnimationFrame(function () {
       requestAnimationFrame(function () {
         setTimeout(function () {
@@ -282,12 +303,10 @@
 
   window.addEventListener('error', function (event) {
     if (ready) return;
-    // 资源加载失败不带 message，避免误判为脚本错误
     if (!event || !event.message) return;
     fail(event.message);
   });
 
-  // 加载页位于 body 最前面，应用代码节点在其后，必须等 DOM 解析完成再取用
   if (document.readyState === 'loading') {
     document.addEventListener('DOMContentLoaded', boot);
   } else {

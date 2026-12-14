@@ -11,7 +11,7 @@
     "splash": {
       "image": "./assets/splash-icon.png",
       "resizeMode": "contain",
-      "backgroundColor": "#f5f7fb"
+      "backgroundColor": "#ffffff"
     },
     "android": {
       "package": "com.echox.quan",
@@ -19,7 +19,7 @@
       "edgeToEdgeEnabled": true,
       "adaptiveIcon": {
         "foregroundImage": "./assets/adaptive-icon.png",
-        "backgroundColor": "#2563eb"
+        "backgroundColor": "#ffffff"
       },
       "permissions": [
         "INTERNET",

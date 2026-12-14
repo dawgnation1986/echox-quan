@@ -7,6 +7,7 @@ import { AuthProvider } from './src/auth';
 import { AppNavigator } from './src/navigation';
 import { NotificationWatcher } from './src/notifications';
 import { AgreementGate } from './src/screens/AgreementScreen';
+import { SplashOverlay } from './src/splash';
 import { ThemeProvider } from './src/theme-mode';
 import { ToastProvider } from './src/ui';
 import { UpdateGate } from './src/update';
@@ -24,6 +25,7 @@ export default function App() {
                 <UpdateGate />
                 <NotificationWatcher />
               </AgreementGate>
+              <SplashOverlay />
             </ToastProvider>
           </AuthProvider>
         </ThemeProvider>

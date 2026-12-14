@@ -6,7 +6,7 @@ import React, { useCallback, useState } from 'react';
 import { RefreshControl, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
-import { Api, CoinLog, Order } from '../api';
+import { Api, CoinLog, Order, orderAmountText } from '../api';
 import { useAuth } from '../auth';
 import { RootStackParamList } from '../navigation';
 import { colors, radius, shadow } from '../theme';
@@ -150,7 +150,7 @@ export function OrdersScreen() {
                         ) : null}
                         <View style={styles.priceRow}>
                           <Ionicons name="logo-bitcoin" size={12} color="#b45309" />
-                          <Text style={styles.price}>{item.amount} 回生点</Text>
+                          <Text style={styles.price}>{orderAmountText(item)}</Text>
                           <View style={styles.detailRow}>
                             <Text style={styles.detailText}>查看详情</Text>
                             <Ionicons name="chevron-forward" size={11} color={colors.blueDark} />

@@ -17,6 +17,8 @@ class RechargeController extends Controller
         $config = [
             'recharge_enabled' => $this->configGet('recharge_enabled', '1'),
             'recharge_ratio' => $this->configGet('recharge_ratio', '5'),
+            'wallet_exchange_ratio' => $this->configGet('wallet_exchange_ratio', $this->configGet('recharge_ratio', '5')),
+            'wallet_exchange_enabled' => $this->configGet('wallet_exchange_enabled', '1'),
             'recharge_min' => $this->configGet('recharge_min', '1'),
             'recharge_max' => $this->configGet('recharge_max', '2000'),
             'recharge_note' => $this->configGet('recharge_note', ''),
@@ -39,6 +41,8 @@ class RechargeController extends Controller
         $this->configSet('recharge_enabled', $request->boolean('recharge_enabled') ? '1' : '0');
         $this->configSet('recharge_auto_paid', $request->boolean('recharge_auto_paid') ? '1' : '0');
         $this->configSet('recharge_ratio', (string)max(1, (int)$request->input('recharge_ratio', 5)));
+        $this->configSet('wallet_exchange_ratio', (string)max(1, (int)$request->input('wallet_exchange_ratio', 5)));
+        $this->configSet('wallet_exchange_enabled', $request->boolean('wallet_exchange_enabled') ? '1' : '0');
         $min = max(1, (int)$request->input('recharge_min', 1));
         $max = max($min, (int)$request->input('recharge_max', 2000));
         $this->configSet('recharge_min', (string)$min);

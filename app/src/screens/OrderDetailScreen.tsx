@@ -7,7 +7,7 @@ import React, { useCallback, useState } from 'react';
 import { ScrollView, StyleSheet, Text, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
-import { Api, ApiError, Order } from '../api';
+import { Api, ApiError, Order, orderAmountText } from '../api';
 import { RootStackParamList } from '../navigation';
 import { colors, radius, shadow } from '../theme';
 import { Backdrop, Btn, Empty, FadeIn, Loader, Press, TopBar, useToast } from '../ui';
@@ -135,15 +135,23 @@ export function OrderDetailScreen() {
                   </Text>
                   <Text style={styles.goodsMeta}>数量 x{order.quantity}</Text>
                   <View style={styles.priceRow}>
-                    <Ionicons name="logo-bitcoin" size={12} color="#b45309" />
-                    <Text style={styles.price}>{order.price} 回生点 / 件</Text>
+                    <Ionicons
+                      name={order.price_currency === 'balance' ? 'wallet-outline' : 'logo-bitcoin'}
+                      size={12}
+                      color="#b45309"
+                    />
+                    <Text style={styles.price}>
+                      {order.price_currency === 'balance'
+                        ? `￥${Number(order.price_balance ?? 0).toFixed(2)} / 件`
+                        : `${order.price} 回生点 / 件`}
+                    </Text>
                   </View>
                 </View>
               </View>
               <View style={styles.divider} />
               <View style={styles.totalRow}>
                 <Text style={styles.totalLabel}>合计</Text>
-                <Text style={styles.totalValue}>{order.amount} 回生点</Text>
+                <Text style={styles.totalValue}>{orderAmountText(order)}</Text>
               </View>
             </View>
 

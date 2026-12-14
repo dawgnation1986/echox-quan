@@ -462,6 +462,8 @@ export type Goods = {
   description: string;
   cover: string;
   price: number;
+  price_currency?: 'coin' | 'balance';
+  price_balance?: string;
   stock: number;
   category: string;
 };
@@ -475,6 +477,10 @@ export type Order = {
   price: number;
   quantity: number;
   amount: number;
+  price_currency?: 'coin' | 'balance';
+  price_balance?: string;
+  amount_balance?: string;
+  amount_text?: string;
   status: number;
   status_text: string;
   address: string;
@@ -691,6 +697,30 @@ export type WalletInfo = {
   balance_logs: BalanceLog[];
   coin_logs: CoinLog[];
 };
+
+/** 商品单价（余额或回生点） */
+export function goodsUnitPrice(g: Goods): number {
+  return g.price_currency === 'balance' ? Number(g.price_balance ?? 0) : g.price;
+}
+
+/** 商品价格文案：余额显示 ￥，回生点显示点数 */
+export function goodsPriceText(g: Goods): string {
+  return g.price_currency === 'balance'
+    ? `￥${Number(g.price_balance ?? 0).toFixed(2)}`
+    : `${g.price} 回生点`;
+}
+
+/** 订单金额文案，兼容旧数据 */
+export function orderAmountText(o: Order): string {
+  return o.amount_text || `${o.amount} 回生点`;
+}
+
+/** 源码价格文案：余额定价显示 ￥，回生点定价显示点数 */
+export function sourcePriceText(s: SourceItem): string {
+  return s.price_currency === 'balance'
+    ? `￥${Number(s.price_balance ?? 0).toFixed(2)}`
+    : `${s.price} 回生点`;
+}
 
 /* ------------------------------------------------------------------ api */
 
@@ -911,7 +941,14 @@ export const Api = {
     request<{ list: Goods[]; categories: string[] }>(`/goods?category=${encodeURIComponent(category)}`),
 
   buyGoods: (id: number, payload: { quantity: number; address_id: number }) =>
-    request<{ order_id: number; order_no: string; amount: number }>(`/goods/${id}/buy`, {
+    request<{
+      order_id: number;
+      order_no: string;
+      amount: number | string;
+      currency?: 'coin' | 'balance';
+      coin?: number;
+      balance?: string;
+    }>(`/goods/${id}/buy`, {
       method: 'POST',
       body: payload,
     }),
