@@ -1,0 +1,634 @@
+# Echox 源码社区 · 项目交接文档
+
+> 面向接手开发/运维的同学：本文覆盖产品结构、技术栈、本地开发、数据库、接口、APP、Web、后台、发布链路与部署运维。
+> 配套文档：[虚拟主机部署方案](./deploy-virtual-host.md)
+
+---
+
+## 1. 项目概览
+
+Echox 源码社区是一个「源码 / APP 安装包分享 + 积分 + 会员 + 商城 + 客服 IM」的社区产品，仓库 `dawgnation1986/echox-quan`，主分支 `main`。
+
+| 端 | 形态 | 技术 | 目录 |
+| --- | --- | --- | --- |
+| Android APP | 主交付，APK | Expo SDK 54 / React Native 0.81 / React 19 | `app/` |
+| Web 版 | 单文件 HTML（约 8 MB） | Expo Web 导出 + 内联打包 | `backend/web.html`（构建产物） |
+| 接口服务 | PHP 无框架 API | PHP 8.2 + PDO + 轻量路由 | `backend/server/` |
+| 管理后台 | Web 后台 | Laravel 12 + Blade | `backend/admin/` |
+| 发布页 | 静态下载页 | 原生 HTML/CSS/JS | `backend/download/` |
+
+当前仓库版本：`app.json` 中 `version=1.1.0`、`versionCode=2`。CI 构建时会临时改成 `1.1.<run_number>`、`versionCode=10100+run_number`，不写回仓库。
+
+---
+
+## 2. 技术栈
+
+| 层 | 选型 |
+| --- | --- |
+| APP | Expo 54、React Native 0.81、React Navigation 7（Native Stack + Bottom Tabs）、Reanimated 4、AsyncStorage、expo-image / image-picker / document-picker / notifications / intent-launcher / file-system |
+| Web | react-native-web、@expo/metro-runtime、Bootstrap 5（仅加载页） |
+| 接口 | PHP 8.2、PDO MySQL、自写路由与 JSON 响应、Bearer Token、图形验证码 |
+| 后台 | Laravel 12、Blade、Session 登录、权限组（`admin_roles`） |
+| 数据库 | MySQL 5.7 / utf8mb4（本地实例端口 3307） |
+| CI | GitHub Actions，push `app/**` 自动构建 APK 并发布 Release |
+| 内网穿透 | cloudflared 快速隧道（开发调试用） |
+
+---
+
+## 3. 仓库结构
+
+```text
+Echox_Quan/
+├─ app/                        # Expo APP 与 Web 共用代码
+│  ├─ App.tsx                  # 根组件：Provider + 协议门 + 更新门 + 通知监听
+│  ├─ index.ts                 # 入口
+│  ├─ app.json                 # 应用名、包名、版本、权限、apiPort
+│  ├─ metro.config.js          # 开发期把 /api、/uploads 代理到 127.0.0.1:8090
+│  └─ src/
+│     ├─ api.ts                # 接口封装、地址探测、Token、日志
+│     ├─ auth.tsx              # 登录态 Context
+│     ├─ theme.ts / themes.ts  # 设计变量与明暗主题
+│     ├─ theme-mode.tsx        # 主题 Context
+│     ├─ ui.tsx                # Btn / Press / Toast 等基础组件
+│     ├─ update.tsx            # 检查更新、镜像、应用内下载与安装
+│     ├─ notifications.tsx     # 未读通知监听
+│     ├─ keyboard.ts           # 键盘相关工具
+│     ├─ utils.ts              # 通用工具
+│     ├─ navigation.tsx        # 路由与底部 Tab
+│     └─ screens/              # 34 个业务页面
+├─ backend/
+│  ├─ router.php               # PHP 内置服务器入口（静态文件 + /api）
+│  ├─ web.html                 # Web 单文件产物（gitignore）
+│  ├─ server/                  # 接口源码
+│  │  ├─ index.php             # 路由表
+│  │  ├─ bootstrap.php         # 响应、鉴权、上传、配置等公共函数
+│  │  ├─ config.php            # 数据库与应用配置
+│  │  └─ api/                  # 按模块拆分的接口实现
+│  ├─ database/                # schema.sql、upgrade_*.sql、seed.php
+│  ├─ storage/                 # uploads/ 与 logs/
+│  ├─ download/                # 发布页 index.html + icon.png
+│  └─ admin/                   # Laravel 管理后台
+├─ scripts/                    # 启动、构建、隧道脚本
+├─ docs/                       # 项目文档
+├─ .github/workflows/          # Android 发布流水线
+├─ .secrets/                   # 本机密钥（gitignore）
+└─ .mysql/                     # 本地 MySQL 数据目录（gitignore）
+```
+
+`.gitignore` 关键项：`node_modules/`、`app/dist-web/`、`backend/web.html`、`backend/admin/vendor/`、`backend/admin/.env`、`backend/storage/uploads/*`、`.secrets/`、`.mysql/`。
+
+---
+
+## 4. 系统架构
+
+```text
+Android APP ─┐
+             ├─ HTTP /api/* ─→ PHP API（8090 / 生产站点）─→ MySQL
+Web 单文件 ──┘                       ↑
+                                     │ 同源 /api（web.html 与接口同一域名）
+管理后台（Laravel）──────────────→ MySQL
+      │
+      └─ 修改 app_config / 审核内容 / 回复客服 / 版本发布
+
+GitHub Actions ──构建 APK──→ GitHub Release
+      │                          ↑
+      └─ release-hook ──→ API、后台版本配置
+```
+
+### 4.1 APP 接口地址解析
+
+`app/src/api.ts` 按优先级探测可用地址：
+
+1. 用户保存的地址（`echox:api_base`）
+2. 上次可用地址（`echox:api_base_last_good`）
+3. `EXPO_PUBLIC_API_BASE` 环境变量（CI 构建时写入安装包）
+4. 网页版当前页面 origin（`webBase()`，仅 Web）
+5. Expo 调试主机（`guessBase()`，Metro 8081，由 `metro.config.js` 代理到 8090）
+6. 局域网直连（`lanBase()`，`主机:8090`）
+7. 兜底 `http://127.0.0.1:8090`
+
+启动时请求 `/api/health`，探测成功的地址会被记住。设置页可手动修改服务器地址。
+
+### 4.2 鉴权与请求约定
+
+- 登录/注册成功后返回 token，客户端存 `echox:token`，请求头 `Authorization: Bearer <token>`。
+- token 有效期由 `config.php` 的 `app.token_ttl` 控制（30 天），落在 `tokens` 表。
+- 统一响应结构：
+
+```json
+{ "success": true, "code": 0, "message": "ok", "data": {} }
+```
+
+失败时 `success=false`、`code!=0`，HTTP 状态码按场景返回 400/401/403/404/500。
+
+- 图形验证码：`POST /api/auth/captcha` 返回 `key` 与 base64 图片，注册/登录时携带。
+- 上传：文件写入 `backend/storage/uploads/`，URL 映射为 `/uploads/...`；单文件上限由 `config.php` 的 `app.upload_max`（60 MB）与 PHP `upload_max_filesize` 共同决定。
+
+---
+
+## 5. 本地开发
+
+### 5.1 环境依赖
+
+- Windows + PowerShell 5
+- Node.js 20（`app/` 使用 npm）
+- PHP 8.2：`D:\phpstudy\phpstudy_pro\Extensions\php\php8.2.9nts\php.exe`
+- MySQL 5.7：`D:\phpstudy\phpstudy_pro\Extensions\MySQL5.7.26\bin\mysqld.exe`
+- Android 构建由 GitHub Actions 完成，本地不要求 Android SDK（真机调试用 Expo Go / 开发包）
+
+### 5.2 启动顺序
+
+```powershell
+# 1. 数据库（127.0.0.1:3307，数据目录 .mysql\data）
+powershell -ExecutionPolicy Bypass -File scripts\start-mysql.ps1
+
+# 2. PHP 接口（0.0.0.0:8090）
+powershell -ExecutionPolicy Bypass -File scripts\start-api.ps1
+
+# 3. APP（固定隧道模式，扫码即可打开）
+powershell -ExecutionPolicy Bypass -File scripts\start-app.ps1
+# 或普通模式：cd app; npx expo start
+```
+
+管理后台本地启动：
+
+```powershell
+cd backend\admin
+php artisan serve --host=0.0.0.0 --port=8091
+```
+
+后台 `.env` 中 `APP_URL=http://127.0.0.1:8091`，登录地址 `http://127.0.0.1:8091/admin/login`。
+
+### 5.3 常用命令
+
+| 目的 | 命令 |
+| --- | --- |
+| APP 类型检查 | `cd app; npm run typecheck` |
+| 种子数据 | `php backend\database\seed.php` |
+| 构建 Web 单文件 | `powershell -ExecutionPolicy Bypass -File scripts\build-web.ps1` |
+| 仅重新内联 | `node scripts\web-single.mjs` |
+| 启动 API 隧道 | `powershell -ExecutionPolicy Bypass -File scripts\start-tunnel.ps1` |
+| 同时启动后台隧道 | 同上加 `-Admin`（8091） |
+
+种子账号：`demo / demo123`（`seed.php` 创建，含演示源码、评论、订单等数据）。
+
+### 5.4 本地端口
+
+| 端口 | 服务 |
+| --- | --- |
+| 3307 | MySQL（项目自带实例） |
+| 8081 | Metro（开发时 `/api`、`/uploads` 代理到 8090） |
+| 8090 | PHP API + 发布页 + web.html |
+| 8091 | Laravel 管理后台 |
+
+---
+
+## 6. 数据库
+
+库名 `echox`，字符集 `utf8mb4`，共 33 张表。
+
+### 6.1 表分组
+
+| 领域 | 表 |
+| --- | --- |
+| 用户与鉴权 | `users`、`tokens`、`captchas`、`login_days`、`follows` |
+| 内容 | `types`、`sources`、`comments`、`comment_likes`、`favorites`、`downloads`、`rewards`、`notes` |
+| 社交与消息 | `direct_messages`、`messages`、`message_likes`、`notifications` |
+| 交易 | `source_orders`、`orders`、`goods`、`coin_logs`、`recharge_packages`、`recharge_orders`、`addresses` |
+| 客服 | `service_sessions`、`service_messages` |
+| 站点 | `websites`、`announcements`、`feedbacks` |
+| 后台 | `admin_users`、`admin_roles`、`admin_logs` |
+| 配置 | `app_config`、`app_releases` |
+
+### 6.2 关键字段
+
+**users**：`username`、`password`（bcrypt）、`nickname`、`avatar`、`bio`、`coin`（回生点）、`heat`（热度）、`vip_level`、`vip_expire`、`sign_streak`、`last_signin`、`status`。
+
+**sources**：发布者 `user_id`、分类 `type_id`、`kind`（`source` 源码 / `app` 安装包）、`title`、`cover`、`screens`、`price`（回生点）、`download_url`、`package_name`、`version`、`tags`、`status`、统计字段。
+
+**source_orders**：源码购买订单，含 `price`、`vip_discount`，支付方式是回生点扣减。
+
+**orders / goods**：商城实物订单与商品，`orders` 含收货信息、物流 `express_company` / `tracking_no`、状态。
+
+**recharge_orders**：充值订单，`status=1` 表示已到账；VIP 成长值只统计已到账金额。**没有接真实支付网关**，由后台手动确认到账。
+
+**service_sessions / service_messages**：客服会话与消息；后台「客服工作台」按会话回复。
+
+**app_config**：键值配置，常用键：
+
+```text
+update_enabled / update_version_code / update_version_name / update_notes
+update_apk_url / update_force / update_github_repo
+mirror_enabled / mirror_urls
+release_hook_token
+agreement_version
+service_title / service_desc / service_hours / service_qq / service_wechat
+service_link / service_notice / service_user_id
+api_base
+```
+
+### 6.3 SQL 与升级
+
+- `schema.sql`：早期基础快照（19 张表），**不包含**后续新增的通知、客服、VIP、配置等表。
+- `upgrade_20261212.sql`：通知、`app_config`、`app_releases`、后台管理员与日志。
+- `upgrade_20261213*.sql`：权限组、聊天、回生点地址、订单物流、充值、打赏、客服会话迁移、类型开关、VIP。
+- 所有升级脚本带存在性判断，可重复执行；新库部署顺序见 [部署文档](./deploy-virtual-host.md)。
+
+---
+
+## 7. 接口清单
+
+入口 `backend/server/index.php`，所有路径以 `/api` 为前缀（路由内部去掉前缀匹配）。下表省略 `/api` 前缀。
+
+### 7.1 鉴权与系统
+
+| 方法 | 路径 | 说明 |
+| --- | --- | --- |
+| GET | `/health` | 健康检查 |
+| GET | `/` | 服务信息 |
+| POST | `/auth/captcha` | 获取图形验证码 |
+| POST | `/auth/register` | 注册 |
+| POST | `/auth/login` | 登录 |
+| POST | `/auth/logout` | 退出 |
+| GET | `/auth/check` | 校验 token |
+| GET | `/app/version` | APP 版本、镜像、协议版本 |
+| POST | `/app/release-hook` | CI 发布回调（`X-Release-Token`） |
+
+### 7.2 内容与互动
+
+| 方法 | 路径 | 说明 |
+| --- | --- | --- |
+| GET | `/types` | 分类列表 |
+| GET | `/announcements` | 公告 |
+| GET | `/overview` | 首页聚合数据 |
+| GET | `/sources` | 源码/APP 列表（分页、筛选） |
+| POST | `/sources` | 发布 |
+| GET | `/sources/{id}` | 详情 |
+| POST | `/sources/{id}` | 编辑 |
+| POST | `/sources/{id}/download` | 记录下载并返回地址 |
+| GET/POST | `/sources/{id}/comments` | 评论列表 / 发表 |
+| POST | `/sources/{id}/favorite` | 收藏切换 |
+| POST | `/sources/{id}/reward` | 打赏 |
+| GET | `/sources/{id}/rewards` | 打赏列表 |
+| POST | `/sources/{id}/buy` | 购买源码（VIP 折扣） |
+| POST | `/comments/{id}/like` | 评论点赞 |
+
+### 7.3 个人中心
+
+| 方法 | 路径 | 说明 |
+| --- | --- | --- |
+| GET | `/me` | 当前用户 |
+| POST | `/me/update` | 修改资料 |
+| POST | `/me/avatar` | 上传头像 |
+| POST | `/me/password` | 修改密码 |
+| POST | `/me/signin` | 签到（VIP 加成） |
+| GET | `/vip` | VIP 成长值、等级、权益 |
+| GET | `/me/sources` | 我的发布 |
+| GET | `/me/favorites` | 我的收藏 |
+| GET | `/me/orders` | 我的订单 |
+| GET | `/orders/{id}` | 订单详情 |
+| GET | `/me/coin-logs` | 回生点明细 |
+| GET | `/me/downloads` | 下载记录 |
+| GET | `/purchases` | 已购内容 |
+| GET | `/notifications` | 通知列表 |
+| GET | `/notifications/unread` | 未读数 |
+| POST | `/notifications/read` | 标记已读 |
+| POST | `/notifications/clear` | 清空 |
+
+### 7.4 社区与用户
+
+| 方法 | 路径 | 说明 |
+| --- | --- | --- |
+| GET | `/users/search` | 搜索用户 |
+| GET | `/users/{id}` | 用户主页 |
+| GET | `/users/{id}/profile` | 主页聚合 |
+| GET | `/users/{id}/follows` | 关注/粉丝 |
+| POST | `/users/{id}/follow` / `/unfollow` | 关注 / 取关 |
+| GET | `/dm/conversations` | 私信会话 |
+| GET | `/dm/{user_id}/messages` | 私信记录 |
+| POST | `/dm/{user_id}/messages` | 发私信 |
+| GET | `/rank/users` | 用户榜 |
+| GET | `/rank/sources` | 内容榜 |
+| GET | `/messages` / POST | 留言板 |
+| POST | `/messages/{id}/like` | 留言点赞 |
+| GET | `/websites` / POST | 站点导航 |
+| POST | `/websites/{id}/click` | 点击统计 |
+| POST | `/feedback` / GET | 反馈提交 / 我的反馈 |
+
+### 7.5 客服、充值、商城
+
+| 方法 | 路径 | 说明 |
+| --- | --- | --- |
+| GET | `/service` | 客服配置 |
+| GET | `/service/sessions` | 我的客服会话 |
+| POST | `/service/session` | 打开会话 |
+| GET | `/service/session/{id}/messages` | 会话消息 |
+| POST | `/service/session/{id}/message` | 发送消息 |
+| POST | `/service/session/{id}/read` | 标记已读 |
+| GET | `/recharge` | 充值配置与套餐 |
+| GET/POST | `/recharge/orders` | 充值订单列表 / 创建 |
+| GET | `/recharge/orders/{id}` | 订单详情 |
+| POST | `/recharge/orders/{id}/cancel` | 取消 |
+| GET | `/goods` / `/goods/{id}` | 商品列表 / 详情 |
+| POST | `/goods/{id}/buy` | 购买（生成订单） |
+| GET/POST | `/addresses` | 收货地址 |
+| POST | `/addresses/{id}` / `/default` | 编辑 / 设默认 |
+
+---
+
+## 8. APP 端实现
+
+### 8.1 根组件
+
+`app/App.tsx` 的层级：
+
+```text
+SafeAreaProvider
+└─ KeyboardProvider
+   └─ ThemeProvider
+      └─ AuthProvider
+         └─ ToastProvider
+            └─ AgreementGate      # 协议弹窗，未同意时不渲染主界面
+               ├─ AppNavigator    # 路由
+               ├─ UpdateGate      # 启动检查更新
+               └─ NotificationWatcher  # 未读通知轮询
+```
+
+### 8.2 路由
+
+底部三个 Tab：`Home`、`Publish`、`Profile`；其余为 Stack 页面。
+
+页面分组（34 个）：
+
+| 分组 | 页面 |
+| --- | --- |
+| 登录注册 | `AuthScreens`（Login / Register） |
+| 首页与详情 | `HomeScreen`、`SourceDetailScreen`、`RankScreen`、`NotificationsScreen` |
+| 发布 | `PublishScreen`、`MySourcesScreen` |
+| 个人中心 | `ProfileScreen`、`EditProfileScreen`、`UserProfileScreen`、`SettingsScreen`、`VipScreen`、`CoinScreen`、`RechargeScreen`、`FollowsScreen`、`FavoritesScreen`、`DownloadsScreen`、`PurchasesScreen` |
+| 商城交易 | `ShopScreen`、`CheckoutScreen`、`OrdersScreen`、`OrderDetailScreen`、`AddressesScreen`、`AddressEditScreen` |
+| 社交与客服 | `ChatScreen`、`ConversationsScreen`、`DMScreen`、`CustomerServiceScreen`、`ServiceSessionsScreen` |
+| 其他 | `WebsitesScreen`、`FeedbackScreen`、`LegalScreen`、`AgreementScreen`、`DebugScreen` |
+
+### 8.3 关键业务
+
+**协议版本控制**（`screens/AgreementScreen.tsx`）
+
+- 本地键：`echox:agreed:version`（已同意版本）、`echox:agreement_version`（缓存的云端版本）。
+- 启动拉取 `/api/app/version` 的 `agreement_version`，与已同意版本比较；一致则不弹。
+- 因此「APP 升级」不会重复弹协议；只有云端协议版本调高、或删除重装（本地存储清空）才会再次弹出。
+- 首页与协议正文由 `LegalScreen` / 云端配置提供。
+
+**VIP 成长体系**（`backend/server/api/vip.php` + `screens/VipScreen.tsx`）
+
+- 成长值 = 累计登录 30% + 累计充值 70%，满分 1000。
+- 登录满 180 天得 300 分；累计充值满 1000 元得 700 分。
+- 等级阈值：`[0, 20, 60, 120, 200, 300, 420, 560, 700, 850]`（下标即等级）。
+- 权益：
+  - 源码购买折扣：每级 2%，最高 18%；
+  - 充值加赠：每级 1%，最高 9%；
+  - 每日签到额外回生点：每级 2 点。
+- 登录、注册、签到、充值到账时会同步 `users.vip_level`。
+
+**检查更新**（`src/update.tsx`）
+
+- 优先请求后台 `/api/app/version`，再请求 GitHub 最新 Release（`api.github.com/repos/{repo}/releases/latest`）。
+- 版本号换算：`1.1.22 → 10122`，与 `versionCode` 取较大值比较。
+- GitHub 版本更新时使用 Release 里的 APK 资产；后台可强制更新。
+- 加速镜像为**前缀**：实际下载地址 = 镜像前缀 + 原始 APK 地址；内置 `ghproxy.net`、`gh-proxy.com`、`gh.llkk.cc`，支持用户自定义与直连。
+- 应用内下载支持断点续传、保存到 Download、调起系统安装器；需 `REQUEST_INSTALL_PACKAGES` 权限。
+
+**其他**
+
+- 签到、打赏、购买、充值都走回生点或订单流程；充值到账由后台确认。
+- 客服会话与私信分离：客服走 `service_*`，用户之间走 `direct_messages`。
+- 主题支持明暗切换，颜色集中在 `theme.ts` / `themes.ts`。
+
+---
+
+## 9. Web 版（单文件）
+
+### 9.1 构建链路
+
+```text
+app/ 源码
+  │  npx expo export --platform web --output-dir dist-web
+  ▼
+app/dist-web/index.html + _expo/static/js/web/index-*.js + assets/*
+  │  node scripts/web-single.mjs
+  ▼
+backend/web.html（约 8 MB，全部内联）
+```
+
+`scripts/web-single.mjs` 做的事：
+
+1. 读取 `dist-web/index.html` 与唯一 JS bundle。
+2. 把 `assets/` 下 25 个资源（图标、Ionicons 字体、导航图）替换为 base64 data URI。
+3. 内联 Bootstrap 5 压缩样式（`scripts/vendor/bootstrap.min.css`）。
+4. 插入加载页 `scripts/web-loading.html`（品牌卡片、三阶段进度、20 秒超时提示）。
+5. 应用代码不再直接作为可执行脚本，而是存成 `type="text/plain"` 的 `#echox-bundle`；加载页渲染首帧后再注入执行，避免 8 MB 解析期间白屏。
+6. 转义代码中出现的 `</script`，防止提前闭合。
+
+### 9.2 接口同源
+
+`api.ts` 的 `webBase()` 在 Web 环境取 `location.origin`，因此 `web.html` 部署在哪个域名，接口就请求该域名的 `/api/*`，不需要额外配置 CORS。
+
+### 9.3 限制
+
+- Web 端不支持 APK 安装、应用内更新、部分原生通知；控制台会出现 expo-notifications 的 Web 警告，属正常。
+- 文件选择、图片上传走浏览器能力。
+- `web.html` 是构建产物，Git 不跟踪；每次改 APP 代码后需要重新构建并上传。
+
+---
+
+## 10. 管理后台
+
+### 10.1 技术结构
+
+- Laravel 12 + Blade，Session 登录，入口 `backend/admin/public/index.php`。
+- 登录地址 `/admin/login`，管理页统一 `/admin/*`，中间件 `AdminAuth`。
+- 权限模型：`admin_users.role` → `admin_roles.code`，`admin_roles.permissions` 存模块 key；`AdminAuth::PERMISSION_MAP` 把路径映射到权限（users、sources、categories、comments、announcements、messages、feedbacks、service、goods、orders、recharge、releases、settings、admins、logs）。
+- 角色不存在且角色为 `admin` 时按超级管理员放行（兼容未执行权限组 SQL 的旧库）。
+
+### 10.2 功能模块
+
+| 模块 | 路由 | 能力 |
+| --- | --- | --- |
+| 登录 | `/admin/login` | 账号密码、退出 |
+| 仪表盘 | `/admin` | 数据概览 |
+| 用户 | `/admin/users` | 搜索、编辑、封禁、改密、重置头像、发通知、加/扣回生点、删除、绑定客服 |
+| 内容 | `/admin/sources` | 审核、编辑、上下架、删除 |
+| 分类 | `/admin/categories` | 增删改、启用开关 |
+| 评论 | `/admin/comments` | 隐藏、删除 |
+| 公告/留言/反馈 | `/admin/announcements`、`/messages`、`/feedbacks` | 发布、删除、回复 |
+| 客服 | `/admin/service` | 会话列表、实时消息、回复、客服账号管理 |
+| 商城 | `/admin/goods`、`/admin/orders` | 商品维护、订单状态与物流 |
+| 充值 | `/admin/recharge`、`/admin/recharge/orders` | 套餐、配置、手动确认到账/取消 |
+| 版本发布 | `/admin/releases` | APK 版本记录 |
+| 系统设置 | `/admin/settings` | 更新配置、镜像、协议版本、客服资料、发布回调密钥 |
+| 管理员 | `/admin/admins`、`/admin/logs` | 管理员、角色权限、操作日志 |
+
+### 10.3 安装向导
+
+`backend/admin/public/install.php`：
+
+- 单文件、不依赖 Laravel；检测 `.env` 是否存在，已安装则只读。
+- 填写数据库与管理员账号后：生成 `.env`（含 `APP_URL`、`APP_KEY`、数据库配置）、导入 `schema.sql` 与 `upgrade_20261212.sql`、写入 `admin_users`、生成 `storage/installed.lock`。
+- 读取 SQL 的路径是 `backend/database`（即 `admin` 的上一级），部署时必须保持同级。
+- 安装完成后建议删除或改名，避免暴露安装入口。
+
+---
+
+## 11. 发布与更新链路
+
+### 11.1 Android CI
+
+`.github/workflows/android-release.yml`：
+
+- 触发：push 到 `main` 且改动 `app/**`，或手动 `workflow_dispatch`。
+- 版本：`1.1.<run_number>`，`versionCode = 10100 + run_number`，构建时写入 `app.json`，不提交。
+- 流程：Node 20 + JDK 17 → `npm ci` → `expo prebuild --platform android` → `gradlew assembleRelease` → 上传 APK 到 GitHub Release（tag `v1.1.x`）。
+- 可选回调：配置 `ECHOX_API_BASE` 与 `ECHOX_RELEASE_TOKEN` 后，调用 `/api/app/release-hook` 同步后台版本配置（`X-Release-Token` 必须与 `app_config.release_hook_token` 一致）。
+
+### 11.2 APP 检查更新
+
+1. 请求 `/api/app/version?version_code=<当前版本号>`。
+2. 同时请求 GitHub 最新 Release，取较新的版本。
+3. 有更新则弹出更新框：更新说明、镜像线路、直连、应用内下载/断点续传、安装。
+4. 后台可设置强制更新；GitHub 版本优先，后台控制镜像与强制策略。
+
+### 11.3 发布页
+
+`backend/download/index.html`：
+
+- 同时拉取 `/api/app/version` 与 GitHub 最新 Release，展示较新版本。
+- 主按钮指向真实 APK；列出 3 条加速镜像（前缀 + APK 地址）。
+- 「网页版体验」按钮先 `HEAD /web.html`，仅 404 时隐藏，网络异常不隐藏。
+- 拉取失败时降级到 GitHub Releases 页面。
+
+---
+
+## 12. 配置与密钥
+
+| 位置 | 内容 | 注意 |
+| --- | --- | --- |
+| `backend/server/config.php` | 数据库、token 有效期、上传上限 | 生产必须改数据库地址 |
+| `backend/admin/.env` | `APP_KEY`、数据库、`APP_URL`、Session | 不能暴露；不提交 |
+| `app_config` 表 | 更新、镜像、协议版本、客服资料 | 后台「系统设置」维护 |
+| `.secrets/github_pat` | 本机 GitHub PAT | 不提交，交接时轮换 |
+| GitHub Actions Secrets | `ECHOX_API_BASE`、`ECHOX_RELEASE_TOKEN` | 与后台一致 |
+| `app.json` `extra.apiPort` | 局域网直连端口 8090 | 改端口时同步 |
+
+生产环境建议：`APP_ENV=production`、`APP_DEBUG=false`、HTTPS、数据库账号最小权限、`release_hook_token` 使用随机长串。
+
+---
+
+## 13. 部署
+
+生产部署按 [虚拟主机部署方案](./deploy-virtual-host.md) 执行，核心是：
+
+- 主站：网站目录 `backend`，负责发布页、`/web.html`、`/api`、`/uploads`。
+- 后台：网站目录 `backend/admin`，运行目录 `public`，`.env` 在文档根之外。
+- 主站重写规则封掉 `/admin`、`/server`、`/database`、`/storage` 与点文件。
+
+本地对外演示可启动 Cloudflare 快速隧道：
+
+```powershell
+powershell -ExecutionPolicy Bypass -File scripts\start-tunnel.ps1
+```
+
+隧道域名每次重启都会变化，日志在 `.tools/cf-api.log`。
+
+---
+
+## 14. 运维与排障
+
+### 14.1 日志位置
+
+| 日志 | 路径 |
+| --- | --- |
+| API 业务日志 | `backend/storage/logs/` |
+| 上传文件 | `backend/storage/uploads/` |
+| 后台日志 | `backend/admin/storage/logs/` |
+| 隧道日志 | `.tools/cf-api.log` |
+
+### 14.2 常见问题
+
+| 现象 | 排查 |
+| --- | --- |
+| 接口超时/一直转圈 | MySQL 是否启动（本地 3307）；PHP 内置服务器是单线程，慢查询会阻塞 |
+| `/api/*` 404 | 生产重写规则未生效；本地检查 `metro.config.js` 代理与 8090 |
+| 上传 404 | `storage/uploads` 权限；`/uploads` 映射规则 |
+| 网页版停在加载页 | `web.html` 是否完整（约 8 MB）；CDN 是否改写 HTML；构建脚本是否最新 |
+| 网页版白屏且控制台报语法错误 | 重新构建；确认 `web-single.mjs` 的转义逻辑未被改动 |
+| 后台 500 | `vendor` 是否上传；`storage`、`bootstrap/cache` 是否可写；`APP_KEY` 是否为空 |
+| 后台登录 419 | Session 目录不可写；`SESSION_DOMAIN` 配置 |
+| `.env` 能被下载 | 后台运行目录必须指到 `public`，修正后更换数据库密码 |
+| 隧道 429 | Cloudflare 快速隧道限流，等待后重试 |
+| GitHub 检查更新失败 | GitHub API 限流或仓库私有；APP 会自动回退到后台版本接口 |
+
+### 14.3 备份
+
+必须备份：
+
+1. MySQL：`mysqldump -h 127.0.0.1 -P 3307 -u echox -p echox > echox.sql`
+2. `backend/storage/uploads/`（用户上传的源码包、图片）
+3. `backend/admin/.env`
+4. `backend/web.html` 不是源文件，丢失可重新构建，可不备份。
+
+---
+
+## 15. 交接清单
+
+### 15.1 账号与权限
+
+- [ ] GitHub 仓库 `dawgnation1986/echox-quan` 协作者权限
+- [ ] GitHub Actions Secrets：`ECHOX_API_BASE`、`ECHOX_RELEASE_TOKEN`
+- [ ] 服务器/虚拟主机面板账号（站点、数据库、SSL）
+- [ ] 数据库账号与库名
+- [ ] 管理后台超级管理员账号
+- [ ] `.secrets/github_pat`（建议交接后立即轮换）
+- [ ] Cloudflare 隧道（如仍在使用；快速隧道无需账号，域名会变）
+
+### 15.2 需要轮换的密钥
+
+- 数据库密码（`server/config.php`、`admin/.env`）
+- `app_config.release_hook_token`
+- GitHub PAT
+- 后台管理员密码
+- `APP_KEY` 仅在确认无人持有旧值时保留，否则更换会导致现有 Session 失效（用户需重新登录）
+
+### 15.3 已知限制与待办
+
+1. **无自动化测试**：目前只有 `npm run typecheck` 与手工验证；改动接口后需手工回归。
+2. **无真实支付**：充值订单由后台手动确认到账，未接微信/支付宝。
+3. **本地脚本硬编码 phpstudy 路径**：换机器需改 `scripts/*.ps1` 中的 PHP/MySQL 路径。
+4. **Web 版为构建产物**：`backend/web.html` 不入库，发版需手动上传。
+5. **后台安装向导 `install.php`**：上线后应删除或改名。
+6. **iOS**：`app.json` 有配置但未构建验证。
+7. **许可证/协议文本**：协议版本由 `app_config.agreement_version` 控制，修改协议内容时务必同时提升版本号。
+8. **推送代理**：本机推送 GitHub 需要代理参数，命令为：
+
+```powershell
+git -c http.proxy=http://127.0.0.1:7897 -c http.sslBackend=openssl push origin HEAD
+```
+
+### 15.4 建议的接手顺序
+
+1. 按第 5 节把本地环境跑起来，登录 `demo/demo123`，确认首页、详情、发布、个人中心。
+2. 打开后台，逐模块点一遍，重点看「客服」「充值订单」「版本发布」「系统设置」。
+3. 读 `backend/server/index.php` 路由表与 `app/src/api.ts`，建立接口与页面的对应关系。
+4. 用 `scripts/build-web.ps1` 构建一次 Web 版，确认 `backend/web.html` 可打开。
+5. 按部署文档在测试域名部署一次主站 + 后台，跑第 5 节验证清单。
+6. 再动数据库与更新链路。
+
+---
+
+## 16. 文档索引
+
+| 文档 | 说明 |
+| --- | --- |
+| `docs/project-handover.md` | 本文，项目全貌与交接 |
+| `docs/deploy-virtual-host.md` | 虚拟主机部署：主站 + 后台双子域、重写规则、SQL 导入、验证清单 |
+
+如后续新增模块，请同步更新本文第 6、7、10 节与部署文档的验证清单。
