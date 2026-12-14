@@ -59,15 +59,23 @@ export function ShopScreen() {
     <View style={styles.root}>
       <Backdrop />
       <TopBar
-        title="回生点商城"
-        subtitle="用回生点兑换周边与会员"
+        title="商城"
+        subtitle="回生点与余额都能用"
         onBack={() => navigation.goBack()}
         right={
           user ? (
             <Press onPress={() => navigation.navigate('Coin')} hitSlop={8}>
-              <View style={styles.coinChip}>
-                <Ionicons name="logo-bitcoin" size={13} color="#b45309" />
-                <Text style={styles.coinText}>{formatCount(user.coin)}</Text>
+              <View style={styles.walletChips}>
+                <View style={[styles.coinChip, { backgroundColor: '#eef4ff' }]}>
+                  <Ionicons name="wallet-outline" size={12} color="#1d4ed8" />
+                  <Text style={[styles.coinText, { color: '#1d4ed8' }]}>
+                    ￥{Number(user.balance ?? 0).toFixed(2)}
+                  </Text>
+                </View>
+                <View style={styles.coinChip}>
+                  <Ionicons name="logo-bitcoin" size={13} color="#b45309" />
+                  <Text style={styles.coinText}>{formatCount(user.coin)}</Text>
+                </View>
               </View>
             </Press>
           ) : undefined
@@ -134,6 +142,7 @@ export function ShopScreen() {
 
 const styles = StyleSheet.create({
   root: { flex: 1, backgroundColor: colors.bg },
+  walletChips: { flexDirection: 'row', alignItems: 'center', gap: 6 },
   coinChip: {
     flexDirection: 'row',
     alignItems: 'center',

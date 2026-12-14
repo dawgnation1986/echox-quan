@@ -251,7 +251,11 @@ export function CustomerServiceScreen() {
                     </Text>
                   </View>
                   <View style={[styles.orderFooter, { borderTopColor: t.line }]}>
-                    <Text style={[styles.orderAmount, { color: t.accent }]}>{formatCount(order.amount)} 回生点</Text>
+                    <Text style={[styles.orderAmount, { color: t.accent }]}>
+                      {order.price_currency === 'balance'
+                        ? `￥${Number(order.amount_balance ?? 0).toFixed(2)}`
+                        : `${formatCount(order.amount)} 回生点`}
+                    </Text>
                     <Press onPress={() => navigation.navigate('OrderDetail', { id: order.id })} hitSlop={6}>
                       <Text style={[styles.orderDetailLink, { color: t.accent }]}>查看订单 ›</Text>
                     </Press>

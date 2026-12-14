@@ -1,9 +1,11 @@
 <?php
 
 use App\Http\Controllers\Admin\AuthController;
+use App\Http\Controllers\Admin\BroadcastController;
 use App\Http\Controllers\Admin\CategoryController;
 use App\Http\Controllers\Admin\CommentController;
 use App\Http\Controllers\Admin\ContentController;
+use App\Http\Controllers\Admin\CouponController;
 use App\Http\Controllers\Admin\DashboardController;
 use App\Http\Controllers\Admin\PayController;
 use App\Http\Controllers\Admin\RechargeController;
@@ -89,6 +91,16 @@ Route::prefix('admin')->middleware('admin.auth')->name('admin.')->group(function
     Route::get('/pay', [PayController::class, 'index'])->name('pay');
     Route::post('/pay', [PayController::class, 'save'])->name('pay.save');
     Route::post('/pay/probe', [PayController::class, 'probe'])->name('pay.probe');
+
+    Route::get('/coupons', [CouponController::class, 'index'])->name('coupons');
+    Route::post('/coupons', [CouponController::class, 'store'])->name('coupons.store');
+    Route::post('/coupons/grant', [CouponController::class, 'grant'])->name('coupons.grant');
+    Route::post('/coupons/{id}', [CouponController::class, 'update'])->name('coupons.update')->whereNumber('id');
+    Route::post('/coupons/{id}/toggle', [CouponController::class, 'toggle'])->name('coupons.toggle')->whereNumber('id');
+    Route::post('/coupons/{id}/delete', [CouponController::class, 'destroy'])->name('coupons.delete')->whereNumber('id');
+
+    Route::get('/broadcast', [BroadcastController::class, 'index'])->name('broadcast');
+    Route::post('/broadcast', [BroadcastController::class, 'send'])->name('broadcast.send');
 
     Route::get('/releases', [SystemController::class, 'releases'])->name('releases');
     Route::post('/releases', [SystemController::class, 'releaseStore'])->name('releases.store');

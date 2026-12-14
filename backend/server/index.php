@@ -16,6 +16,7 @@ require __DIR__ . '/api/service_chat.php';
 require __DIR__ . '/api/misc.php';
 require __DIR__ . '/api/pay.php';
 require __DIR__ . '/api/wallet.php';
+require __DIR__ . '/api/coupon.php';
 require __DIR__ . '/api/recharge.php';
 require __DIR__ . '/api/notify.php';
 require __DIR__ . '/api/vip.php';
@@ -81,6 +82,9 @@ $routes = [
     ['GET', '/vip', 'api_vip_info'],
     ['GET', '/wallet', 'api_wallet'],
     ['POST', '/wallet/exchange', 'api_wallet_exchange'],
+
+    ['GET', '/coupons', 'api_coupon_list'],
+    ['POST', '/coupons/buy', 'api_coupon_buy'],
     ['GET', '/me/sources', 'api_me_sources'],
     ['GET', '/me/favorites', 'api_favorite_list'],
     ['GET', '/me/orders', 'api_order_list'],
@@ -152,7 +156,9 @@ $routes = [
 
     ['GET', '/notifications', 'api_notification_list'],
     ['GET', '/notifications/unread', 'api_notification_unread'],
+    ['GET', '/notifications/{id}', 'api_notification_detail'],
     ['POST', '/notifications/read', 'api_notification_read'],
+    ['POST', '/notifications/claim', 'api_notification_claim'],
     ['POST', '/notifications/clear', 'api_notification_delete'],
 
     ['GET', '/app/version', 'api_app_version'],

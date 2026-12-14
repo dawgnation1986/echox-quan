@@ -13,6 +13,7 @@ import { ChatScreen } from './screens/ChatScreen';
 import { CheckoutScreen } from './screens/CheckoutScreen';
 import { CoinScreen } from './screens/CoinScreen';
 import { ConversationsScreen } from './screens/ConversationsScreen';
+import { CouponScreen } from './screens/CouponScreen';
 import { CustomerServiceScreen } from './screens/CustomerServiceScreen';
 import { ServiceSessionsScreen } from './screens/ServiceSessionsScreen';
 import { DebugScreen } from './screens/DebugScreen';
@@ -61,6 +62,7 @@ export type RootStackParamList = {
   ServiceSessions: undefined;
   Coin: undefined;
   Recharge: undefined;
+  Coupons: undefined;
   Addresses: undefined;
   AddressEdit: { id?: number } | undefined;
   Rank: undefined;
@@ -244,6 +246,7 @@ export function AppNavigator() {
         <Stack.Screen name="CustomerService" component={CustomerServiceScreen} />
         <Stack.Screen name="ServiceSessions" component={ServiceSessionsScreen} />
         <Stack.Screen name="Coin" component={CoinScreen} />
+        <Stack.Screen name="Coupons" component={CouponScreen} />
         <Stack.Screen name="Recharge" component={RechargeScreen} />
         <Stack.Screen name="Addresses" component={AddressesScreen} />
         <Stack.Screen name="AddressEdit" component={AddressEditScreen} />

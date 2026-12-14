@@ -5,10 +5,10 @@ import { Animated, Easing, Image, Modal, Platform, StyleSheet, Text, View } from
  * 开屏动画：图标旋转入场，EchoX 字标同时从右侧滑入。
  *
  * 想调开屏停留时间，只改 SPLASH_TOTAL_MS（毫秒）。
- * 结构上 900ms 图标、340ms 后字标入场 620ms，1600ms 后整体淡出 320ms。
+ * 结构上 900ms 图标、340ms 后字标入场 620ms，2500ms 后整体淡出 320ms。
  * Web 版不走这里——网页的开屏在 scripts/web-loading.html 里，时间常量叫 MIN_SPLASH_MS。
  */
-export const SPLASH_TOTAL_MS = 1600;
+export const SPLASH_TOTAL_MS = 2500;
 const MARK_DURATION = 900;
 const WORD_DELAY = 340;
 const WORD_DURATION = 620;

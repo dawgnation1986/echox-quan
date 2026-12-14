@@ -10,7 +10,7 @@
 
     <div class="card">
         <form class="filter-bar" method="get" action="/admin/orders">
-            <div class="field" style="flex:0 1 160px;">
+            <div class="field f-md">
                 <label>订单状态</label>
                 <select name="status">
                     <option value="">全部</option>
@@ -37,8 +37,20 @@
                             <div class="cell-sub">数量 {{ $row->quantity }}</div>
                         </td>
                         <td>{{ $row->nickname ?: ($row->username ?: '用户 ' . $row->user_id) }}</td>
-                        <td>{{ $row->amount }}</td>
-                        <td style="max-width:220px;">
+                        <td>
+                            @if (($row->price_currency ?? 'balance') === 'coin')
+                                <div>{{ rtrim(rtrim(number_format((float)$row->amount, 2), '0'), '.') }} 点</div>
+                            @else
+                                <div>￥{{ number_format((float)$row->amount_balance, 2) }}</div>
+                            @endif
+                            <div class="cell-sub">
+                                {{ ($row->price_currency ?? 'balance') === 'coin' ? '回生点' : '余额' }} × {{ $row->quantity }}
+                                @if ((float)($row->coupon_discount ?? 0) > 0)
+                                    · 券抵 {{ ($row->price_currency ?? 'balance') === 'coin' ? rtrim(rtrim(number_format((float)$row->coupon_discount, 2), '0'), '.') . ' 点' : '￥' . number_format((float)$row->coupon_discount, 2) }}
+                                @endif
+                            </div>
+                        </td>
+                        <td class="cell-contact">
                             <div class="cell-sub">{{ $row->contact ?: '—' }}</div>
                             <div class="cell-sub">{{ $row->address ?: '—' }}</div>
                             @if (!empty($row->tracking_no))
@@ -52,17 +64,17 @@
                         <td>
                             <form class="inline-form" method="post" action="/admin/orders/{{ $row->id }}/status">
                                 @csrf
-                                <div class="field" style="flex:0 1 100px;">
+                                <div class="field f-sm">
                                     <select name="status">
                                         @foreach ($labels as $value => $meta)
                                             <option value="{{ $value }}" @selected((int)$row->status === $value)>{{ $meta[0] }}</option>
                                         @endforeach
                                     </select>
                                 </div>
-                                <div class="field" style="flex:0 1 100px;">
+                                <div class="field f-sm">
                                     <input type="text" name="express_company" value="{{ $row->express_company }}" placeholder="快递公司">
                                 </div>
-                                <div class="field" style="flex:0 1 150px;">
+                                <div class="field f-md">
                                     <input type="text" name="tracking_no" value="{{ $row->tracking_no }}" placeholder="运单号">
                                 </div>
                                 <button class="btn btn-sm" type="submit">保存</button>

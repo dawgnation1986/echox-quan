@@ -468,6 +468,26 @@ export type Goods = {
   category: string;
 };
 
+export type Coupon = {
+  id: number;
+  coupon_id: number;
+  title: string;
+  scope: 'source' | 'goods' | 'all';
+  scope_text: string;
+  currency: 'coin' | 'balance';
+  currency_text: string;
+  kind: 'cash' | 'discount';
+  value: string;
+  value_text: string;
+  min_amount: string;
+  min_text: string;
+  status: number;
+  expire_at: string | null;
+  purchasable: boolean;
+  price: string;
+  buy_currency: 'coin' | 'balance';
+};
+
 export type Order = {
   id: number;
   order_no: string;
@@ -593,6 +613,14 @@ export type NoticeItem = {
   order_id: number;
   is_read: boolean;
   created_at: string;
+  attach_type: string;
+  attach_value: string;
+  attach_coupon: number;
+  attach_text: string;
+  attach_label: string;
+  claimed: boolean;
+  can_claim: boolean;
+  claim_at: string | null;
   actor: User;
 };
 
@@ -722,6 +750,17 @@ export function sourcePriceText(s: SourceItem): string {
     : `${s.price} 回生点`;
 }
 
+/** 客户端预估券能抵多少（与后端 coupon_discount_amount 同规则） */
+export function couponDiscount(c: Coupon | null, base: number): number {
+  if (!c || base <= 0) return 0;
+  if (Number(c.min_amount) > 0 && base + 0.0001 < Number(c.min_amount)) return 0;
+  const value = Number(c.value);
+  const discount = c.kind === 'discount'
+    ? base - base * Math.max(1, Math.min(99, value)) / 100
+    : Math.min(value, base);
+  return Math.round(Math.max(0, discount) * 100) / 100;
+}
+
 /* ------------------------------------------------------------------ api */
 
 export const Api = {
@@ -816,7 +855,7 @@ export const Api = {
 
   purchases: () => request<{ list: PurchaseItem[] }>('/purchases'),
 
-  buySource: (id: number) =>
+  buySource: (id: number, couponId = 0) =>
     request<{
       order_id: number;
       coin: number;
@@ -825,7 +864,8 @@ export const Api = {
       currency?: 'coin' | 'balance';
       price?: number | string;
       discount?: number;
-    }>(`/sources/${id}/buy`, { method: 'POST' }),
+      coupon_discount?: string;
+    }>(`/sources/${id}/buy`, { method: 'POST', body: { coupon_id: couponId } }),
 
   userDetail: (id: number) => request<{ user: User }>(`/users/${id}`),
   userWebsites: (id: number) => request<{ list: Site[] }>(`/users/${id}/websites`),
@@ -940,17 +980,27 @@ export const Api = {
   goods: (category = '') =>
     request<{ list: Goods[]; categories: string[] }>(`/goods?category=${encodeURIComponent(category)}`),
 
-  buyGoods: (id: number, payload: { quantity: number; address_id: number }) =>
+  buyGoods: (id: number, payload: { quantity: number; address_id: number; coupon_id?: number }) =>
     request<{
       order_id: number;
       order_no: string;
       amount: number | string;
       currency?: 'coin' | 'balance';
+      coupon_discount?: string;
       coin?: number;
       balance?: string;
     }>(`/goods/${id}/buy`, {
       method: 'POST',
       body: payload,
+    }),
+
+  coupons: () =>
+    request<{ list: Coupon[]; usable: number; shop: Coupon[]; coin: number; balance: string }>('/coupons'),
+
+  buyCoupon: (couponId: number) =>
+    request<{ user_coupon_id: number; coin: number; balance: string }>('/coupons/buy', {
+      method: 'POST',
+      body: { coupon_id: couponId },
     }),
 
   messages: (afterId = 0) =>
@@ -982,6 +1032,18 @@ export const Api = {
 
   readNotifications: (id = 0) =>
     request<{ unread: number }>('/notifications/read', { method: 'POST', body: { id } }),
+
+  notificationDetail: (id: number) => request<{ notice: NoticeItem }>(`/notifications/${id}`),
+
+  claimNotification: (id?: number) =>
+    request<{
+      claimed: number;
+      coin: number;
+      balance: string;
+      coupons: number;
+      skipped: string[];
+      unread: number;
+    }>('/notifications/claim', { method: 'POST', body: { id: id ?? 0 } }),
 
   clearNotifications: () => request<{ unread: number }>('/notifications/clear', { method: 'POST' }),
 

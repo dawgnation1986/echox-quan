@@ -56,6 +56,20 @@ function api_goods_buy(int $goodsId): void
     }
     $amount = $currency === 'balance' ? round($unit * $quantity, 2) : $unit * $quantity;
 
+    // 优惠券：按币种与适用范围校验，门槛按券前总额算
+    $couponUserCouponId = int_input('coupon_id');
+    $couponDiscount = 0.0;
+    if ($couponUserCouponId > 0) {
+        $applied = coupon_find_usable($couponUserCouponId, (int)$user['id'], 'goods', $currency, (float)$amount);
+        if (!$applied) {
+            json_fail('优惠券不可用：币种、适用范围或门槛不符');
+        }
+        $couponDiscount = round((float)$applied['discount'], 2);
+        $amount = $currency === 'coin'
+            ? max(0, (int)round($amount - $couponDiscount))
+            : max(0, round($amount - $couponDiscount, 2));
+    }
+
     $addressId = int_input('address_id');
     $address = '';
     $contact = '';
@@ -112,8 +126,8 @@ function api_goods_buy(int $goodsId): void
         }
 
         db()->prepare(
-            'INSERT INTO orders (order_no, user_id, goods_id, goods_name, cover, price, quantity, amount, price_currency, price_balance, amount_balance, status, address, contact, created_at)
-             VALUES (?,?,?,?,?,?,?,?,?,?,?,0,?,?,NOW())'
+            'INSERT INTO orders (order_no, user_id, goods_id, goods_name, cover, price, quantity, amount, price_currency, price_balance, amount_balance, coupon_id, coupon_discount, status, address, contact, created_at)
+             VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,0,?,?,NOW())'
         )->execute([
             $orderNo,
             (int)$user['id'],
@@ -126,10 +140,16 @@ function api_goods_buy(int $goodsId): void
             $currency,
             $currency === 'balance' ? $unitBalance : 0,
             $currency === 'balance' ? $amount : 0,
+            $couponUserCouponId,
+            $couponDiscount,
             $address,
             $contact,
         ]);
         $orderId = (int)db()->lastInsertId();
+        if ($couponUserCouponId > 0 && !coupon_consume($couponUserCouponId, 'goods', $orderId)) {
+            db()->rollBack();
+            json_fail('优惠券已被使用，请重新选择');
+        }
 
         if ($currency === 'balance') {
             $leftBalance = round($leftBalance - $amount, 2);
@@ -181,9 +201,12 @@ function api_goods_buy(int $goodsId): void
         'order_no' => $orderNo,
         'amount' => $currency === 'balance' ? number_format($amount, 2, '.', '') : $amount,
         'currency' => $currency,
+        'coupon_discount' => number_format($couponDiscount, 2, '.', ''),
         'coin' => $leftCoin,
         'balance' => number_format($leftBalance, 2, '.', ''),
-    ], '兑换成功，订单已提交');
+    ], $couponDiscount > 0
+        ? '兑换成功，优惠券抵扣 ' . ($currency === 'balance' ? '￥' . number_format($couponDiscount, 2) : (int)round($couponDiscount) . ' 回生点')
+        : '兑换成功，订单已提交');
 }
 
 /** 订单统一的输出结构（列表与详情共用） */

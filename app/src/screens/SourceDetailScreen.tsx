@@ -20,7 +20,8 @@ import {
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { KeyboardAvoidingView } from 'react-native-keyboard-controller';
 
-import { Api, ApiError, Comment, SourceItem } from '../api';
+import { Api, ApiError, Comment, Coupon, couponDiscount, SourceItem } from '../api';
+import { CouponPicker } from '../coupons';
 import { useAuth } from '../auth';
 import { RootStackParamList } from '../navigation';
 import { colors, radius, shadow } from '../theme';
@@ -120,7 +121,14 @@ export function SourceDetailScreen() {
   // VIP 折扣只作用于回生点定价，余额是现金不参与
   const payPrice = source ? (isBalance ? balancePrice : source.vip_price ?? source.price) : 0;
   const vipSaved = source && !isBalance ? Math.max(0, source.price - payPrice) : 0;
-  const priceLabel = isBalance ? `￥${balancePrice.toFixed(2)}` : `${payPrice} 回生点`;
+
+  const [coupon, setCoupon] = useState<Coupon | null>(null);
+  const [couponOpen, setCouponOpen] = useState(false);
+  const couponOff = Math.min(payPrice, couponDiscount(coupon, payPrice));
+  const finalPay = isBalance
+    ? Math.max(0, Math.round((payPrice - couponOff) * 100) / 100)
+    : Math.max(0, Math.round(payPrice - couponOff));
+  const priceLabel = isBalance ? `￥${finalPay.toFixed(2)}` : `${finalPay} 回生点`;
 
   const openBuy = () => {
     if (!user) return navigation.navigate('Login');
@@ -135,7 +143,7 @@ export function SourceDetailScreen() {
     }
     setBuying(true);
     try {
-      const data = await Api.buySource(source.id);
+      const data = await Api.buySource(source.id, coupon?.id ?? 0);
       setSource({ ...source, purchased: true });
       applyUser({
         ...user,
@@ -517,6 +525,16 @@ export function SourceDetailScreen() {
                 </View>
               ) : null}
               <View style={styles.buyRow}>
+                <Text style={styles.buyRowLabel}>优惠券</Text>
+                <Press onPress={() => setCouponOpen(true)} hitSlop={6}>
+                  <Text style={[styles.buyRowValue, { color: colors.blueDark }]}>
+                    {coupon
+                      ? `-${isBalance ? `￥${couponOff.toFixed(2)}` : `${Math.round(couponOff)} 点`}`
+                      : '去选择'}
+                  </Text>
+                </Press>
+              </View>
+              <View style={styles.buyRow}>
                 <Text style={styles.buyRowLabel}>当前{isBalance ? '余额' : '回生点'}</Text>
                 <Text style={styles.buyRowValue}>
                   {isBalance ? `￥${Number(user?.balance ?? 0).toFixed(2)}` : `${user?.coin ?? 0} 回生点`}
@@ -526,8 +544,8 @@ export function SourceDetailScreen() {
                 <Text style={styles.buyRowLabel}>购买后余额</Text>
                 <Text style={styles.buyRowValueStrong}>
                   {isBalance
-                    ? `￥${(Number(user?.balance ?? 0) - payPrice).toFixed(2)}`
-                    : `${(user?.coin ?? 0) - payPrice} 回生点`}
+                    ? `￥${Math.max(Number(user?.balance ?? 0) - finalPay, 0).toFixed(2)}`
+                    : `${Math.max((user?.coin ?? 0) - finalPay, 0)} 回生点`}
                 </Text>
               </View>
             </View>
@@ -680,6 +698,18 @@ export function SourceDetailScreen() {
           <Text style={[styles.previewHint, { bottom: insets.bottom + 24 }]}>左右滑动查看 · 点击图片关闭</Text>
         </View>
       </Modal>
+
+      {source ? (
+        <CouponPicker
+          visible={couponOpen}
+          currency={isBalance ? 'balance' : 'coin'}
+          scope="source"
+          amount={payPrice}
+          selectedId={coupon?.id}
+          onSelect={setCoupon}
+          onClose={() => setCouponOpen(false)}
+        />
+      ) : null}
     </View>
   );
 }

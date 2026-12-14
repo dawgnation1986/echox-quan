@@ -321,6 +321,20 @@ function api_source_buy(int $id): void
         $saved = 0;
     }
 
+    // 优惠券：按币种与适用范围校验，门槛按券前价格算
+    $couponUserCouponId = int_input('coupon_id');
+    $couponDiscount = 0.0;
+    if ($couponUserCouponId > 0) {
+        $applied = coupon_find_usable($couponUserCouponId, $uid, 'source', $currency, (float)$price);
+        if (!$applied) {
+            json_fail('优惠券不可用：币种、适用范围或门槛不符');
+        }
+        $couponDiscount = round((float)$applied['discount'], 2);
+        $price = $currency === 'coin'
+            ? max(0, (int)round($price - $couponDiscount))
+            : max(0, round($price - $couponDiscount, 2));
+    }
+
     $orderId = 0;
     $newCoin = 0;
     $newBalance = 0.0;
@@ -338,10 +352,14 @@ function api_source_buy(int $id): void
                 json_fail('回生点不足，还差 ' . ($price - $coin));
             }
             db()->prepare(
-                'INSERT INTO source_orders (user_id, source_id, price, price_currency, price_balance, status, created_at)
-                 VALUES (?,?,?,?,0,1,NOW())'
-            )->execute([$uid, $id, $price, 'coin']);
+                'INSERT INTO source_orders (user_id, source_id, price, price_currency, price_balance, coupon_id, coupon_discount, status, created_at)
+                 VALUES (?,?,?,?,0,?,?,1,NOW())'
+            )->execute([$uid, $id, $price, 'coin', $couponUserCouponId, $couponDiscount]);
             $orderId = (int)db()->lastInsertId();
+            if ($couponUserCouponId > 0 && !coupon_consume($couponUserCouponId, 'source', $orderId)) {
+                db()->rollBack();
+                json_fail('优惠券已被使用，请重新选择');
+            }
             db()->prepare('UPDATE users SET coin = coin - ? WHERE id = ?')->execute([$price, $uid]);
             $newCoin = $coin - $price;
             $newBalance = $balance;
@@ -351,10 +369,14 @@ function api_source_buy(int $id): void
                 json_fail('余额不足，还差 ￥' . number_format($price - $balance, 2));
             }
             db()->prepare(
-                'INSERT INTO source_orders (user_id, source_id, price, price_currency, price_balance, status, created_at)
-                 VALUES (?,?,0,?,?,1,NOW())'
-            )->execute([$uid, $id, 'balance', $price]);
+                'INSERT INTO source_orders (user_id, source_id, price, price_currency, price_balance, coupon_id, coupon_discount, status, created_at)
+                 VALUES (?,?,0,?,?,?,?,1,NOW())'
+            )->execute([$uid, $id, 'balance', $price, $couponUserCouponId, $couponDiscount]);
             $orderId = (int)db()->lastInsertId();
+            if ($couponUserCouponId > 0 && !coupon_consume($couponUserCouponId, 'source', $orderId)) {
+                db()->rollBack();
+                json_fail('优惠券已被使用，请重新选择');
+            }
             db()->prepare('UPDATE users SET balance = balance - ? WHERE id = ?')->execute([$price, $uid]);
             $newCoin = $coin;
             $newBalance = round($balance - $price, 2);
@@ -384,6 +406,16 @@ function api_source_buy(int $id): void
         balance_log($uid, 'source_buy', '购买源码《' . body_preview((string)$source['title'], 24) . '》 ￥' . number_format($price, 2), -$price, $newBalance);
     }
 
+    $couponText = $currency === 'coin'
+        ? (int)round($couponDiscount) . ' 回生点'
+        : '￥' . number_format($couponDiscount, 2);
+    $message = '购买成功，已解锁下载';
+    if ($couponDiscount > 0) {
+        $message = '购买成功，优惠券抵扣 ' . $couponText;
+    } elseif ($saved > 0) {
+        $message = '购买成功，VIP 立减 ' . $saved . ' 回生点';
+    }
+
     json_ok([
         'order_id' => $orderId,
         'coin' => $newCoin,
@@ -392,7 +424,6 @@ function api_source_buy(int $id): void
         'currency' => $currency,
         'price' => $currency === 'coin' ? $price : number_format($price, 2, '.', ''),
         'discount' => $saved,
-    ], $saved > 0
-        ? '购买成功，VIP 立减 ' . $saved . ' 回生点'
-        : '购买成功，已解锁下载');
+        'coupon_discount' => number_format($couponDiscount, 2, '.', ''),
+    ], $message);
 }

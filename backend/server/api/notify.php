@@ -5,6 +5,22 @@
 
 function notification_public(array $r): array
 {
+    $attachType = (string)($r['attach_type'] ?? '');
+    $attachValue = (float)($r['attach_value'] ?? 0);
+    $couponId = (int)($r['attach_coupon'] ?? 0);
+    $claimed = (int)($r['claimed'] ?? 0) === 1;
+    $label = '';
+    if ($attachType === 'coin') {
+        $label = (int)$attachValue . ' 回生点';
+    } elseif ($attachType === 'balance') {
+        $label = '￥' . number_format($attachValue, 2);
+    } elseif ($attachType === 'coupon' && $couponId > 0) {
+        $stmt = db()->prepare('SELECT title FROM coupons WHERE id = ? LIMIT 1');
+        $stmt->execute([$couponId]);
+        $label = (string)($stmt->fetch()['title'] ?? '优惠券');
+    } elseif ($attachType === 'text') {
+        $label = (string)($r['attach_text'] ?? '');
+    }
     return [
         'id' => (int)$r['id'],
         'type' => $r['type'],
@@ -15,6 +31,14 @@ function notification_public(array $r): array
         'order_id' => (int)($r['order_id'] ?? 0),
         'is_read' => (int)$r['is_read'] === 1,
         'created_at' => $r['created_at'],
+        'attach_type' => $attachType,
+        'attach_value' => number_format($attachValue, 2, '.', ''),
+        'attach_coupon' => $couponId,
+        'attach_text' => (string)($r['attach_text'] ?? ''),
+        'attach_label' => $label,
+        'claimed' => $claimed,
+        'can_claim' => !$claimed && in_array($attachType, ['coin', 'balance', 'coupon'], true),
+        'claim_at' => $r['claim_at'] ?? null,
         'actor' => user_brief([
             'id' => $r['actor_id'] ?? 0,
             'username' => $r['actor_username'] ?? '',
@@ -82,6 +106,128 @@ function api_notification_delete(): void
         db()->prepare('DELETE FROM notifications WHERE user_id = ?')->execute([(int)$user['id']]);
     }
     json_ok(['unread' => unread_notifications((int)$user['id'])], '已清理');
+}
+
+/** 单条通知详情：点开即标记已读 */
+function api_notification_detail(int $id): void
+{
+    $user = require_user();
+    $stmt = db()->prepare(
+        'SELECT n.*, u.username AS actor_username, u.nickname AS actor_nickname,
+                u.avatar AS actor_avatar, u.heat AS actor_heat, u.vip_level AS actor_vip
+         FROM notifications n LEFT JOIN users u ON u.id = n.actor_id
+         WHERE n.id = ? AND n.user_id = ? LIMIT 1'
+    );
+    $stmt->execute([$id, (int)$user['id']]);
+    $row = $stmt->fetch();
+    if (!$row) {
+        json_fail('通知不存在', 404, 404);
+    }
+    if ((int)$row['is_read'] !== 1) {
+        db()->prepare('UPDATE notifications SET is_read = 1 WHERE id = ?')->execute([$id]);
+        $row['is_read'] = 1;
+    }
+    json_ok(['notice' => notification_public($row)]);
+}
+
+/**
+ * 领取通知附件
+ * id > 0 领单条；id = 0 一键领取全部可领的
+ * 金币/余额/券都在一个事务里发，发不出去的（券已发完）保持未领取
+ */
+function api_notification_claim(): void
+{
+    $user = require_user();
+    $uid = (int)$user['id'];
+    $id = input('id') === null ? -1 : int_input('id', -1);
+    $all = $id <= 0;
+
+    $sql = 'SELECT * FROM notifications WHERE user_id = ? AND claimed = 0
+              AND attach_type IN ("coin","balance","coupon")';
+    $params = [$uid];
+    if (!$all) {
+        $sql .= ' AND id = ?';
+        $params[] = $id;
+    }
+    $stmt = db()->prepare($sql);
+    $stmt->execute($params);
+    $rows = $stmt->fetchAll();
+    if (!$rows) {
+        json_fail($all ? '没有可领取的附件' : '这条通知没有可领取的附件');
+    }
+
+    $claimedCount = 0;
+    $coinGain = 0;
+    $balanceGain = 0.0;
+    $coupons = 0;
+    $skipped = [];
+
+    try {
+        db()->beginTransaction();
+        $lock = db()->prepare('SELECT coin, balance FROM users WHERE id = ? FOR UPDATE');
+        $lock->execute([$uid]);
+        $wallet = $lock->fetch() ?: ['coin' => 0, 'balance' => 0];
+        $coin = (int)$wallet['coin'];
+        $balance = (float)$wallet['balance'];
+
+        foreach ($rows as $n) {
+            $type = (string)$n['attach_type'];
+            $value = (float)$n['attach_value'];
+            if ($type === 'coin' && $value > 0) {
+                $gain = (int)$value;
+                $coin += $gain;
+                $coinGain += $gain;
+                db()->prepare('UPDATE users SET coin = ? WHERE id = ?')->execute([$coin, $uid]);
+                db()->prepare(
+                    'INSERT INTO coin_logs (user_id, type, title, amount, balance, created_at) VALUES (?,?,?,?,?,NOW())'
+                )->execute([$uid, 'notify_claim', mb_substr('通知领取 ' . $n['title'], 0, 120), $gain, $coin]);
+            } elseif ($type === 'balance' && $value > 0) {
+                $gain = round($value, 2);
+                $balance = round($balance + $gain, 2);
+                $balanceGain = round($balanceGain + $gain, 2);
+                db()->prepare('UPDATE users SET balance = ? WHERE id = ?')->execute([$balance, $uid]);
+                db()->prepare(
+                    'INSERT INTO balance_logs (user_id, type, title, amount, balance, created_at) VALUES (?,?,?,?,?,NOW())'
+                )->execute([$uid, 'notify_claim', mb_substr('通知领取 ' . $n['title'], 0, 120), $gain, $balance]);
+            } elseif ($type === 'coupon') {
+                if (coupon_issue((int)$n['attach_coupon'], $uid, 'notify') === null) {
+                    $skipped[] = $n['title'];
+                    continue;
+                }
+                $coupons++;
+            } else {
+                continue;
+            }
+            db()->prepare('UPDATE notifications SET claimed = 1, claim_at = NOW(), is_read = 1 WHERE id = ?')
+                ->execute([(int)$n['id']]);
+            $claimedCount++;
+        }
+        db()->commit();
+    } catch (Throwable $ex) {
+        if (db()->inTransaction()) {
+            db()->rollBack();
+        }
+        log_line('notify claim fail: ' . $ex->getMessage());
+        json_fail('领取失败，请稍后再试', 500, 500);
+    }
+
+    $parts = [];
+    if ($coinGain > 0) $parts[] = '回生点 +' . $coinGain;
+    if ($balanceGain > 0) $parts[] = '余额 +￥' . number_format($balanceGain, 2);
+    if ($coupons > 0) $parts[] = '优惠券 x' . $coupons;
+    $message = $parts ? '领取成功：' . implode('，', $parts) : '没有可领取的内容';
+    if ($skipped) {
+        $message .= '；' . implode('、', $skipped) . ' 已发完，稍后再试';
+    }
+
+    json_ok([
+        'claimed' => $claimedCount,
+        'coin' => $coinGain,
+        'balance' => number_format($balanceGain, 2, '.', ''),
+        'coupons' => $coupons,
+        'skipped' => $skipped,
+        'unread' => unread_notifications($uid),
+    ], $message);
 }
 
 /** APP 启动检测更新（公开接口） */function api_app_version(): void

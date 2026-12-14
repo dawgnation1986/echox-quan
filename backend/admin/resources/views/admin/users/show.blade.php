@@ -1,7 +1,7 @@
 @extends('admin.layout')
 
 @section('title', '用户详情')
-@section('subtitle', 'ID {{ $user->id }} · {{ $user->username }}')
+@section('subtitle', 'ID '.$user->id.' · '.$user->username)
 
 @section('content')
     <div class="card profile-card">

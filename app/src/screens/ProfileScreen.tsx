@@ -35,7 +35,8 @@ const menuGroups: { title: string; items: { key: string; label: string; icon: Ic
   {
     title: '社区',
     items: [
-      { key: 'Recharge', label: '充值回生点', icon: 'wallet-outline' },
+      { key: 'Recharge', label: '充值与余额', icon: 'wallet-outline' },
+      { key: 'Coupons', label: '卡包', icon: 'ticket-outline' },
       { key: 'Shop', label: '回生点商城', icon: 'gift-outline' },
       { key: 'Rank', label: '排行榜', icon: 'trophy-outline' },
       { key: 'Orders', label: '账单', icon: 'receipt-outline' },
@@ -66,6 +67,7 @@ export function ProfileScreen() {
   const [checking, setChecking] = useState(false);
   const [updateInfo, setUpdateInfo] = useState<AppVersion | null>(null);
   const [query, setQuery] = useState('');
+  const [couponCount, setCouponCount] = useState(0);
 
   const groups = useMemo(() => {
     const keyword = query.trim().toLowerCase();
@@ -94,6 +96,12 @@ export function ProfileScreen() {
           if (!alive) return;
           setStats(data.stats);
           applyUser(data.user);
+        })
+        .catch(() => undefined);
+      Api.coupons()
+        .then((data) => {
+          if (!alive) return;
+          setCouponCount(data.usable);
         })
         .catch(() => undefined);
       return () => {
@@ -356,6 +364,11 @@ export function ProfileScreen() {
                       <View style={styles.menuRow}>
                         <Ionicons name={item.icon} size={19} color={t.body} />
                         <Text style={[styles.menuLabel, { color: t.text }]}>{item.label}</Text>
+                        {item.key === 'Coupons' && couponCount > 0 ? (
+                          <View style={[styles.menuBadge, { backgroundColor: t.accent }]}>
+                            <Text style={styles.menuBadgeText}>{couponCount}</Text>
+                          </View>
+                        ) : null}
                         <Ionicons name="chevron-forward" size={15} color={t.faint} />
                       </View>
                     </Press>
@@ -514,6 +527,8 @@ const styles = StyleSheet.create({
   },
   menuRow: { flexDirection: 'row', alignItems: 'center', paddingHorizontal: 14, paddingVertical: 13, gap: 12 },
   menuLabel: { flex: 1, fontSize: 14, color: colors.ink },
+  menuBadge: { minWidth: 18, height: 18, borderRadius: 9, alignItems: 'center', justifyContent: 'center', paddingHorizontal: 5 },
+  menuBadgeText: { fontSize: 10, fontWeight: '700', color: colors.white },
   menuDivider: { height: StyleSheet.hairlineWidth, backgroundColor: colors.line, marginLeft: 45 },
 
   logout: {

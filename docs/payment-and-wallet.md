@@ -283,10 +283,68 @@ mysql -h127.0.0.1 -P3307 -uechox -p echox < backend/database/upgrade_20261214_wa
 | `app/assets/logo-wordmark.png` | 开屏动效里的 EchoX 字标 |
 
 动效：图标从 -150° 旋转归位并放大到 1（900ms），340ms 后字标从右侧 46px 滑入（620ms），
-1600ms 后整体淡出 320ms。
+2500ms 后整体淡出 320ms。
 
 - 原生：`app/src/splash.tsx`，改 `SPLASH_TOTAL_MS` 就是改开屏停留时间；
 - Web：`scripts/web-loading.html`，对应常量 `MIN_SPLASH_MS`；
 - `app/src/splash.web.tsx` 是 Web 替身，避免 logo 图片被打进 web 包。
 
 底部文字「源码社区」是开屏的收尾，不需要可以直接删掉那行 `<Text>` / `<p>`。
+
+## 13. 优惠券、卡包、带附件的通知（2026-12-14 深夜）
+
+### 两套账，两套券
+
+优惠券按币种分家：`coupons.currency` 为 `coin` 的抵回生点，为 `balance` 的抵余额。两者不通用 ——
+源码券不能拿去结商城订单，反过来也一样。券的定价口径本来就不同，混用迟早算错账。
+
+`kind` 决定怎么算：`cash` 立减（`value` 记面额），`discount` 折扣（`value` 填 90 就是 9 折）。
+另有门槛 `threshold`、发行上限 `total`、每人限领 `per_user`、截止 `expire_at`、
+能不能买（`purchasable` + `price` / `price_currency`）。
+
+下单时 `coupon_find_usable()` 校验：归属、未使用、没过期、币种对得上、范围对得上
+（`source` / `goods` / `all`）、订单金额过门槛。抵扣额由 `coupon_discount_amount()` 算完再和剩余金额取小，
+避免折扣券把订单抵成负数。
+
+### 卡包
+
+用户手里的券在 `user_coupons`。APP「卡包」页两个 Tab：我的券 / 可购买。
+我的券按可用、已用、过期分；可购买的券直接下单（余额或回生点付），付完进卡包。
+个人主页「卡包」菜单带角标，数字是未使用券张数。
+
+### 通知带附件
+
+`notifications` 新增 `attach_type`（`coin` / `balance` / `coupon` / `text`）、`attach_value`、
+`attach_coupon`、`attach_text`、`claimed`、`claim_at`。
+
+点开通知详情看到附件卡片，点「领取」才真正到账。`POST /api/notifications/claim`：
+带 `id` 领单条，`id=0` 是一键领取全部。领取在事务里用 `UPDATE ... WHERE claimed = 0` 抢行，
+并发点两次也只到账一次。
+
+后台「通知群发」发给单个、多选（逗号或换行分隔用户 ID）或全体，附件四选一。
+全体按 500 行一批插入，单次上限 5000 人。
+
+### 开屏 2.5 秒
+
+`SPLASH_TOTAL_MS = 2500`（`app/src/splash.tsx`），Web 侧 `MIN_SPLASH_MS` 同步。
+上面第 12 节写的 1600ms 已过期。
+
+### 这轮顺手修的
+
+- 用户详情副标题写成 `@section('subtitle', 'ID {{ $user->id }} …')`。Blade 不解析行内字符串里的 `{{ }}`，
+  页面上直接把 PHP 源码显示出来了。改成字符串拼接。
+- 后台订单列表金额直接输出 `amount`，余额订单显示成 0。改按 `price_currency` 分支取
+  `amount` / `amount_balance`，并带上「回生点 × 1 · 券抵 240 点」。
+- 充值订单「内容」列同理，余额到账要看 `amount`。
+- 订单页残留的 5 处 `style="..."` 换成 `f-sm` / `f-md` / `cell-contact`，样式回到 `admin.css`。
+
+### 实测
+
+| 场景 | 结果 |
+| --- | --- |
+| 源码券 9 折（30 点） | 25 点，抵扣 3 |
+| 商城券 8 折（1200 点） | 960 点，抵扣 240，券 `status=1` |
+| 通知领取 | 「领取成功：回生点 +100，优惠券 x1」 |
+| web 单文件 | 8.55 MB，gzip 3.66 MB |
+
+`pay/submit`、`pay/notify`、`submit.php`、`pay/status`、`pay/return` 在产物里各 0 处。

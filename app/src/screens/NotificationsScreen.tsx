@@ -2,7 +2,7 @@ import { Ionicons } from '@expo/vector-icons';
 import { useNavigation } from '@react-navigation/native';
 import { NativeStackNavigationProp } from '@react-navigation/native-stack';
 import React, { useCallback, useEffect, useState } from 'react';
-import { Animated, RefreshControl, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { Alert, Animated, Modal, RefreshControl, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { Api, NoticeItem } from '../api';
@@ -77,6 +77,19 @@ function NoticeRow({ item, onPress }: { item: NoticeItem; onPress: () => void })
                 {item.content}
               </Text>
             ) : null}
+            {item.attach_label ? (
+              <View style={[styles.attachRow, { backgroundColor: '#fffbeb' }]}>
+                <Ionicons
+                  name={item.attach_type === 'coupon' ? 'ticket-outline' : 'gift-outline'}
+                  size={12}
+                  color="#b45309"
+                />
+                <Text style={styles.attachText} numberOfLines={1}>{item.attach_label}</Text>
+                <Text style={[styles.attachState, { color: item.claimed ? t.faint : '#b45309' }]}>
+                  {item.claimed ? '已领取' : item.can_claim ? '可领取' : '查看'}
+                </Text>
+              </View>
+            ) : null}
             <View style={styles.metaRow}>
               <Text style={[styles.typeText, { color: conf.tint }]}>{conf.label}</Text>
               <Text style={[styles.time, { color: t.faint }]}>{timeAgo(item.created_at)}</Text>
@@ -146,6 +159,9 @@ export function NotificationsScreen() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [user?.id]);
 
+  const [detail, setDetail] = useState<NoticeItem | null>(null);
+  const claimable = list.filter((item) => item.can_claim).length;
+
   const readAll = async () => {
     if (!user || unread === 0) return;
     try {
@@ -159,13 +175,46 @@ export function NotificationsScreen() {
     }
   };
 
-  const open = async (item: NoticeItem) => {
-    if (!item.is_read) {
-      setList((prev) => prev.map((row) => (row.id === item.id ? { ...row, is_read: true } : row)));
-      setUnread((prev) => Math.max(0, prev - 1));
-      Api.readNotifications(item.id).catch(() => undefined);
+  const claim = async (item?: NoticeItem) => {
+    if (!user) return navigation.navigate('Login');
+    try {
+      const data = await Api.claimNotification(item ? item.id : undefined);
+      const parts: string[] = [];
+      if (data.coin > 0) parts.push(`回生点 +${data.coin}`);
+      if (Number(data.balance) > 0) parts.push(`余额 +￥${data.balance}`);
+      if (data.coupons > 0) parts.push(`优惠券 x${data.coupons}`);
+      toast.show(parts.length ? `领取成功：${parts.join('，')}` : '没有可领取的内容');
+      await load(1);
+      await refresh();
+      setDetail((prev) => (prev ? { ...prev, claimed: true, can_claim: false } : prev));
+    } catch (error: any) {
+      toast.show(error?.message || '领取失败');
     }
-    // 客服回复：直达对应的客服会话（订单会话 or 总对话）
+  };
+
+  const clearAll = () => {
+    Alert.alert('清空通知', '所有通知都会被删除，已领取的附件不受影响。', [
+      { text: '取消', style: 'cancel' },
+      {
+        text: '清空',
+        style: 'destructive',
+        onPress: async () => {
+          try {
+            await Api.clearNotifications();
+            setList([]);
+            setUnread(0);
+            if (user) applyUser({ ...user, unread: 0 });
+            toast.show('通知已清空');
+          } catch {
+            toast.show('操作失败，请稍后再试');
+          }
+        },
+      },
+    ]);
+  };
+
+  const goRelated = (item: NoticeItem) => {
+    setDetail(null);
     if (item.type === 'service') {
       navigation.navigate('CustomerService', item.order_id > 0 ? { orderId: item.order_id } : undefined);
       return;
@@ -186,6 +235,21 @@ export function NotificationsScreen() {
     }
   };
 
+  const open = async (item: NoticeItem) => {
+    if (!item.is_read) {
+      setList((prev) => prev.map((row) => (row.id === item.id ? { ...row, is_read: true } : row)));
+      setUnread((prev) => Math.max(0, prev - 1));
+      Api.readNotifications(item.id).catch(() => undefined);
+    }
+    setDetail(item);
+    try {
+      const data = await Api.notificationDetail(item.id);
+      setDetail(data.notice);
+    } catch {
+      // 详情拉不到就用手上的列表数据
+    }
+  };
+
   const onRefresh = async () => {
     setRefreshing(true);
     await load(1);
@@ -202,9 +266,16 @@ export function NotificationsScreen() {
         onBack={() => navigation.goBack()}
         right={
           user && list.length > 0 ? (
-            <Press onPress={readAll} hitSlop={8}>
-              <Text style={[styles.action, { color: t.accent }]}>全部已读</Text>
-            </Press>
+            <View style={styles.topActions}>
+              {claimable > 0 ? (
+                <Press onPress={() => claim()} hitSlop={8}>
+                  <Text style={[styles.action, { color: t.accent }]}>领取 {claimable}</Text>
+                </Press>
+              ) : null}
+              <Press onPress={readAll} hitSlop={8}>
+                <Text style={[styles.action, { color: t.muted }]}>全部已读</Text>
+              </Press>
+            </View>
           ) : undefined
         }
       />
@@ -248,9 +319,72 @@ export function NotificationsScreen() {
             ) : (
               <Text style={[styles.end, { color: t.faint }]}>没有更多消息了</Text>
             )}
+            <Press onPress={clearAll} hitSlop={6}>
+              <Text style={[styles.clearText, { color: t.danger }]}>清空全部通知</Text>
+            </Press>
           </View>
         )}
       </ScrollView>
+
+      <Modal visible={!!detail} transparent animationType="fade" onRequestClose={() => setDetail(null)}>
+        <View style={styles.mask}>
+          <View style={[styles.sheet, { backgroundColor: t.card }]}>
+            <View style={styles.sheetHead}>
+              <Text style={[styles.sheetTitle, { color: t.text }]} numberOfLines={2}>
+                {detail?.title}
+              </Text>
+              <Press onPress={() => setDetail(null)} hitSlop={8}>
+                <Ionicons name="close" size={18} color={t.faint} />
+              </Press>
+            </View>
+            <Text style={[styles.sheetTime, { color: t.faint }]}>
+              {detail ? timeAgo(detail.created_at) : ''} · {detail ? (meta[detail.type] || meta.system).label : ''}
+            </Text>
+            {detail?.content ? (
+              <Text style={[styles.sheetBody, { color: t.body }]}>{detail.content}</Text>
+            ) : null}
+
+            {detail?.attach_label ? (
+              <View style={styles.attachCard}>
+                <View style={styles.attachIcon}>
+                  <Ionicons
+                    name={detail.attach_type === 'coupon' ? 'ticket-outline' : 'gift-outline'}
+                    size={18}
+                    color="#b45309"
+                  />
+                </View>
+                <View style={{ flex: 1 }}>
+                  <Text style={styles.attachLabel}>附件</Text>
+                  <Text style={styles.attachValue}>{detail.attach_label}</Text>
+                </View>
+                {detail.claimed ? (
+                  <Text style={styles.attachDone}>已领取</Text>
+                ) : detail.can_claim ? (
+                  <Btn label="领取" onPress={() => claim(detail)} />
+                ) : null}
+              </View>
+            ) : null}
+
+            <View style={styles.sheetActions}>
+              {detail && (detail.order_id > 0 || detail.source_id > 0 || detail.type === 'service' || detail.type === 'message' || detail.type === 'order') ? (
+                <Btn
+                  label="查看关联内容"
+                  icon="arrow-forward-outline"
+                  variant="soft"
+                  onPress={() => detail && goRelated(detail)}
+                  style={{ flex: 1 }}
+                />
+              ) : null}
+              <Btn
+                label="关闭"
+                variant="ghost"
+                onPress={() => setDetail(null)}
+                style={{ flex: 1 }}
+              />
+            </View>
+          </View>
+        </View>
+      </Modal>
     </View>
   );
 }
@@ -286,4 +420,39 @@ const styles = StyleSheet.create({
   linkRow: { flexDirection: 'row', alignItems: 'center', gap: 1, marginLeft: 'auto' },
   link: { fontSize: 10.5, fontWeight: '700', color: colors.blueDark },
   end: { textAlign: 'center', fontSize: 11.5, color: colors.faint, marginTop: 8 },
+  topActions: { flexDirection: 'row', alignItems: 'center', gap: 12 },
+  clearText: { textAlign: 'center', fontSize: 11.5, fontWeight: '600', marginTop: 14, paddingVertical: 6 },
+
+  attachRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+    paddingHorizontal: 8,
+    paddingVertical: 5,
+    borderRadius: 6,
+    marginTop: 7,
+  },
+  attachText: { flex: 1, fontSize: 10.5, color: '#b45309', fontWeight: '600' },
+  attachState: { fontSize: 10, fontWeight: '700' },
+
+  mask: { flex: 1, backgroundColor: 'rgba(15,23,42,0.45)', alignItems: 'center', justifyContent: 'center', padding: 22 },
+  sheet: { width: '100%', maxWidth: 380, borderRadius: 18, padding: 18 },
+  sheetHead: { flexDirection: 'row', alignItems: 'flex-start', gap: 10 },
+  sheetTitle: { flex: 1, fontSize: 15.5, fontWeight: '800' },
+  sheetTime: { fontSize: 10.5, marginTop: 6 },
+  sheetBody: { fontSize: 13, lineHeight: 20, marginTop: 12 },
+  attachCard: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 11,
+    padding: 12,
+    borderRadius: 12,
+    backgroundColor: '#fffbeb',
+    marginTop: 14,
+  },
+  attachIcon: { width: 36, height: 36, borderRadius: 11, backgroundColor: '#fef3c7', alignItems: 'center', justifyContent: 'center' },
+  attachLabel: { fontSize: 9.5, color: '#92400e' },
+  attachValue: { fontSize: 12.5, fontWeight: '700', color: '#78350f', marginTop: 2 },
+  attachDone: { fontSize: 11, color: colors.faint },
+  sheetActions: { flexDirection: 'row', gap: 10, marginTop: 18 },
 });

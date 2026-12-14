@@ -92,7 +92,11 @@
                         </td>
                         <td>
                             {{ $row->title }}
-                            <div class="cell-sub">{{ $row->coin }} 点@if ((int)$row->bonus > 0) · 赠 {{ $row->bonus }}@endif</div>
+                            @if (($row->credit_type ?? 'coin') === 'balance')
+                                <div class="cell-sub">到账 ￥{{ number_format((float)$row->amount + (float)$row->bonus, 2) }} 余额@if ((int)$row->bonus > 0) · 赠 ￥{{ number_format((float)$row->bonus, 2) }}@endif</div>
+                            @else
+                                <div class="cell-sub">{{ $row->coin }} 点@if ((int)$row->bonus > 0) · 赠 {{ $row->bonus }} 点@endif</div>
+                            @endif
                         </td>
                         <td>￥{{ number_format((float)$row->amount, 2) }}</td>
                         <td>{{ $row->pay_type ?: $row->pay_method }}</td>
@@ -116,7 +120,7 @@
                         </td>
                         <td>
                             @if ((int)$row->status === 0)
-                                <form class="inline-form" method="post" action="/admin/recharge/orders/{{ $row->id }}/paid" onsubmit="return confirm('确认已收到这笔款项？确认后立即给用户加回生点。');">
+                                <form class="inline-form" method="post" action="/admin/recharge/orders/{{ $row->id }}/paid" onsubmit="return confirm('确认已收到这笔款项？确认后立即给用户加好对应余额或回生点。');">
                                     @csrf
                                     <div class="field f-md">
                                         <input type="text" name="remark" placeholder="备注（可选）">
@@ -130,14 +134,14 @@
                             @elseif ((int)$row->status === 1)
                                 <details class="refund-box">
                                     <summary>退款冲正</summary>
-                                    <form method="post" action="/admin/recharge/orders/{{ $row->id }}/refund" onsubmit="return confirm('退款会扣回已发放的回生点，确认继续？');">
+                                    <form method="post" action="/admin/recharge/orders/{{ $row->id }}/refund" onsubmit="return confirm('退款会扣回已到账的余额或回生点，确认继续？');">
                                         @csrf
                                         <div class="field f-lg">
                                             <input type="text" name="reason" placeholder="退款原因（必填）">
                                         </div>
                                         <button class="btn btn-danger btn-sm" type="submit">确认冲正</button>
                                     </form>
-                                    <p class="cell-sub">只扣回站点回生点；实际款项请在易支付商户后台手动退款。</p>
+                                    <p class="cell-sub">只扣回站点侧已到账的余额或回生点；实际款项请在易支付商户后台手动退款。</p>
                                 </details>
                             @elseif ((int)$row->status === 3)
                                 <span class="muted">已退款</span>

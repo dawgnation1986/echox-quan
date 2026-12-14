@@ -399,3 +399,32 @@ textarea { resize: vertical; min-height: 74px; }
 .refund-box summary::-webkit-details-marker { display: none; }
 .refund-box form { display: flex; align-items: flex-end; gap: 6px; margin-top: 4px; }
 .refund-box .cell-sub { margin-top: 6px; line-height: 1.6; }
+
+/* --- 优惠券 / 通知群发 --- */
+.cell-link { cursor: pointer; font-size: 11.5px; color: var(--blue); }
+.actions { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+
+.cell-contact { max-width: 220px; }
+
+.f-xs { flex: 0 1 100px; }
+.f-120 { flex: 0 1 120px; }
+.f-130 { flex: 0 1 130px; }
+.f-wide { flex: 2 1 200px; }
+.input-block { width: 100%; font-size: 12px; }
+.pkg-cell { background: #fbfdff; padding: 0 12px 12px; }
+.pkg-summary { cursor: pointer; font-size: 11.5px; color: var(--blue); padding: 6px 0; }
+.pkg-form { padding-top: 8px; }
+
+/* 无 JS 兜底：窄屏下侧栏不抽屉化，改为顶部可滚动导航块，保证内容可访问 */
+.account-name { color: var(--ink); font-weight: 600; }
+.account-role { font-size: 10.5px; color: var(--faint); }
+@media (max-width: 900px) {
+    .no-js .sidebar {
+        position: static !important; transform: none !important;
+        visibility: visible !important; width: auto !important; max-width: none !important;
+        height: auto !important; max-height: 42vh; overflow-y: auto;
+        border-right: none; border-bottom: 1px solid var(--line);
+        box-shadow: none; -webkit-overflow-scrolling: touch;
+    }
+    .no-js .nav-toggle, .no-js .nav-overlay { display: none !important; }
+}

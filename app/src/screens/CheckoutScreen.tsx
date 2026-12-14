@@ -6,7 +6,8 @@ import React, { useCallback, useState } from 'react';
 import { Modal, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
-import { Address, Api, ApiError, goodsPriceText, goodsUnitPrice } from '../api';
+import { Address, Api, ApiError, Coupon, couponDiscount, goodsPriceText, goodsUnitPrice } from '../api';
+import { CouponPicker } from '../coupons';
 import { useAuth } from '../auth';
 import { RootStackParamList } from '../navigation';
 import { colors, radius, shadow } from '../theme';
@@ -57,11 +58,18 @@ export function CheckoutScreen() {
   const selected = addresses.find((item) => item.id === selectedId) || null;
   const isBalance = goods.price_currency === 'balance';
   const unit = goodsUnitPrice(goods);
-  const amount = isBalance ? Math.round(unit * quantity * 100) / 100 : unit * quantity;
+  const gross = isBalance ? Math.round(unit * quantity * 100) / 100 : unit * quantity;
+  const [coupon, setCoupon] = useState<Coupon | null>(null);
+  const [couponOpen, setCouponOpen] = useState(false);
+  const discount = Math.min(gross, couponDiscount(coupon, gross));
+  const amount = isBalance
+    ? Math.max(0, Math.round((gross - discount) * 100) / 100)
+    : Math.max(0, Math.round(gross - discount));
   const funds = isBalance ? Number(user?.balance ?? 0) : user?.coin ?? 0;
   const short = amount > funds ? Math.round((amount - funds) * 100) / 100 : 0;
   const moneyText = isBalance ? `￥${amount.toFixed(2)}` : `${amount} 回生点`;
   const fundText = isBalance ? `￥${funds.toFixed(2)}` : `${funds}`;
+  const discountText = isBalance ? `￥${discount.toFixed(2)}` : `${Math.round(discount)} 点`;
   const maxQuantity = Math.max(1, Math.min(5, goods.stock));
 
   const submit = () => {
@@ -77,7 +85,11 @@ export function CheckoutScreen() {
     if (!user || !selected) return;
     setSubmitting(true);
     try {
-      const data = await Api.buyGoods(goods.id, { quantity, address_id: selected.id });
+      const data = await Api.buyGoods(goods.id, {
+        quantity,
+        address_id: selected.id,
+        coupon_id: coupon?.id ?? 0,
+      });
       setConfirmOpen(false);
       setDone({ order_id: data.order_id, order_no: data.order_no, amount: data.amount, currency: data.currency });
       await refresh();
@@ -233,6 +245,15 @@ export function CheckoutScreen() {
               <View style={styles.panelRow}>
                 <Text style={styles.panelLabel}>当前{isBalance ? '余额' : '回生点'}</Text>
                 <Text style={styles.panelValue}>{fundText}</Text>
+              </View>
+              <View style={styles.panelDivider} />
+              <View style={styles.panelRow}>
+                <Text style={styles.panelLabel}>优惠券</Text>
+                <Press onPress={() => setCouponOpen(true)} hitSlop={6}>
+                  <Text style={styles.couponPick}>
+                    {coupon ? `-${discountText}` : '选择优惠券'}
+                  </Text>
+                </Press>
               </View>
               <View style={styles.panelDivider} />
               <View style={styles.panelRow}>
@@ -417,6 +438,16 @@ export function CheckoutScreen() {
           </View>
         </View>
       </Modal>
+
+      <CouponPicker
+        visible={couponOpen}
+        currency={isBalance ? 'balance' : 'coin'}
+        scope="goods"
+        amount={gross}
+        selectedId={coupon?.id}
+        onSelect={setCoupon}
+        onClose={() => setCouponOpen(false)}
+      />
     </View>
   );
 }
@@ -460,6 +491,7 @@ const styles = StyleSheet.create({
   panel: { backgroundColor: colors.white, borderRadius: radius.lg, paddingHorizontal: 15, paddingVertical: 4, marginBottom: 12 },
   panelRow: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', paddingVertical: 13 },
   panelLabel: { fontSize: 12.5, color: colors.muted },
+  couponPick: { fontSize: 12, fontWeight: '700', color: colors.blueDark },
   panelValue: { fontSize: 12.5, color: colors.ink, fontWeight: '600' },
   panelDivider: { height: StyleSheet.hairlineWidth, backgroundColor: colors.line },
   stepper: { flexDirection: 'row', alignItems: 'center', gap: 12 },

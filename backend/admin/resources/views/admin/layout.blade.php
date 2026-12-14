@@ -1,26 +1,12 @@
 <!DOCTYPE html>
-<html lang="zh-CN">
+<html lang="zh-CN" class="no-js">
 <head>
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1">
     <meta name="csrf-token" content="{{ csrf_token() }}">
     <title>@yield('title', '控制台') · Echox 管理后台</title>
     <link rel="stylesheet" href="/assets/admin.css">
-    <noscript>
-        <style>
-            /* 无 JS 兜底：窄屏下侧栏不再抽屉化，改为顶部可滚动的导航块，保证内容可访问 */
-            @media (max-width: 900px) {
-                .sidebar {
-                    position: static !important; transform: none !important;
-                    visibility: visible !important; width: auto !important; max-width: none !important;
-                    height: auto !important; max-height: 42vh; overflow-y: auto;
-                    border-right: none; border-bottom: 1px solid var(--line);
-                    box-shadow: none; -webkit-overflow-scrolling: touch;
-                }
-                .nav-toggle, .nav-overlay { display: none !important; }
-            }
-        </style>
-    </noscript>
+    <script>document.documentElement.className = document.documentElement.className.replace('no-js', 'js');</script>
 </head>
 <body>
 <div class="shell">
@@ -118,6 +104,16 @@
                 <span class="nav-dot"></span>支付设置
             </a>
             @endif
+            @if ($canSee('coupons'))
+            <a class="nav-item {{ request()->is('admin/coupons*') ? 'active' : '' }}" href="/admin/coupons">
+                <span class="nav-dot"></span>优惠券
+            </a>
+            @endif
+            @if ($canSee('broadcast'))
+            <a class="nav-item {{ request()->is('admin/broadcast*') ? 'active' : '' }}" href="/admin/broadcast">
+                <span class="nav-dot"></span>通知群发
+            </a>
+            @endif
         </div>
 
         <div class="nav-group">
@@ -161,8 +157,8 @@
             <div class="topbar-right">
                 <div class="avatar-mini">{{ mb_substr($adminUser->nickname ?: $adminUser->username, 0, 1) }}</div>
                 <div class="topbar-user">
-                    <div style="color:var(--ink);font-weight:600;">{{ $adminUser->nickname ?: $adminUser->username }}</div>
-                    <div style="font-size:10.5px;color:var(--faint);">{{ $adminRoleName ?? '超级管理员' }}</div>
+                    <div class="account-name">{{ $adminUser->nickname ?: $adminUser->username }}</div>
+                    <div class="account-role">{{ $adminRoleName ?? '超级管理员' }}</div>
                 </div>
                 <form method="post" action="/admin/logout">
                     @csrf

@@ -12,25 +12,25 @@
         <form method="post" action="/admin/recharge/config">
             @csrf
             <div class="form-row">
-                <div class="field" style="flex:0 1 150px;">
+                <div class="field f-md">
                     <label>充值开关</label>
                     <select name="recharge_enabled">
                         <option value="1" @selected($config['recharge_enabled'] === '1')>开启</option>
                         <option value="0" @selected($config['recharge_enabled'] !== '1')>关闭</option>
                     </select>
                 </div>
-                <div class="field" style="flex:0 1 150px;">
+                <div class="field f-md">
                     <label>自动到账（调试）</label>
                     <select name="recharge_auto_paid">
                         <option value="0" @selected($config['recharge_auto_paid'] !== '1')>关闭（人工确认）</option>
                         <option value="1" @selected($config['recharge_auto_paid'] === '1')>开启（下单即到账）</option>
                     </select>
                 </div>
-                <div class="field" style="flex:0 1 130px;">
+                <div class="field f-130">
                     <label>充值比例（1 元 = ? 点）</label>
                     <input type="number" name="recharge_ratio" value="{{ $config['recharge_ratio'] }}" min="1">
                 </div>
-                <div class="field" style="flex:0 1 150px;">
+                <div class="field f-md">
                     <label>兑换比例（1 元 = ? 点）</label>
                     <input type="number" name="wallet_exchange_ratio" value="{{ $config['wallet_exchange_ratio'] }}" min="1">
                 </div>
@@ -41,11 +41,11 @@
                         <option value="0" @selected($config['wallet_exchange_enabled'] !== '1')>关闭</option>
                     </select>
                 </div>
-                <div class="field" style="flex:0 1 110px;">
+                <div class="field f-sm">
                     <label>最低金额（元）</label>
                     <input type="number" name="recharge_min" value="{{ $config['recharge_min'] }}" min="1">
                 </div>
-                <div class="field" style="flex:0 1 110px;">
+                <div class="field f-sm">
                     <label>最高金额（元）</label>
                     <input type="number" name="recharge_max" value="{{ $config['recharge_max'] }}" min="1">
                 </div>
@@ -56,7 +56,7 @@
             </div>
             <div class="field">
                 <label>支付方式（每行一个：标识|名称|说明）</label>
-                <textarea name="recharge_methods" rows="3" style="width:100%;border:1px solid var(--line);border-radius:10px;padding:10px;font-size:12px;">{{ $config['recharge_methods'] }}</textarea>
+                <textarea name="recharge_methods" rows="3" class="input-block">{{ $config['recharge_methods'] }}</textarea>
             </div>
             <button class="btn" type="submit">保存设置</button>
         </form>
@@ -67,7 +67,7 @@
         <form method="post" action="/admin/recharge/packages">
             @csrf
             <div class="form-row">
-                <div class="field" style="flex:2 1 200px;">
+                <div class="field f-wide">
                     <label>套餐名称</label>
                     <input type="text" name="title" placeholder="例如：600 回生点 / 余额 ￥30">
                 </div>
@@ -78,29 +78,29 @@
                         <option value="balance">现金余额</option>
                     </select>
                 </div>
-                <div class="field" style="flex:0 1 120px;">
+                <div class="field f-120">
                     <label>回生点（余额套餐填 0）</label>
                     <input type="number" name="coin" value="100" min="0">
                 </div>
-                <div class="field" style="flex:0 1 110px;">
+                <div class="field f-sm">
                     <label>赠送点数</label>
                     <input type="number" name="bonus" value="0" min="0">
                 </div>
-                <div class="field" style="flex:0 1 110px;">
+                <div class="field f-sm">
                     <label>售价（元）</label>
                     <input type="number" name="price" value="6" min="0.01" step="0.01">
                 </div>
             </div>
             <div class="form-row">
-                <div class="field" style="flex:0 1 130px;">
+                <div class="field f-130">
                     <label>角标</label>
                     <input type="text" name="tag" placeholder="热销 / 超值">
                 </div>
-                <div class="field" style="flex:0 1 110px;">
+                <div class="field f-sm">
                     <label>排序</label>
                     <input type="number" name="sort" value="0">
                 </div>
-                <div class="field" style="flex:0 1 130px;">
+                <div class="field f-130">
                     <label>推荐</label>
                     <select name="hot">
                         <option value="0">普通</option>
@@ -155,17 +155,17 @@
                         </td>
                     </tr>
                     <tr>
-                        <td colspan="7" style="background:#fbfdff;padding:0 12px 12px;">
+                        <td colspan="7" class="pkg-cell">
                             <details>
-                                <summary style="cursor:pointer;font-size:11.5px;color:var(--blue);padding:6px 0;">编辑套餐</summary>
-                                <form method="post" action="/admin/recharge/packages/{{ $row->id }}" style="padding-top:8px;">
+                                <summary class="pkg-summary">编辑套餐</summary>
+                                <form method="post" action="/admin/recharge/packages/{{ $row->id }}" class="pkg-form">
                                     @csrf
                                     <div class="form-row">
-                                        <div class="field" style="flex:2 1 200px;">
+                                        <div class="field f-wide">
                                             <label>名称</label>
                                             <input type="text" name="title" value="{{ $row->title }}">
                                         </div>
-                                        <div class="field" style="flex:0 1 110px;">
+                                        <div class="field f-sm">
                                             <label>回生点</label>
                                             <input type="number" name="coin" value="{{ $row->coin }}" min="0">
                                         </div>
@@ -176,32 +176,32 @@
                                                 <option value="balance" @selected(($row->credit_type ?? 'coin') === 'balance')>现金余额</option>
                                             </select>
                                         </div>
-                                        <div class="field" style="flex:0 1 100px;">
+                                        <div class="field f-xs">
                                             <label>赠送</label>
                                             <input type="number" name="bonus" value="{{ $row->bonus }}" min="0">
                                         </div>
-                                        <div class="field" style="flex:0 1 110px;">
+                                        <div class="field f-sm">
                                             <label>售价（元）</label>
                                             <input type="number" name="price" value="{{ $row->price }}" min="0.01" step="0.01">
                                         </div>
                                     </div>
                                     <div class="form-row">
-                                        <div class="field" style="flex:0 1 120px;">
+                                        <div class="field f-120">
                                             <label>角标</label>
                                             <input type="text" name="tag" value="{{ $row->tag }}">
                                         </div>
-                                        <div class="field" style="flex:0 1 100px;">
+                                        <div class="field f-xs">
                                             <label>排序</label>
                                             <input type="number" name="sort" value="{{ $row->sort }}">
                                         </div>
-                                        <div class="field" style="flex:0 1 110px;">
+                                        <div class="field f-sm">
                                             <label>推荐</label>
                                             <select name="hot">
                                                 <option value="1" @selected((int)$row->hot === 1)>推荐</option>
                                                 <option value="0" @selected((int)$row->hot === 0)>普通</option>
                                             </select>
                                         </div>
-                                        <div class="field" style="flex:0 1 110px;">
+                                        <div class="field f-sm">
                                             <label>状态</label>
                                             <select name="status">
                                                 <option value="1" @selected((int)$row->status === 1)>上架</option>

@@ -295,6 +295,11 @@ export function HomeScreen() {
               </Text>
             </View>
           </Press>
+          <Press onPress={() => navigation.navigate('Shop')} hitSlop={10}>
+            <View style={styles.headerIcon}>
+              <Ionicons name="gift-outline" size={21} color={t.text} />
+            </View>
+          </Press>
           <Press onPress={() => (user ? navigation.navigate('Notifications') : navigation.navigate('Login'))} hitSlop={10}>
             <View style={styles.headerIcon}>
               <Ionicons name="notifications-outline" size={21} color={t.text} />
