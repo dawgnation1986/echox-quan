@@ -43,6 +43,7 @@ export function PublishScreen() {
   const [detail, setDetail] = useState('');
   const [tags, setTags] = useState('');
   const [price, setPrice] = useState('0');
+  const [priceCurrency, setPriceCurrency] = useState<'coin' | 'balance'>('coin');
   const [cover, setCover] = useState<PickedImage | null>(null);
   const [screens, setScreens] = useState<PickedImage[]>([]);
   const [file, setFile] = useState<{ uri: string; name: string; type: string; size: number } | null>(null);
@@ -164,6 +165,8 @@ export function PublishScreen() {
     form.append('detail', detail.trim());
     form.append('tags', tags.trim());
     form.append('price', String(Math.max(0, Number(price) || 0)));
+    form.append('price_currency', priceCurrency);
+    form.append('price_balance', priceCurrency === 'balance' ? String(Math.max(0, Number(price) || 0)) : '0');
     form.append('file', { uri: file.uri, name: file.name, type: file.type } as any);
     if (cover) {
       form.append('cover', { uri: cover.uri, name: cover.name, type: cover.type } as any);
@@ -392,14 +395,37 @@ export function PublishScreen() {
                     style={{ flex: 1 }}
                   />
                   <Field
-                    label="价格（回生点）"
+                    label={priceCurrency === 'balance' ? '价格（元）' : '价格（回生点）'}
                     value={price}
                     onChangeText={setPrice}
                     onFocus={handleFieldFocus}
                     placeholder="0"
-                    keyboardType="number-pad"
+                    keyboardType={priceCurrency === 'balance' ? 'decimal-pad' : 'number-pad'}
                     style={{ width: 120 }}
                   />
+                </View>
+                <View style={styles.currencyRow}>
+                  <Text style={styles.currencyLabel}>定价方式</Text>
+                  {([
+                    { key: 'coin' as const, label: '回生点' },
+                    { key: 'balance' as const, label: '余额（元）' },
+                  ]).map((item) => {
+                    const on = priceCurrency === item.key;
+                    return (
+                      <Press
+                        key={item.key}
+                        onPress={() => {
+                          setPriceCurrency(item.key);
+                          setPrice('0');
+                        }}
+                        hitSlop={4}
+                      >
+                        <View style={[styles.currencyChip, on && styles.currencyChipOn]}>
+                          <Text style={[styles.currencyChipText, on && styles.currencyChipTextOn]}>{item.label}</Text>
+                        </View>
+                      </Press>
+                    );
+                  })}
                 </View>
               </View>
             </FadeIn>
@@ -462,6 +488,17 @@ export function PublishScreen() {
 
 const styles = StyleSheet.create({
   root: { flex: 1, backgroundColor: colors.bg },
+  currencyRow: { flexDirection: 'row', alignItems: 'center', gap: 8, marginTop: 10 },
+  currencyLabel: { fontSize: 11, color: colors.faint },
+  currencyChip: {
+    paddingHorizontal: 11,
+    paddingVertical: 6,
+    borderRadius: 999,
+    backgroundColor: '#f1f5f9',
+  },
+  currencyChipOn: { backgroundColor: '#eef4ff' },
+  currencyChipText: { fontSize: 11.5, fontWeight: '600', color: colors.muted },
+  currencyChipTextOn: { color: colors.blueDark, fontWeight: '700' },
   header: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', paddingHorizontal: 20 },
   title: { fontSize: 24, fontWeight: '800', color: colors.ink, letterSpacing: -0.3 },
   subtitle: { fontSize: 12, color: colors.muted, marginTop: 5 },

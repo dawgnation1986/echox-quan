@@ -14,6 +14,8 @@ require __DIR__ . '/api/shop.php';
 require __DIR__ . '/api/social.php';
 require __DIR__ . '/api/service_chat.php';
 require __DIR__ . '/api/misc.php';
+require __DIR__ . '/api/pay.php';
+require __DIR__ . '/api/wallet.php';
 require __DIR__ . '/api/recharge.php';
 require __DIR__ . '/api/notify.php';
 require __DIR__ . '/api/vip.php';
@@ -77,6 +79,8 @@ $routes = [
     ['POST', '/me/password', 'api_me_password'],
     ['POST', '/me/signin', 'api_me_signin'],
     ['GET', '/vip', 'api_vip_info'],
+    ['GET', '/wallet', 'api_wallet'],
+    ['POST', '/wallet/exchange', 'api_wallet_exchange'],
     ['GET', '/me/sources', 'api_me_sources'],
     ['GET', '/me/favorites', 'api_favorite_list'],
     ['GET', '/me/orders', 'api_order_list'],
@@ -136,6 +140,15 @@ $routes = [
     ['POST', '/recharge/orders', 'api_recharge_create'],
     ['GET', '/recharge/orders/{id}', 'api_recharge_order'],
     ['POST', '/recharge/orders/{id}/cancel', 'api_recharge_cancel'],
+
+    // 易支付：渠道下发 / 收银台中转 / 异步回调 / 同步回跳 / 状态轮询
+    ['GET', '/pay/channels', 'api_pay_channels'],
+    ['GET', '/pay/submit', 'api_pay_submit'],
+    ['POST', '/pay/notify', 'api_pay_notify'],
+    ['GET', '/pay/notify', 'api_pay_notify'],
+    ['GET', '/pay/return', 'api_pay_return'],
+    ['GET', '/pay/status', 'api_pay_status'],
+    ['POST', '/pay/rebuild', 'api_pay_rebuild'],
 
     ['GET', '/notifications', 'api_notification_list'],
     ['GET', '/notifications/unread', 'api_notification_unread'],

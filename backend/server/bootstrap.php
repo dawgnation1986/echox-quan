@@ -242,6 +242,7 @@ function user_brief(?array $row): array
         ];
     }
     $vip = (int)($row['vip_level'] ?? 0);
+    $balance = round((float)($row['balance'] ?? 0), 2);
     return [
         'id' => (int)$row['id'],
         'username' => $row['username'] ?? '',
@@ -249,6 +250,8 @@ function user_brief(?array $row): array
         'avatar' => upload_url($row['avatar'] ?? ''),
         'bio' => $row['bio'] ?? '',
         'coin' => (int)($row['coin'] ?? 0),
+        'balance' => $balance,
+        'cash' => number_format($balance, 2, '.', ''),
         'heat' => (int)($row['heat'] ?? 0),
         'vip_level' => $vip,
         'vip_label' => $vip > 0 ? 'VIP' . $vip : '普通用户',
@@ -289,6 +292,8 @@ function source_public(array $row, bool $withDetail = false): array
         'favorites' => (int)$row['favorite_count'],
         'comments' => (int)$row['comment_count'],
         'price' => (int)$row['price'],
+        'price_currency' => ($row['price_currency'] ?? 'coin') === 'balance' ? 'balance' : 'coin',
+        'price_balance' => number_format((float)($row['price_balance'] ?? 0), 2, '.', ''),
         'created_at' => $row['created_at'],
         'author' => user_brief([
             'id' => $row['author_id'] ?? 0,

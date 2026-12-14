@@ -113,6 +113,11 @@
                 <span class="nav-dot"></span>充值订单
             </a>
             @endif
+            @if ($canSee('pay'))
+            <a class="nav-item {{ request()->is('admin/pay*') ? 'active' : '' }}" href="/admin/pay">
+                <span class="nav-dot"></span>支付设置
+            </a>
+            @endif
         </div>
 
         <div class="nav-group">
@@ -211,5 +216,6 @@
         setOpen(false);
     })();
 </script>
+@stack('scripts')
 </body>
 </html>

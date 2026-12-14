@@ -1,41 +1,71 @@
 import { Ionicons } from '@expo/vector-icons';
 import { useFocusEffect, useNavigation } from '@react-navigation/native';
 import { NativeStackNavigationProp } from '@react-navigation/native-stack';
-import { LinearGradient } from 'expo-linear-gradient';
-import React, { useCallback, useState } from 'react';
-import { RefreshControl, ScrollView, StyleSheet, Text, View } from 'react-native';
+import React, { useCallback, useMemo, useState } from 'react';
+import {
+  ActivityIndicator,
+  RefreshControl,
+  ScrollView,
+  StyleSheet,
+  Text,
+  TextInput,
+  View,
+} from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
-import { Api, ApiError, CoinLog } from '../api';
+import { Api, ApiError, BalanceLog, CoinLog, WalletInfo } from '../api';
 import { useAuth } from '../auth';
 import { RootStackParamList } from '../navigation';
-import { colors, radius, shadow } from '../theme';
-import { Backdrop, Empty, FadeIn, Loader, Press, TopBar, useToast } from '../ui';
+import { colors, radius } from '../theme';
+import { useTheme } from '../theme-mode';
+import { Backdrop, Btn, Empty, FadeIn, Loader, Press, TopBar, useToast } from '../ui';
 import { formatCount, timeAgo } from '../utils';
 
 type Nav = NativeStackNavigationProp<RootStackParamList>;
 type IconName = keyof typeof Ionicons.glyphMap;
 
-const typeMeta: Record<string, { icon: IconName; tint: string; bg: string }> = {
+const coinMeta: Record<string, { icon: IconName; tint: string; bg: string }> = {
   signin: { icon: 'calendar-outline', tint: '#047857', bg: '#ecfdf5' },
   shop: { icon: 'gift-outline', tint: '#b45309', bg: '#fffbeb' },
   reward_out: { icon: 'heart-outline', tint: '#be123c', bg: '#fff1f2' },
   reward_in: { icon: 'heart', tint: '#be123c', bg: '#fff1f2' },
   source_buy: { icon: 'cube-outline', tint: '#1d4ed8', bg: '#eef4ff' },
   recharge: { icon: 'card-outline', tint: '#1d4ed8', bg: '#eef4ff' },
+  exchange: { icon: 'swap-horizontal-outline', tint: '#7c3aed', bg: '#f5f3ff' },
+  refund: { icon: 'return-down-back-outline', tint: '#b45309', bg: '#fffbeb' },
 };
+
+const balanceMeta: Record<string, { icon: IconName; tint: string; bg: string }> = {
+  recharge: { icon: 'card-outline', tint: '#1d4ed8', bg: '#eef4ff' },
+  source_buy: { icon: 'cube-outline', tint: '#be123c', bg: '#fff1f2' },
+  exchange: { icon: 'swap-horizontal-outline', tint: '#7c3aed', bg: '#f5f3ff' },
+  refund: { icon: 'return-down-back-outline', tint: '#b45309', bg: '#fffbeb' },
+  admin: { icon: 'construct-outline', tint: '#475569', bg: '#f1f5f9' },
+};
+
+const QUICK = [1, 5, 10];
 
 export function CoinScreen() {
   const navigation = useNavigation<Nav>();
   const insets = useSafeAreaInsets();
   const toast = useToast();
   const { user, applyUser } = useAuth();
-  const [logs, setLogs] = useState<CoinLog[]>([]);
-  const [income, setIncome] = useState(0);
-  const [outcome, setOutcome] = useState(0);
+  const { t } = useTheme();
+  const soft = t.mode === 'soft';
+  const cardChrome = {
+    backgroundColor: t.card,
+    borderRadius: t.radius.card,
+    borderWidth: soft ? 0 : StyleSheet.hairlineWidth,
+    borderColor: t.line,
+  };
+
+  const [wallet, setWallet] = useState<WalletInfo | null>(null);
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
   const [signing, setSigning] = useState(false);
+  const [tab, setTab] = useState<'coin' | 'balance'>('coin');
+  const [amount, setAmount] = useState('');
+  const [exchanging, setExchanging] = useState(false);
 
   const load = useCallback(async () => {
     if (!user) {
@@ -43,16 +73,15 @@ export function CoinScreen() {
       return;
     }
     try {
-      const data = await Api.coinLogs();
-      setLogs(data.list);
-      setIncome(data.income);
-      setOutcome(data.outcome);
+      const data = await Api.wallet();
+      setWallet(data);
+      applyUser({ ...user, coin: data.coin, balance: Number(data.balance) });
     } catch {
       // 静默失败，保留上次数据
     } finally {
       setLoading(false);
     }
-  }, [user]);
+  }, [user, applyUser]);
 
   useFocusEffect(
     useCallback(() => {
@@ -75,23 +104,105 @@ export function CoinScreen() {
     }
   };
 
+  const ratio = wallet?.ratio ?? 5;
+  const bonusPercent = wallet?.vip_bonus_percent ?? 0;
+  const exchangeAmount = useMemo(() => {
+    const value = Number(amount);
+    return Number.isFinite(value) && value > 0 ? Math.round(value * 100) / 100 : 0;
+  }, [amount]);
+  const previewCoin = Math.floor(exchangeAmount * ratio * (1 + bonusPercent / 100));
+  const coinLogs = wallet?.coin_logs ?? [];
+  const balanceLogs = wallet?.balance_logs ?? [];
+  const coinIncome = coinLogs.filter((item) => item.amount > 0).reduce((sum, item) => sum + item.amount, 0);
+  const coinOutcome = coinLogs.filter((item) => item.amount < 0).reduce((sum, item) => sum + Math.abs(item.amount), 0);
+
+  const doExchange = async () => {
+    if (!user) return navigation.navigate('Login');
+    if (!wallet?.exchange_enabled) return toast.show('兑换通道暂时关闭');
+    if (exchangeAmount <= 0) return toast.show('请输入要兑换的余额');
+    if (exchangeAmount < (wallet.exchange_min || 1)) {
+      return toast.show(`单次兑换不少于 ￥${wallet.exchange_min}`);
+    }
+    if (exchangeAmount > Number(wallet.balance)) return toast.show('余额不足');
+    setExchanging(true);
+    try {
+      const data = await Api.exchange(exchangeAmount);
+      toast.show(`兑换成功，回生点 +${data.coin}`);
+      setAmount('');
+      await load();
+    } catch (error) {
+      toast.show(error instanceof ApiError ? error.message : '兑换失败');
+    } finally {
+      setExchanging(false);
+    }
+  };
+
+  const renderCoinRow = (item: CoinLog, last: boolean) => {
+    const meta = coinMeta[item.type] ?? { icon: 'ellipse-outline' as IconName, tint: t.muted, bg: t.sunken };
+    return (
+      <View key={`c-${item.id}`}>
+        <View style={styles.row}>
+          <View style={[styles.rowIcon, { backgroundColor: meta.bg }]}>
+            <Ionicons name={meta.icon} size={15} color={meta.tint} />
+          </View>
+          <View style={{ flex: 1 }}>
+            <Text style={[styles.rowTitle, { color: t.text }]} numberOfLines={1}>
+              {item.title}
+            </Text>
+            <Text style={[styles.rowMeta, { color: t.faint }]}>{timeAgo(item.created_at)}</Text>
+          </View>
+          <View style={styles.rowRight}>
+            <Text style={[styles.rowAmount, { color: item.amount >= 0 ? '#047857' : t.danger }]}>
+              {item.amount >= 0 ? '+' : ''}
+              {item.amount}
+            </Text>
+            <Text style={[styles.rowBalance, { color: t.faint }]}>{formatCount(item.balance)}</Text>
+          </View>
+        </View>
+        {!last ? <View style={[styles.divider, { backgroundColor: t.line }]} /> : null}
+      </View>
+    );
+  };
+
+  const renderBalanceRow = (item: BalanceLog, last: boolean) => {
+    const meta = balanceMeta[item.type] ?? { icon: 'ellipse-outline' as IconName, tint: t.muted, bg: t.sunken };
+    const value = Number(item.amount);
+    return (
+      <View key={`b-${item.id}`}>
+        <View style={styles.row}>
+          <View style={[styles.rowIcon, { backgroundColor: meta.bg }]}>
+            <Ionicons name={meta.icon} size={15} color={meta.tint} />
+          </View>
+          <View style={{ flex: 1 }}>
+            <Text style={[styles.rowTitle, { color: t.text }]} numberOfLines={1}>
+              {item.title}
+            </Text>
+            <Text style={[styles.rowMeta, { color: t.faint }]}>{timeAgo(item.created_at)}</Text>
+          </View>
+          <View style={styles.rowRight}>
+            <Text style={[styles.rowAmount, { color: value >= 0 ? '#047857' : t.danger }]}>
+              {value >= 0 ? '+' : '-'}￥{Math.abs(value).toFixed(2)}
+            </Text>
+            <Text style={[styles.rowBalance, { color: t.faint }]}>￥{item.balance}</Text>
+          </View>
+        </View>
+        {!last ? <View style={[styles.divider, { backgroundColor: t.line }]} /> : null}
+      </View>
+    );
+  };
+
   return (
-    <View style={styles.root}>
+    <View style={[styles.root, { backgroundColor: t.bg }]}>
       <Backdrop />
       <TopBar
-        title="回生点"
-        subtitle="签到、打赏与兑换明细"
+        title="钱包"
+        subtitle="余额与回生点"
         onBack={() => navigation.goBack()}
         right={
           user ? (
-            <View style={styles.topActions}>
-              <Press onPress={() => navigation.navigate('Recharge')} hitSlop={8}>
-                <Text style={styles.topAction}>充值</Text>
-              </Press>
-              <Press onPress={() => navigation.navigate('Orders')} hitSlop={8}>
-                <Text style={styles.topAction}>订单</Text>
-              </Press>
-            </View>
+            <Press onPress={() => navigation.navigate('Recharge')} hitSlop={8}>
+              <Text style={[styles.topAction, { color: t.accent }]}>充值</Text>
+            </Press>
           ) : undefined
         }
       />
@@ -99,6 +210,7 @@ export function CoinScreen() {
       <ScrollView
         contentContainerStyle={{ padding: 16, paddingBottom: insets.bottom + 40 }}
         showsVerticalScrollIndicator={false}
+        keyboardShouldPersistTaps="handled"
         refreshControl={
           <RefreshControl
             refreshing={refreshing}
@@ -107,128 +219,176 @@ export function CoinScreen() {
               await load();
               setRefreshing(false);
             }}
-            tintColor={colors.blueDark}
+            tintColor={t.faint}
           />
         }
       >
-        {!user ? (
+        {loading ? (
+          <Loader text="加载钱包" />
+        ) : !user ? (
           <Empty
             icon="lock-closed-outline"
-            title="登录后查看回生点"
-            desc="签到、打赏与兑换记录都会保存在账号里"
+            title="登录后查看钱包"
+            desc="余额、回生点与每一笔流水都会保存在账号里"
             actionLabel="去登录"
             onAction={() => navigation.navigate('Login')}
           />
         ) : (
           <>
             <FadeIn>
-              <LinearGradient
-                colors={['#2563eb', '#3b82f6', '#60a5fa']}
-                start={{ x: 0, y: 0 }}
-                end={{ x: 1, y: 1 }}
-                style={styles.hero}
-              >
-                <View style={styles.heroGlow} />
-                <Text style={styles.heroLabel}>当前回生点</Text>
-                <Text style={styles.heroValue}>{formatCount(user.coin)}</Text>
-                <Text style={styles.heroHint}>
-                  {user.signed_today
-                    ? `今天已签到 · 连续 ${user.sign_streak ?? 1} 天`
-                    : '每日签到可得 5-15 回生点'}
-                </Text>
-                <View style={styles.heroFoot}>
-                  <Press onPress={signin} disabled={signing || user.signed_today}>
-                    <View style={[styles.signBtn, user.signed_today && styles.signBtnDone]}>
+              <View style={[styles.balanceCard, cardChrome, soft ? t.cardShadow : null]}>
+                <View style={styles.balanceRow}>
+                  <View style={{ flex: 1 }}>
+                    <Text style={[styles.balanceLabel, { color: t.muted }]}>现金余额</Text>
+                    <Text style={[styles.balanceValue, { color: t.text }]}>￥{wallet?.balance ?? '0.00'}</Text>
+                    <Text style={[styles.balanceSub, { color: t.faint }]}>可购买按余额定价的内容</Text>
+                  </View>
+                  <View style={[styles.balanceSplit, { backgroundColor: t.line }]} />
+                  <View style={{ flex: 1 }}>
+                    <Text style={[styles.balanceLabel, { color: t.muted }]}>回生点</Text>
+                    <Text style={[styles.balanceValue, { color: t.text }]}>{formatCount(wallet?.coin ?? 0)}</Text>
+                    <Text style={[styles.balanceSub, { color: t.faint }]}>
+                      {user.signed_today ? `连续签到 ${user.sign_streak ?? 1} 天` : '签到可得 5-15 点'}
+                    </Text>
+                  </View>
+                </View>
+
+                <View style={styles.balanceActions}>
+                  <Press onPress={() => navigation.navigate('Recharge')} style={{ flex: 1 }}>
+                    <View style={[styles.primaryBtn, { backgroundColor: t.accent }]}>
+                      <Ionicons name="add" size={15} color={colors.white} />
+                      <Text style={styles.primaryBtnText}>充值</Text>
+                    </View>
+                  </Press>
+                  <Press onPress={signin} disabled={signing || user.signed_today} style={{ flex: 1 }}>
+                    <View
+                      style={[
+                        styles.ghostBtn,
+                        { backgroundColor: user.signed_today ? t.sunken : t.card, borderColor: t.line },
+                      ]}
+                    >
                       <Ionicons
-                        name={user.signed_today ? 'checkmark-circle' : 'calendar-outline'}
-                        size={15}
-                        color={user.signed_today ? 'rgba(255,255,255,0.7)' : colors.blueDeep}
+                        name={user.signed_today ? 'checkmark-circle-outline' : 'calendar-outline'}
+                        size={14}
+                        color={user.signed_today ? t.faint : t.accent}
                       />
-                      <Text style={[styles.signText, user.signed_today && styles.signTextDone]}>
-                        {user.signed_today ? '今日已签到' : signing ? '签到中' : '立即签到'}
+                      <Text style={[styles.ghostBtnText, { color: user.signed_today ? t.faint : t.accent }]}>
+                        {user.signed_today ? '已签到' : signing ? '签到中' : '签到'}
                       </Text>
                     </View>
                   </Press>
-                  <Text style={styles.heroFootText}>连续签到奖励更高</Text>
                 </View>
-              </LinearGradient>
+              </View>
             </FadeIn>
 
             <FadeIn delay={40}>
-              <View style={styles.summaryRow}>
-                <View style={[styles.summaryCard, shadow.card]}>
-                  <Text style={styles.summaryLabel}>累计获得</Text>
-                  <Text style={[styles.summaryValue, { color: '#047857' }]}>+{formatCount(income)}</Text>
+              <View style={[styles.exchangeCard, cardChrome]}>
+                <View style={styles.exchangeHead}>
+                  <Text style={[styles.sectionTitle, { color: t.text }]}>余额兑换回生点</Text>
+                  <Text style={[styles.rate, { color: t.faint }]}>1 元 = {ratio} 点</Text>
                 </View>
-                <View style={[styles.summaryCard, shadow.card]}>
-                  <Text style={styles.summaryLabel}>累计支出</Text>
-                  <Text style={[styles.summaryValue, { color: colors.danger }]}>-{formatCount(outcome)}</Text>
+                <View style={styles.inputRow}>
+                  <Text style={[styles.currency, { color: t.text }]}>￥</Text>
+                  <TextInput
+                    value={amount}
+                    onChangeText={(value) => setAmount(value.replace(/[^\d.]/g, '').slice(0, 8))}
+                    placeholder={`最低 ${wallet?.exchange_min ?? 1} 元`}
+                    placeholderTextColor={t.faint}
+                    keyboardType="decimal-pad"
+                    style={[styles.input, { color: t.text }]}
+                  />
+                  <View style={styles.quickRow}>
+                    {QUICK.map((value) => (
+                      <Press key={value} onPress={() => setAmount(String(value))} hitSlop={4}>
+                        <View style={[styles.quickChip, { backgroundColor: t.sunken, borderRadius: radius.pill }]}>
+                          <Text style={[styles.quickText, { color: t.body }]}>{value}</Text>
+                        </View>
+                      </Press>
+                    ))}
+                  </View>
                 </View>
+                <Text style={[styles.preview, { color: t.faint }]}>
+                  {previewCoin > 0
+                    ? `可得 ${formatCount(previewCoin)} 回生点${bonusPercent > 0 ? `（含 VIP 加赠 ${bonusPercent}%）` : ''}`
+                    : '输入金额后显示可兑换的回生点'}
+                </Text>
+                <Btn
+                  label={exchanging ? '兑换中…' : '确认兑换'}
+                  variant="soft"
+                  loading={exchanging}
+                  onPress={doExchange}
+                  style={{ marginTop: 10 }}
+                />
               </View>
             </FadeIn>
 
             <FadeIn delay={70}>
-              <View style={styles.tipsCard}>
-                <Text style={styles.tipsTitle}>怎么获得回生点</Text>
-                <View style={styles.tipRow}>
-                  <View style={styles.tipDot} />
-                  <Text style={styles.tipText}>每天签到，连续签到奖励递增</Text>
+              <View style={styles.tabBar}>
+                <Press onPress={() => setTab('coin')} style={{ flex: 1 }}>
+                  <View style={styles.tabItem}>
+                    <Text style={[styles.tabText, { color: tab === 'coin' ? t.text : t.faint }]}>回生点流水</Text>
+                    {tab === 'coin' ? <View style={[styles.tabLine, { backgroundColor: t.accent }]} /> : null}
+                  </View>
+                </Press>
+                <Press onPress={() => setTab('balance')} style={{ flex: 1 }}>
+                  <View style={styles.tabItem}>
+                    <Text style={[styles.tabText, { color: tab === 'balance' ? t.text : t.faint }]}>余额流水</Text>
+                    {tab === 'balance' ? <View style={[styles.tabLine, { backgroundColor: t.accent }]} /> : null}
+                  </View>
+                </Press>
+              </View>
+            </FadeIn>
+
+            <FadeIn delay={90}>
+              <View style={styles.summaryRow}>
+                <View style={[styles.summaryCard, cardChrome]}>
+                  <Text style={[styles.summaryLabel, { color: t.faint }]}>
+                    {tab === 'coin' ? '累计获得' : '累计充值'}
+                  </Text>
+                  <Text style={[styles.summaryValue, { color: '#047857' }]}>
+                    {tab === 'coin'
+                      ? '+' + formatCount(coinIncome)
+                      : '￥' + (wallet?.balance_income ?? '0.00')}
+                  </Text>
                 </View>
-                <View style={styles.tipRow}>
-                  <View style={styles.tipDot} />
-                  <Text style={styles.tipText}>发布源码，收获其他开发者的打赏</Text>
-                </View>
-                <View style={styles.tipRow}>
-                  <View style={styles.tipDot} />
-                  <Text style={styles.tipText}>回生点可在商城兑换周边与会员</Text>
+                <View style={[styles.summaryCard, cardChrome]}>
+                  <Text style={[styles.summaryLabel, { color: t.faint }]}>累计支出</Text>
+                  <Text style={[styles.summaryValue, { color: t.danger }]}>
+                    {tab === 'coin' ? '-' + formatCount(coinOutcome) : '-￥' + (wallet?.balance_outcome ?? '0.00')}
+                  </Text>
                 </View>
               </View>
             </FadeIn>
 
-            <View style={styles.listHead}>
-              <Text style={styles.listTitle}>流水明细</Text>
-              <Text style={styles.listCount}>{logs.length} 条记录</Text>
-            </View>
-
-            {loading ? (
-              <Loader text="加载流水" />
-            ) : logs.length === 0 ? (
-              <Empty icon="swap-vertical-outline" title="还没有流水" desc="签到或兑换后，这里会记录每一笔变动" />
-            ) : (
-              <FadeIn delay={100}>
-                <View style={[styles.listCard, shadow.card]}>
-                  {logs.map((item, index) => {
-                    const meta = typeMeta[item.type] || {
-                      icon: 'swap-vertical-outline' as IconName,
-                      tint: colors.muted,
-                      bg: '#f1f5f9',
-                    };
-                    return (
-                      <View key={item.id}>
-                        <View style={styles.logRow}>
-                          <View style={[styles.logIcon, { backgroundColor: meta.bg }]}>
-                            <Ionicons name={meta.icon} size={16} color={meta.tint} />
-                          </View>
-                          <View style={{ flex: 1 }}>
-                            <Text style={styles.logTitle} numberOfLines={1}>
-                              {item.title || '回生点变动'}
-                            </Text>
-                            <Text style={styles.logTime}>{timeAgo(item.created_at)}</Text>
-                          </View>
-                          <View style={{ alignItems: 'flex-end' }}>
-                            <Text style={[styles.logAmount, { color: item.amount >= 0 ? '#047857' : colors.danger }]}>
-                              {item.amount >= 0 ? `+${item.amount}` : item.amount}
-                            </Text>
-                            <Text style={styles.logBalance}>余额 {item.balance}</Text>
-                          </View>
-                        </View>
-                        {index < logs.length - 1 ? <View style={styles.divider} /> : null}
-                      </View>
-                    );
-                  })}
+            <FadeIn delay={110}>
+              {tab === 'coin' ? (
+                coinLogs.length === 0 ? (
+                  <View style={[styles.emptyCard, cardChrome]}>
+                    <Text style={[styles.emptyTitle, { color: t.muted }]}>还没有回生点流水</Text>
+                    <Text style={[styles.emptyDesc, { color: t.faint }]}>签到、兑换或购买后会记录在这里</Text>
+                  </View>
+                ) : (
+                  <View style={[styles.listCard, cardChrome]}>
+                    {coinLogs.map((item, index) => renderCoinRow(item, index === coinLogs.length - 1))}
+                  </View>
+                )
+              ) : balanceLogs.length === 0 ? (
+                <View style={[styles.emptyCard, cardChrome]}>
+                  <Text style={[styles.emptyTitle, { color: t.muted }]}>还没有余额流水</Text>
+                  <Text style={[styles.emptyDesc, { color: t.faint }]}>充值到账或购买内容后会记录在这里</Text>
                 </View>
-              </FadeIn>
-            )}
+              ) : (
+                <View style={[styles.listCard, cardChrome]}>
+                  {balanceLogs.map((item, index) => renderBalanceRow(item, index === balanceLogs.length - 1))}
+                </View>
+              )}
+            </FadeIn>
+
+            {exchanging ? (
+              <View style={styles.blocking}>
+                <ActivityIndicator color={t.accent} />
+              </View>
+            ) : null}
           </>
         )}
       </ScrollView>
@@ -238,66 +398,70 @@ export function CoinScreen() {
 
 const styles = StyleSheet.create({
   root: { flex: 1, backgroundColor: colors.bg },
-  topActions: { flexDirection: 'row', alignItems: 'center', gap: 14 },
-  topAction: { fontSize: 12.5, fontWeight: '700', color: colors.blueDark },
-  hero: {
-    borderRadius: radius.xl,
-    padding: 20,
-    overflow: 'hidden',
-  },
-  heroGlow: {
-    position: 'absolute',
-    right: -40,
-    top: -60,
-    width: 180,
-    height: 180,
-    borderRadius: 90,
-    backgroundColor: 'rgba(255,255,255,0.16)',
-  },
-  heroLabel: { fontSize: 12, color: 'rgba(255,255,255,0.82)', fontWeight: '600' },
-  heroValue: { fontSize: 38, fontWeight: '800', color: colors.white, letterSpacing: -1, marginTop: 4 },
-  heroHint: { fontSize: 11.5, color: 'rgba(255,255,255,0.82)', marginTop: 4 },
-  heroFoot: { flexDirection: 'row', alignItems: 'center', gap: 10, marginTop: 16 },
-  signBtn: {
+  topAction: { fontSize: 12.5, fontWeight: '700' },
+
+  balanceCard: { padding: 18 },
+  balanceRow: { flexDirection: 'row', alignItems: 'flex-start' },
+  balanceSplit: { width: StyleSheet.hairlineWidth, alignSelf: 'stretch', marginHorizontal: 14 },
+  balanceLabel: { fontSize: 11.5, fontWeight: '600' },
+  balanceValue: { fontSize: 26, fontWeight: '800', letterSpacing: -0.8, marginTop: 6 },
+  balanceSub: { fontSize: 10.5, marginTop: 4 },
+  balanceActions: { flexDirection: 'row', gap: 10, marginTop: 18 },
+  primaryBtn: {
+    height: 42,
+    borderRadius: radius.pill,
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 5,
-    backgroundColor: colors.white,
-    paddingHorizontal: 16,
-    paddingVertical: 9,
+    justifyContent: 'center',
+    gap: 4,
+  },
+  primaryBtnText: { color: colors.white, fontSize: 13, fontWeight: '700' },
+  ghostBtn: {
+    height: 42,
     borderRadius: radius.pill,
+    borderWidth: StyleSheet.hairlineWidth,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 5,
   },
-  signBtnDone: { backgroundColor: 'rgba(255,255,255,0.22)' },
-  signText: { fontSize: 12.5, fontWeight: '700', color: colors.blueDeep },
-  signTextDone: { color: 'rgba(255,255,255,0.78)' },
-  heroFootText: { fontSize: 10.5, color: 'rgba(255,255,255,0.7)' },
+  ghostBtnText: { fontSize: 13, fontWeight: '700' },
 
-  summaryRow: { flexDirection: 'row', gap: 12, marginTop: 14 },
-  summaryCard: { flex: 1, backgroundColor: colors.white, borderRadius: radius.lg, padding: 14 },
-  summaryLabel: { fontSize: 11, color: colors.faint },
-  summaryValue: { fontSize: 19, fontWeight: '800', marginTop: 5, letterSpacing: -0.4 },
+  exchangeCard: { padding: 16, marginTop: 12 },
+  exchangeHead: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' },
+  sectionTitle: { fontSize: 13.5, fontWeight: '700' },
+  rate: { fontSize: 10.5 },
+  inputRow: { flexDirection: 'row', alignItems: 'center', gap: 6, marginTop: 10 },
+  currency: { fontSize: 19, fontWeight: '800' },
+  input: { flex: 1, fontSize: 20, fontWeight: '800', paddingVertical: 2 },
+  quickRow: { flexDirection: 'row', gap: 6 },
+  quickChip: { paddingHorizontal: 11, paddingVertical: 6 },
+  quickText: { fontSize: 11.5, fontWeight: '700' },
+  preview: { fontSize: 10.5, marginTop: 8 },
 
-  tipsCard: {
-    backgroundColor: '#eef4ff',
-    borderRadius: radius.lg,
-    padding: 14,
-    marginTop: 14,
-  },
-  tipsTitle: { fontSize: 12.5, fontWeight: '800', color: colors.blueDeep, marginBottom: 9 },
-  tipRow: { flexDirection: 'row', alignItems: 'center', gap: 7, marginTop: 5 },
-  tipDot: { width: 4, height: 4, borderRadius: 2, backgroundColor: colors.blueDark },
-  tipText: { fontSize: 11.5, color: '#334155', flex: 1 },
+  tabBar: { flexDirection: 'row', marginTop: 20, marginBottom: 4 },
+  tabItem: { alignItems: 'center', paddingBottom: 8 },
+  tabText: { fontSize: 12.5, fontWeight: '700' },
+  tabLine: { width: 22, height: 3, borderRadius: 2, marginTop: 6 },
 
-  listHead: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginTop: 22, marginBottom: 10 },
-  listTitle: { fontSize: 14.5, fontWeight: '800', color: colors.ink },
-  listCount: { fontSize: 10.5, color: colors.faint },
+  summaryRow: { flexDirection: 'row', gap: 10, marginTop: 8 },
+  summaryCard: { flex: 1, padding: 13 },
+  summaryLabel: { fontSize: 10.5 },
+  summaryValue: { fontSize: 16, fontWeight: '800', marginTop: 5, letterSpacing: -0.3 },
 
-  listCard: { backgroundColor: colors.white, borderRadius: radius.lg, paddingHorizontal: 14 },
-  logRow: { flexDirection: 'row', alignItems: 'center', gap: 11, paddingVertical: 13 },
-  logIcon: { width: 32, height: 32, borderRadius: 10, alignItems: 'center', justifyContent: 'center' },
-  logTitle: { fontSize: 13, fontWeight: '600', color: colors.ink },
-  logTime: { fontSize: 10, color: colors.faint, marginTop: 3 },
-  logAmount: { fontSize: 14, fontWeight: '800' },
-  logBalance: { fontSize: 9.5, color: colors.faint, marginTop: 3 },
-  divider: { height: StyleSheet.hairlineWidth, backgroundColor: colors.line, marginLeft: 43 },
+  listCard: { paddingHorizontal: 14, marginTop: 10 },
+  row: { flexDirection: 'row', alignItems: 'center', gap: 11, paddingVertical: 13 },
+  rowIcon: { width: 32, height: 32, borderRadius: 10, alignItems: 'center', justifyContent: 'center' },
+  rowTitle: { fontSize: 12.5, fontWeight: '600' },
+  rowMeta: { fontSize: 10, marginTop: 3 },
+  rowRight: { alignItems: 'flex-end', gap: 2 },
+  rowAmount: { fontSize: 13.5, fontWeight: '800' },
+  rowBalance: { fontSize: 9.5 },
+  divider: { height: StyleSheet.hairlineWidth, marginLeft: 43 },
+
+  emptyCard: { padding: 26, alignItems: 'center', marginTop: 10 },
+  emptyTitle: { fontSize: 13, fontWeight: '600' },
+  emptyDesc: { fontSize: 11, marginTop: 5 },
+
+  blocking: { alignItems: 'center', paddingVertical: 14 },
 });

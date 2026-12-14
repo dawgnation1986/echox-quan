@@ -108,6 +108,26 @@
 
             <div class="card">
                 <div class="card-head">
+                    <h2>余额调整</h2>
+                    <span class="hint">当前 ￥{{ number_format((float)($user->balance ?? 0), 2) }}</span>
+                </div>
+                <form class="inline-form" method="post" action="/admin/users/{{ $user->id }}/balance">
+                    @csrf
+                    <div class="field">
+                        <label>调整金额（元）</label>
+                        <input type="number" name="delta" step="0.01" placeholder="正数增加 / 负数扣减">
+                    </div>
+                    <div class="field f-lg">
+                        <label>调整原因</label>
+                        <input type="text" name="reason" placeholder="例如：线下转账 / 售后退款">
+                    </div>
+                    <button class="btn" type="submit">提交调整</button>
+                </form>
+                <p class="muted">余额与回生点分开记账，调整会写入余额流水并通知用户。</p>
+            </div>
+
+            <div class="card">
+                <div class="card-head">
                     <h2>发送站内通知</h2>
                     <span class="hint">会出现在 APP 消息通知里</span>
                 </div>
@@ -154,6 +174,87 @@
                 <div class="kv"><span>订单</span><span>{{ $stat['orders'] }}</span></div>
                 <div class="kv"><span>笔记</span><span>{{ $stat['notes'] }}</span></div>
                 <div class="kv"><span>未读通知</span><span>{{ $stat['unread'] }}</span></div>
+            </div>
+
+            <div class="card">
+                <div class="card-head">
+                    <h2>余额与充值</h2>
+                    <a class="hint" href="/admin/recharge/orders?keyword={{ urlencode($user->username) }}">查看充值订单</a>
+                </div>
+                <div class="stat-grid">
+                    <div class="stat-item">
+                        <div class="stat-label">现金余额</div>
+                        <div class="stat-value">￥{{ number_format((float)($user->balance ?? 0), 2) }}</div>
+                        <div class="stat-sub">可用于余额定价的内容</div>
+                    </div>
+                    <div class="stat-item">
+                        <div class="stat-label">回生点</div>
+                        <div class="stat-value">{{ number_format($wallet['coin']) }}</div>
+                        <div class="stat-sub">签到 / 兑换 / 打赏</div>
+                    </div>
+                    <div class="stat-item">
+                        <div class="stat-label">累计充值</div>
+                        <div class="stat-value">￥{{ number_format($wallet['recharged'], 2) }}</div>
+                        <div class="stat-sub">{{ $wallet['recharge_count'] }} 笔已到账</div>
+                    </div>
+                </div>
+                <div class="kv"><span>最近到账</span><span>{{ $wallet['last_paid_at'] ?: '暂无' }}</span></div>
+                <div class="kv"><span>累计退款</span><span>￥{{ number_format($wallet['refund_amount'], 2) }}</span></div>
+
+                <div class="section-title">最近充值</div>
+                <div class="table-wrap">
+                    <table>
+                        <thead><tr><th>订单号</th><th>金额</th><th>状态</th><th>时间</th></tr></thead>
+                        <tbody>
+                        @forelse ($recharges as $row)
+                            <tr>
+                                <td class="mono">{{ $row->order_no }}</td>
+                                <td>￥{{ number_format((float)$row->amount, 2) }}</td>
+                                <td>
+                                    @php $st = (int)$row->status; @endphp
+                                    @if ($st === 1)
+                                        <span class="badge green">已到账</span>
+                                    @elseif ($st === 3)
+                                        <span class="badge red">已退款</span>
+                                    @elseif ($st === 0)
+                                        <span class="badge amber">待支付</span>
+                                    @else
+                                        <span class="badge">已取消</span>
+                                    @endif
+                                </td>
+                                <td class="muted nowrap">{{ $row->created_at }}</td>
+                            </tr>
+                        @empty
+                            <tr><td colspan="4"><div class="empty">还没有充值记录</div></td></tr>
+                        @endforelse
+                        </tbody>
+                    </table>
+                </div>
+
+                <div class="section-title">最近回生点流水</div>
+                <div class="table-wrap">
+                    <table>
+                        <thead><tr><th>说明</th><th>变动</th><th>余额</th><th>时间</th></tr></thead>
+                        <tbody>
+                        @forelse ($coinLogs as $log)
+                            <tr>
+                                <td class="cell-title">{{ $log->title }}</td>
+                                <td>
+                                    @if ((int)$log->amount >= 0)
+                                        <span class="badge green">+{{ $log->amount }}</span>
+                                    @else
+                                        <span class="badge red">{{ $log->amount }}</span>
+                                    @endif
+                                </td>
+                                <td>{{ $log->balance }}</td>
+                                <td class="muted nowrap">{{ $log->created_at }}</td>
+                            </tr>
+                        @empty
+                            <tr><td colspan="4"><div class="empty">还没有流水</div></td></tr>
+                        @endforelse
+                        </tbody>
+                    </table>
+                </div>
             </div>
 
             <div class="card">

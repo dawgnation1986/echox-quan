@@ -351,6 +351,8 @@ export type User = {
   avatar: string;
   bio: string;
   coin: number;
+  balance?: number;
+  cash?: string;
   heat: number;
   vip_level: number;
   vip_label: string;
@@ -392,6 +394,8 @@ export type SourceItem = {
   favorites: number;
   comments: number;
   price: number;
+  price_currency?: 'coin' | 'balance';
+  price_balance?: string;
   vip_price?: number;
   vip_discount?: number;
   created_at: string;
@@ -484,9 +488,11 @@ export type Order = {
 export type RechargePackage = {
   id: number;
   title: string;
+  credit_type: 'coin' | 'balance';
   coin: number;
   bonus: number;
   total_coin: number;
+  balance_amount: string;
   price: string;
   tag: string;
   hot: boolean;
@@ -501,6 +507,8 @@ export type RechargeConfig = {
   max: number;
   note: string;
   auto_paid: boolean;
+  pay_enabled: boolean;
+  pay_expire_minutes: number;
   methods: RechargeMethod[];
   packages: RechargePackage[];
 };
@@ -510,13 +518,21 @@ export type RechargeOrder = {
   order_no: string;
   package_id: number;
   title: string;
+  credit_type: 'coin' | 'balance';
   coin: number;
   bonus: number;
   total_coin: number;
+  balance_amount: string;
   amount: string;
   pay_method: string;
+  pay_type: string;
+  trade_no: string;
+  pay_source: string;
   status: number;
   status_text: string;
+  refund_status: number;
+  refund_at: string | null;
+  refund_reason: string;
   remark: string;
   created_at: string;
   paid_at: string;
@@ -654,9 +670,35 @@ export type VipInfo = {
   levels: VipLevelRule[];
 };
 
+export type BalanceLog = {
+  id: number;
+  type: string;
+  title: string;
+  amount: string;
+  balance: string;
+  created_at: string;
+};
+
+export type WalletInfo = {
+  balance: string;
+  coin: number;
+  ratio: number;
+  vip_bonus_percent: number;
+  exchange_enabled: boolean;
+  exchange_min: number;
+  balance_income: string;
+  balance_outcome: string;
+  balance_logs: BalanceLog[];
+  coin_logs: CoinLog[];
+};
+
 /* ------------------------------------------------------------------ api */
 
 export const Api = {
+  wallet: () => request<WalletInfo>('/wallet'),
+
+  exchange: (amount: number) =>
+    request<{ balance: string; coin: number }>('/wallet/exchange', { method: 'POST', body: { amount } }),
   captcha: () => request<{ key: string; image: string }>('/auth/captcha', { method: 'POST' }),
 
   register: (payload: {
@@ -745,10 +787,15 @@ export const Api = {
   purchases: () => request<{ list: PurchaseItem[] }>('/purchases'),
 
   buySource: (id: number) =>
-    request<{ order_id: number; coin: number; purchased: boolean; price?: number; discount?: number }>(
-      `/sources/${id}/buy`,
-      { method: 'POST' },
-    ),
+    request<{
+      order_id: number;
+      coin: number;
+      balance?: string;
+      purchased: boolean;
+      currency?: 'coin' | 'balance';
+      price?: number | string;
+      discount?: number;
+    }>(`/sources/${id}/buy`, { method: 'POST' }),
 
   userDetail: (id: number) => request<{ user: User }>(`/users/${id}`),
   userWebsites: (id: number) => request<{ list: Site[] }>(`/users/${id}/websites`),
@@ -812,8 +859,13 @@ export const Api = {
 
   rechargeConfig: () => request<RechargeConfig>('/recharge'),
 
-  createRecharge: (payload: { package_id?: number; amount?: number; pay_method?: string }) =>
-    request<{ order: RechargeOrder }>('/recharge/orders', { method: 'POST', body: payload }),
+  createRecharge: (payload: {
+    package_id?: number;
+    amount?: number;
+    pay_method?: string;
+    credit_type?: 'coin' | 'balance';
+  }) =>
+    request<{ order: RechargeOrder; pay_url: string }>('/recharge/orders', { method: 'POST', body: payload }),
 
   rechargeOrders: () =>
     request<{ list: RechargeOrder[]; total: number; has_more: boolean; coin: number }>('/recharge/orders'),

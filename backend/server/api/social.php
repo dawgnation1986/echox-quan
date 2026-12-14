@@ -284,50 +284,82 @@ function api_source_buy(int $id): void
     if (!$source) {
         json_fail('源码不存在', 404, 404);
     }
-    $originPrice = (int)$source['price'];
-    if ($originPrice <= 0) {
+    $currency = ($source['price_currency'] ?? 'coin') === 'balance' ? 'balance' : 'coin';
+    $originCoin = (int)$source['price'];
+    $originBalance = round((float)($source['price_balance'] ?? 0), 2);
+    if (($currency === 'coin' && $originCoin <= 0) || ($currency === 'balance' && $originBalance <= 0)) {
         json_fail('该源码免费');
     }
     if ((int)$source['user_id'] === $uid) {
         json_fail('不能购买自己的源码');
     }
-    $vipLevel = (int)vip_sync_level($uid)['level'];
-    $discountPercent = vip_discount_percent($vipLevel);
-    $price = $discountPercent > 0
-        ? max(1, (int)floor($originPrice * (100 - $discountPercent) / 100))
-        : $originPrice;
-    $saved = $originPrice - $price;
 
     $orderStmt = db()->prepare('SELECT id FROM source_orders WHERE user_id = ? AND source_id = ? LIMIT 1');
     $orderStmt->execute([$uid, $id]);
     $order = $orderStmt->fetch();
     if ($order) {
-        $coinStmt = db()->prepare('SELECT coin FROM users WHERE id = ? LIMIT 1');
-        $coinStmt->execute([$uid]);
+        $fresh = db()->prepare('SELECT coin, balance FROM users WHERE id = ? LIMIT 1');
+        $fresh->execute([$uid]);
+        $row = $fresh->fetch() ?: ['coin' => 0, 'balance' => 0];
         json_ok([
             'order_id' => (int)$order['id'],
-            'coin' => (int)($coinStmt->fetch()['coin'] ?? 0),
+            'coin' => (int)$row['coin'],
+            'balance' => number_format((float)$row['balance'], 2, '.', ''),
             'purchased' => true,
         ], '你已购买过该源码');
     }
 
+    $vipLevel = (int)vip_sync_level($uid)['level'];
+    if ($currency === 'coin') {
+        $discountPercent = vip_discount_percent($vipLevel);
+        $price = $discountPercent > 0
+            ? max(1, (int)floor($originCoin * (100 - $discountPercent) / 100))
+            : $originCoin;
+        $saved = $originCoin - $price;
+    } else {
+        $price = $originBalance;
+        $saved = 0;
+    }
+
     $orderId = 0;
     $newCoin = 0;
+    $newBalance = 0.0;
     db()->beginTransaction();
     try {
-        $lock = db()->prepare('SELECT coin FROM users WHERE id = ? FOR UPDATE');
+        $lock = db()->prepare('SELECT coin, balance FROM users WHERE id = ? FOR UPDATE');
         $lock->execute([$uid]);
-        $coin = (int)($lock->fetch()['coin'] ?? 0);
-        if ($coin < $price) {
-            db()->rollBack();
-            json_fail('回生点不足，还差 ' . ($price - $coin));
+        $row = $lock->fetch() ?: ['coin' => 0, 'balance' => 0];
+        $coin = (int)$row['coin'];
+        $balance = (float)$row['balance'];
+
+        if ($currency === 'coin') {
+            if ($coin < $price) {
+                db()->rollBack();
+                json_fail('回生点不足，还差 ' . ($price - $coin));
+            }
+            db()->prepare(
+                'INSERT INTO source_orders (user_id, source_id, price, price_currency, price_balance, status, created_at)
+                 VALUES (?,?,?,?,0,1,NOW())'
+            )->execute([$uid, $id, $price, 'coin']);
+            $orderId = (int)db()->lastInsertId();
+            db()->prepare('UPDATE users SET coin = coin - ? WHERE id = ?')->execute([$price, $uid]);
+            $newCoin = $coin - $price;
+            $newBalance = $balance;
+        } else {
+            if ($balance + 0.001 < $price) {
+                db()->rollBack();
+                json_fail('余额不足，还差 ￥' . number_format($price - $balance, 2));
+            }
+            db()->prepare(
+                'INSERT INTO source_orders (user_id, source_id, price, price_currency, price_balance, status, created_at)
+                 VALUES (?,?,0,?,?,1,NOW())'
+            )->execute([$uid, $id, 'balance', $price]);
+            $orderId = (int)db()->lastInsertId();
+            db()->prepare('UPDATE users SET balance = balance - ? WHERE id = ?')->execute([$price, $uid]);
+            $newCoin = $coin;
+            $newBalance = round($balance - $price, 2);
         }
-        db()->prepare('INSERT INTO source_orders (user_id, source_id, price, status, created_at) VALUES (?,?,?,1,NOW())')
-            ->execute([$uid, $id, $price]);
-        $orderId = (int)db()->lastInsertId();
-        db()->prepare('UPDATE users SET coin = coin - ? WHERE id = ?')->execute([$price, $uid]);
         db()->commit();
-        $newCoin = $coin - $price;
     } catch (Throwable $ex) {
         if (db()->inTransaction()) {
             db()->rollBack();
@@ -336,21 +368,29 @@ function api_source_buy(int $id): void
         json_fail('购买失败，请稍后再试', 500, 500);
     }
 
+    $paidText = $currency === 'coin' ? $price . ' 回生点' : '￥' . number_format($price, 2);
     notify(
         (int)$source['user_id'],
         'order',
         '有用户购买了你的源码',
-        '《' . body_preview((string)$source['title'], 30) . '》 +' . $price . ' 回生点',
+        '《' . body_preview((string)$source['title'], 30) . '》 +' . $paidText,
         $id,
         0,
         $uid
     );
-    coin_log($uid, 'source_buy', '购买源码《' . body_preview((string)$source['title'], 24) . '》', -$price, $newCoin);
+    if ($currency === 'coin') {
+        coin_log($uid, 'source_buy', '购买源码《' . body_preview((string)$source['title'], 24) . '》', -$price, $newCoin);
+    } else {
+        balance_log($uid, 'source_buy', '购买源码《' . body_preview((string)$source['title'], 24) . '》 ￥' . number_format($price, 2), -$price, $newBalance);
+    }
+
     json_ok([
         'order_id' => $orderId,
         'coin' => $newCoin,
+        'balance' => number_format($newBalance, 2, '.', ''),
         'purchased' => true,
-        'price' => $price,
+        'currency' => $currency,
+        'price' => $currency === 'coin' ? $price : number_format($price, 2, '.', ''),
         'discount' => $saved,
     ], $saved > 0
         ? '购买成功，VIP 立减 ' . $saved . ' 回生点'

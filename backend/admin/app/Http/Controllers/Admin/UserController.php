@@ -86,7 +86,20 @@ class UserController extends Controller
         $notifications = DB::table('notifications')->where('user_id', $id)->orderByDesc('id')->limit(10)->get();
         $avatarUrl = $this->uploadUrl((string)$user->avatar);
 
-        return view('admin.users.show', compact('user', 'stat', 'sources', 'orders', 'notifications', 'avatarUrl'));
+        // 余额视角：累计充值（只算已到账）、最近充值、最近消费
+        $wallet = [
+            'coin' => (int)$user->coin,
+            'recharged' => (float)DB::table('recharge_orders')->where('user_id', $id)->where('status', 1)->sum('amount'),
+            'recharge_count' => DB::table('recharge_orders')->where('user_id', $id)->where('status', 1)->count(),
+            'last_paid_at' => DB::table('recharge_orders')->where('user_id', $id)->where('status', 1)->max('paid_at'),
+            'refund_amount' => (float)DB::table('recharge_orders')->where('user_id', $id)->where('status', 3)->sum('amount'),
+        ];
+        $recharges = DB::table('recharge_orders')->where('user_id', $id)->orderByDesc('id')->limit(8)->get();
+        $coinLogs = DB::table('coin_logs')->where('user_id', $id)->orderByDesc('id')->limit(10)->get();
+
+        return view('admin.users.show', compact(
+            'user', 'stat', 'sources', 'orders', 'notifications', 'avatarUrl', 'wallet', 'recharges', 'coinLogs'
+        ));
     }
 
     public function resetAvatar(Request $request, int $id)
@@ -157,6 +170,48 @@ class UserController extends Controller
         );
         $this->logAction($request, '调整回生点', "用户 #{$id} {$delta} ({$reason})，余额 {$next}");
         return back()->with('ok', '回生点已调整为 ' . $next);
+    }
+
+    /** 余额调整（元）：正数充值，负数扣减，最低到 0 */
+    public function balance(Request $request, int $id)
+    {
+        $user = DB::table('users')->where('id', $id)->first();
+        abort_if(!$user, 404);
+
+        $delta = round((float)$request->input('delta'), 2);
+        $reason = mb_substr(trim((string)$request->input('reason')), 0, 60) ?: '管理员调整';
+        if (abs($delta) < 0.01) {
+            return back()->with('err', '请填写调整金额（正数增加，负数扣减）');
+        }
+        $current = round((float)($user->balance ?? 0), 2);
+        $next = round($current + $delta, 2);
+        if ($next < 0) {
+            return back()->with('err', '调整后余额不能为负（当前 ￥' . number_format($current, 2) . '）');
+        }
+        if ($next > 999999.99) {
+            return back()->with('err', '调整后余额超出上限（999999.99）');
+        }
+
+        DB::transaction(function () use ($id, $next, $delta, $reason, $current) {
+            DB::table('users')->where('id', $id)->update(['balance' => $next]);
+            DB::table('balance_logs')->insert([
+                'user_id' => $id,
+                'type' => 'admin',
+                'title' => mb_substr(($delta > 0 ? '管理员充值 +' : '管理员扣减 -') . number_format(abs($delta), 2) . ' · ' . $reason, 0, 120),
+                'amount' => $delta,
+                'balance' => $next,
+                'created_at' => now(),
+            ]);
+        });
+
+        $this->pushNotify(
+            $id,
+            'coin',
+            $delta > 0 ? '余额到账 ￥' . number_format($delta, 2) : '余额调整 ￥' . number_format($delta, 2),
+            $reason . '，当前余额 ￥' . number_format($next, 2)
+        );
+        $this->logAction($request, '调整余额', "用户 #{$id} {$delta} ({$reason})，余额 {$next}");
+        return back()->with('ok', '余额已调整为 ￥' . number_format($next, 2));
     }
 
     public function ban(Request $request, int $id)

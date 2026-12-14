@@ -366,3 +366,36 @@ textarea { resize: vertical; min-height: 74px; }
     .login-page { padding: 16px; }
     .login-card { padding: 24px 18px; border-radius: 14px; }
 }
+
+/* --- 支付设置 --- */
+.f-sm { flex: 0 1 110px; }
+.f-md { flex: 0 1 150px; }
+.f-lg { flex: 0 1 220px; }
+.f-xl { flex: 1 1 300px; }
+
+.stat-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(140px, 1fr)); gap: 10px; }
+.stat-item { border: 1px solid var(--line); border-radius: 10px; padding: 12px 14px; background: #fbfdff; }
+.stat-label { font-size: 11px; color: var(--faint); }
+.stat-value { font-size: 20px; font-weight: 700; color: var(--ink); margin-top: 4px; letter-spacing: -0.4px; }
+.stat-sub { font-size: 10.5px; color: var(--faint); margin-top: 2px; }
+
+.url-list { display: flex; flex-direction: column; gap: 10px; }
+.url-row { display: flex; align-items: center; gap: 8px; }
+.url-tag { flex: 0 0 62px; font-size: 11px; color: var(--faint); }
+.url-input {
+  flex: 1 1 auto; min-width: 0; font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-size: 11.5px; padding: 8px 10px; border: 1px solid var(--line); border-radius: 8px;
+  background: #fbfdff; color: var(--body);
+}
+.pay-ready { display: inline-flex; align-items: center; gap: 6px; font-size: 11.5px; }
+.pay-ready::before { content: ""; width: 7px; height: 7px; border-radius: 50%; background: #16a34a; }
+.pay-ready.off::before { background: #d97706; }
+.pay-hint-list { margin: 10px 0 0; padding-left: 18px; font-size: 11.5px; color: var(--muted); line-height: 1.9; }
+.pay-hint-list code { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-size: 11px; background: #f1f5fd; padding: 1px 5px; border-radius: 4px; }
+
+/* --- 退款冲正 --- */
+.refund-box { margin-top: 4px; }
+.refund-box summary { cursor: pointer; font-size: 11.5px; color: var(--blue); padding: 4px 0; list-style: none; }
+.refund-box summary::-webkit-details-marker { display: none; }
+.refund-box form { display: flex; align-items: flex-end; gap: 6px; margin-top: 4px; }
+.refund-box .cell-sub { margin-top: 6px; line-height: 1.6; }

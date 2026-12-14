@@ -55,19 +55,6 @@ export function LoginScreen() {
               <Field label="账号" value={account} onChangeText={setAccount} placeholder="用户名或邮箱" />
               <Field label="密码" value={password} onChangeText={setPassword} placeholder="请输入密码" secure />
               <Btn label="登录" onPress={submit} loading={loading} style={{ marginTop: 4 }} />
-              <Press
-                onPress={() => {
-                  setAccount('demo');
-                  setPassword('demo123');
-                  toast.show('已填入演示账号');
-                }}
-                hitSlop={6}
-              >
-                <View style={styles.demo}>
-                  <Ionicons name="information-circle-outline" size={14} color={colors.blueDark} />
-                  <Text style={styles.demoText}>演示账号 demo / demo123</Text>
-                </View>
-              </Press>
             </Glass>
           </FadeIn>
 

@@ -58,11 +58,18 @@
             <div class="form-row">
                 <div class="field" style="flex:2 1 200px;">
                     <label>套餐名称</label>
-                    <input type="text" name="title" placeholder="例如：600 回生点">
+                    <input type="text" name="title" placeholder="例如：600 回生点 / 余额 ￥30">
+                </div>
+                <div class="field f-md">
+                    <label>到账类型</label>
+                    <select name="credit_type">
+                        <option value="coin">回生点</option>
+                        <option value="balance">现金余额</option>
+                    </select>
                 </div>
                 <div class="field" style="flex:0 1 120px;">
-                    <label>回生点</label>
-                    <input type="number" name="coin" value="100" min="1">
+                    <label>回生点（余额套餐填 0）</label>
+                    <input type="number" name="coin" value="100" min="0">
                 </div>
                 <div class="field" style="flex:0 1 110px;">
                     <label>赠送点数</label>
@@ -105,6 +112,11 @@
                         <td>
                             <div class="cell-title">{{ $row->title }}</div>
                             <div class="cell-sub">
+                                @if (($row->credit_type ?? 'coin') === 'balance')
+                                    <span class="badge blue">到账余额</span>
+                                @else
+                                    <span class="badge green">到账回生点</span>
+                                @endif
                                 @if (!empty($row->tag))
                                     <span class="badge amber">{{ $row->tag }}</span>
                                 @endif
@@ -144,7 +156,14 @@
                                         </div>
                                         <div class="field" style="flex:0 1 110px;">
                                             <label>回生点</label>
-                                            <input type="number" name="coin" value="{{ $row->coin }}" min="1">
+                                            <input type="number" name="coin" value="{{ $row->coin }}" min="0">
+                                        </div>
+                                        <div class="field f-md">
+                                            <label>到账类型</label>
+                                            <select name="credit_type">
+                                                <option value="coin" @selected(($row->credit_type ?? 'coin') === 'coin')>回生点</option>
+                                                <option value="balance" @selected(($row->credit_type ?? 'coin') === 'balance')>现金余额</option>
+                                            </select>
                                         </div>
                                         <div class="field" style="flex:0 1 100px;">
                                             <label>赠送</label>

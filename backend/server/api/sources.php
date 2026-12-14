@@ -91,10 +91,16 @@ function api_source_detail(int $id): void
     $item['is_owner'] = $isOwner;
     $item['purchased'] = $isOwner || source_paid_by($viewerId, $id);
     $vipDiscount = vip_discount_percent((int)($viewer['vip_level'] ?? 0));
-    $item['vip_discount'] = (int)$item['price'] > 0 ? $vipDiscount : 0;
-    $item['vip_price'] = $item['vip_discount'] > 0
-        ? max(1, (int)floor((int)$item['price'] * (100 - $vipDiscount) / 100))
-        : (int)$item['price'];
+    if ($item['price_currency'] === 'balance') {
+        // 余额是现金，不参与 VIP 折扣
+        $item['vip_discount'] = 0;
+        $item['vip_price'] = (float)$item['price_balance'];
+    } else {
+        $item['vip_discount'] = (int)$item['price'] > 0 ? $vipDiscount : 0;
+        $item['vip_price'] = $item['vip_discount'] > 0
+            ? max(1, (int)floor((int)$item['price'] * (100 - $vipDiscount) / 100))
+            : (int)$item['price'];
+    }
     json_ok(['source' => $item]);
 }
 
@@ -152,9 +158,16 @@ function api_source_create(): void
             }
         }
     }
+    $priceCurrency = (string)input('price_currency', 'coin') === 'balance' ? 'balance' : 'coin';
+    $priceCoin = $priceCurrency === 'coin' ? max(0, int_input('price')) : 0;
+    $priceBalance = $priceCurrency === 'balance' ? round(max(0, (float)input('price_balance')), 2) : 0;
+    if ($priceCurrency === 'balance' && $priceBalance <= 0) {
+        $priceBalance = 0;
+        $priceCurrency = 'coin';
+    }
     $stmt = db()->prepare(
-        'INSERT INTO sources (user_id, type_id, kind, title, pkg, version, intro, detail, cover, screenshots, file_path, file_name, file_size, price, tags, status, created_at)
-         VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,1,NOW())'
+        'INSERT INTO sources (user_id, type_id, kind, title, pkg, version, intro, detail, cover, screenshots, file_path, file_name, file_size, price, price_currency, price_balance, tags, status, created_at)
+         VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,1,NOW())'
     );
     $stmt->execute([
         (int)$user['id'],
@@ -170,11 +183,15 @@ function api_source_create(): void
         $filePath,
         $_FILES['file']['name'],
         (int)$_FILES['file']['size'],
-        max(0, int_input('price')),
+        $priceCoin,
+        $priceCurrency,
+        $priceBalance,
         mb_substr((string)input('tags'), 0, 100),
     ]);
+    // 必须先取 id：后面的 UPDATE 会重置 lastInsertId
+    $newSourceId = (int)db()->lastInsertId();
     db()->prepare('UPDATE users SET heat = heat + 5 WHERE id = ?')->execute([(int)$user['id']]);
-    json_ok(['id' => (int)db()->lastInsertId()], '发布成功，已进入源码广场');
+    json_ok(['id' => $newSourceId], '发布成功，已进入源码广场');
 }
 
 function api_source_update(int $id): void
@@ -189,16 +206,25 @@ function api_source_update(int $id): void
     if ((int)$row['user_id'] !== (int)$user['id']) {
         json_fail('只能编辑自己发布的源码', 403, 403);
     }
-    db()->prepare('UPDATE sources SET title=?, intro=?, detail=?, type_id=?, version=?, tags=?, updated_at=NOW() WHERE id=?')
-        ->execute([
-            mb_substr((string)input('title', $row['title']), 0, 60),
-            mb_substr((string)input('intro', $row['intro']), 0, 180),
-            (string)input('detail', $row['detail']),
-            int_input('type_id', (int)$row['type_id']),
-            mb_substr((string)input('version', $row['version']), 0, 20),
-            mb_substr((string)input('tags', $row['tags']), 0, 100),
-            $id,
-        ]);
+    $priceCurrency = (string)input('price_currency', $row['price_currency'] ?? 'coin') === 'balance' ? 'balance' : 'coin';
+    $priceCoin = $priceCurrency === 'coin' ? max(0, int_input('price', (int)$row['price'])) : 0;
+    $priceBalance = $priceCurrency === 'balance'
+        ? round(max(0, (float)input('price_balance', $row['price_balance'] ?? 0)), 2)
+        : 0;
+    db()->prepare(
+        'UPDATE sources SET title=?, intro=?, detail=?, type_id=?, version=?, tags=?, price=?, price_currency=?, price_balance=?, updated_at=NOW() WHERE id=?'
+    )->execute([
+        mb_substr((string)input('title', $row['title']), 0, 60),
+        mb_substr((string)input('intro', $row['intro']), 0, 180),
+        (string)input('detail', $row['detail']),
+        int_input('type_id', (int)$row['type_id']),
+        mb_substr((string)input('version', $row['version']), 0, 20),
+        mb_substr((string)input('tags', $row['tags']), 0, 100),
+        $priceCoin,
+        $priceCurrency,
+        $priceBalance,
+        $id,
+    ]);
     json_ok(null, '已保存修改');
 }
 
@@ -228,7 +254,9 @@ function api_source_download(int $id): void
     }
     $user = current_user();
     $viewerId = (int)($user['id'] ?? 0);
-    if ((int)$row['price'] > 0 && $viewerId !== (int)$row['user_id'] && !source_paid_by($viewerId, $id)) {
+    $isBalance = ($row['price_currency'] ?? 'coin') === 'balance';
+    $needPay = $isBalance ? (float)$row['price_balance'] > 0 : (int)$row['price'] > 0;
+    if ($needPay && $viewerId !== (int)$row['user_id'] && !source_paid_by($viewerId, $id)) {
         json_fail('请先购买该源码', 403, 403);
     }
     db()->prepare('UPDATE sources SET download_count = download_count + 1 WHERE id = ?')->execute([$id]);

@@ -2,7 +2,7 @@ import { Ionicons } from '@expo/vector-icons';
 import { useFocusEffect, useNavigation } from '@react-navigation/native';
 import { NativeStackNavigationProp } from '@react-navigation/native-stack';
 import { LinearGradient } from 'expo-linear-gradient';
-import React, { useCallback, useMemo, useState } from 'react';
+import React, { useCallback, useMemo, useRef, useState } from 'react';
 import {
   ActivityIndicator,
   Modal,
@@ -18,6 +18,7 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Api, ApiError, RechargeConfig, RechargeOrder } from '../api';
 import { useAuth } from '../auth';
 import { RootStackParamList } from '../navigation';
+import { PAY_SUPPORTED, openCheckout, payPlatformHint, payStatus, retryPay } from '../pay';
 import { colors, radius, shadow } from '../theme';
 import { useTheme } from '../theme-mode';
 import { Btn, Empty, FadeIn, Loader, Press, TopBar, useToast } from '../ui';
@@ -48,8 +49,11 @@ export function RechargeScreen() {
   const [packageId, setPackageId] = useState(0);
   const [custom, setCustom] = useState('');
   const [payMethod, setPayMethod] = useState('');
+  const [creditType, setCreditType] = useState<'coin' | 'balance'>('coin');
   const [submitting, setSubmitting] = useState(false);
+  const [syncing, setSyncing] = useState(false);
   const [result, setResult] = useState<RechargeOrder | null>(null);
+  const aliveRef = useRef(true);
 
   const load = useCallback(async () => {
     try {
@@ -70,13 +74,22 @@ export function RechargeScreen() {
 
   useFocusEffect(
     useCallback(() => {
+      aliveRef.current = true;
       load();
+      return () => {
+        aliveRef.current = false;
+      };
     }, [load]),
   );
 
+  const packages = useMemo(
+    () => (config?.packages ?? []).filter((item) => item.credit_type === creditType),
+    [config, creditType],
+  );
+
   const activePackage = useMemo(
-    () => config?.packages.find((item) => item.id === packageId) || null,
-    [config, packageId],
+    () => packages.find((item) => item.id === packageId) || null,
+    [packages, packageId],
   );
 
   const customAmount = useMemo(() => {
@@ -86,7 +99,14 @@ export function RechargeScreen() {
 
   const ratio = config?.ratio ?? 5;
   const payAmount = activePackage ? Number(activePackage.price) : customAmount;
-  const previewCoin = activePackage ? activePackage.total_coin : Math.floor(customAmount * ratio);
+  const previewCoin =
+    creditType === 'balance'
+      ? activePackage
+        ? Number(activePackage.balance_amount)
+        : customAmount
+      : activePackage
+        ? activePackage.total_coin
+        : Math.floor(customAmount * ratio);
   const canSubmit = !submitting && payAmount > 0 && (activePackage !== null || previewCoin > 0);
 
   const pickPackage = (id: number) => {
@@ -98,6 +118,51 @@ export function RechargeScreen() {
     setCustom(value.replace(/[^\d.]/g, '').slice(0, 8));
     setPackageId(0);
   };
+
+  const pickCreditType = (value: 'coin' | 'balance') => {
+    setCreditType(value);
+    setPackageId(0);
+    setCustom('');
+  };
+
+  const syncOrders = useCallback(async () => {
+    const list = await Api.rechargeOrders();
+    setOrders(list.list);
+    if (user) applyUser({ ...user, coin: list.coin });
+    return list;
+  }, [applyUser, user]);
+
+  /** 收银台返回后轮询到账：最多等 90 秒，回调通常几秒内到 */
+  const waitPaid = useCallback(
+    async (orderNo: string) => {
+      const deadline = Date.now() + 90000;
+      setSyncing(true);
+      try {
+        while (aliveRef.current && Date.now() < deadline) {
+          await new Promise((resolve) => setTimeout(resolve, 2500));
+          if (!aliveRef.current) break;
+          try {
+            const data = await payStatus(orderNo);
+            setOrders((prev) => prev.map((item) => (item.order_no === orderNo ? data.order : item)));
+            if (user) applyUser({ ...user, coin: data.coin });
+            if (data.order.status !== 0) {
+              setResult(data.order);
+              if (data.order.status === 1) {
+                toast.show(`充值成功，回生点 +${data.order.total_coin}`);
+              }
+              return data.order;
+            }
+          } catch {
+            // 单次查询失败继续等，回调可能还在路上
+          }
+        }
+        return null;
+      } finally {
+        setSyncing(false);
+      }
+    },
+    [applyUser, toast, user],
+  );
 
   const submit = async () => {
     if (!user) return navigation.navigate('Login');
@@ -116,22 +181,58 @@ export function RechargeScreen() {
         package_id: activePackage ? activePackage.id : undefined,
         amount: activePackage ? undefined : customAmount,
         pay_method: payMethod,
+        credit_type: activePackage ? activePackage.credit_type : creditType,
       });
       setResult(data.order);
-      await refresh();
-      Api.rechargeOrders()
-        .then((list) => {
-          setOrders(list.list);
-          if (user) applyUser({ ...user, coin: list.coin });
-        })
-        .catch(() => undefined);
+      await syncOrders().catch(() => undefined);
       if (data.order.status === 1) {
         toast.show(`充值成功，回生点 +${data.order.total_coin}`);
+        return;
+      }
+      if (data.pay_url) {
+        if (!PAY_SUPPORTED) {
+          toast.show(payPlatformHint());
+          return;
+        }
+        await openCheckout(data.pay_url);
+        await waitPaid(data.order.order_no);
       }
     } catch (error) {
       toast.show(error instanceof ApiError ? error.message : '下单失败，请稍后再试');
     } finally {
       setSubmitting(false);
+    }
+  };
+
+  /** 待支付订单重新打开收银台 */
+  const retry = async (order: RechargeOrder) => {
+    if (!PAY_SUPPORTED) return toast.show(payPlatformHint());
+    try {
+      const data = await retryPay(order.order_no);
+      await openCheckout(data.pay_url);
+      await waitPaid(order.order_no);
+    } catch (error) {
+      toast.show(error instanceof ApiError ? error.message : '无法打开收银台');
+    }
+  };
+
+  /** 手动刷新单笔订单状态 */
+  const checkNow = async (order: RechargeOrder) => {
+    setSyncing(true);
+    try {
+      const data = await payStatus(order.order_no);
+      setResult(data.order);
+      setOrders((prev) => prev.map((item) => (item.order_no === order.order_no ? data.order : item)));
+      if (user) applyUser({ ...user, coin: data.coin });
+      if (data.order.status === 1) {
+        toast.show(`充值成功，回生点 +${data.order.total_coin}`);
+      } else if (data.order.status === 0) {
+        toast.show('暂未收到支付结果，请稍后再试');
+      }
+    } catch (error) {
+      toast.show(error instanceof ApiError ? error.message : '查询失败');
+    } finally {
+      setSyncing(false);
     }
   };
 
@@ -200,10 +301,10 @@ export function RechargeScreen() {
                 style={styles.hero}
               >
                 <View style={styles.heroGlow} />
-                <Text style={styles.heroLabel}>当前回生点</Text>
-                <Text style={styles.heroValue}>{formatCount(user?.coin ?? 0)}</Text>
+                <Text style={styles.heroLabel}>当前余额</Text>
+                <Text style={styles.heroValue}>￥{Number(user?.balance ?? 0).toFixed(2)}</Text>
                 <Text style={styles.heroHint}>
-                  {user ? `1 元 = ${ratio} 回生点 · 充值后可用于全站消费` : '登录后即可充值回生点'}
+                  回生点 {formatCount(user?.coin ?? 0)} · 1 元 = {ratio} 回生点
                 </Text>
               </LinearGradient>
             </FadeIn>
@@ -233,38 +334,74 @@ export function RechargeScreen() {
 
             {config.packages.length > 0 ? (
               <FadeIn delay={60}>
-                <Text style={[styles.sectionTitle, { color: t.text }]}>选择套餐</Text>
-                <View style={styles.grid}>
-                  {config.packages.map((item) => {
-                    const on = item.id === packageId;
+                <Text style={[styles.sectionTitle, { color: t.text }]}>充值到</Text>
+                <View style={[styles.typeSwitch, { backgroundColor: t.sunken, borderRadius: t.radius.control }]}>
+                  {([
+                    { key: 'coin' as const, label: '回生点' },
+                    { key: 'balance' as const, label: '现金余额' },
+                  ]).map((item) => {
+                    const on = creditType === item.key;
                     return (
-                      <Press key={item.id} onPress={() => pickPackage(item.id)} style={styles.gridCell}>
+                      <Press key={item.key} onPress={() => pickCreditType(item.key)} style={{ flex: 1 }}>
                         <View
                           style={[
-                            styles.packageCard,
-                            cardChrome,
-                            on ? { borderWidth: 1.5, borderColor: t.accent, backgroundColor: soft ? t.card : '#f5f9ff' } : null,
+                            styles.typeCell,
+                            { backgroundColor: on ? t.card : 'transparent', borderRadius: t.radius.control },
                             on && soft ? t.cardShadow : null,
                           ]}
                         >
-                          {item.tag || item.hot ? (
-                            <View style={[styles.tag, { backgroundColor: on ? t.accent : '#fdf0d9' }]}>
-                              <Text style={[styles.tagText, { color: on ? colors.white : '#b45309' }]}>
-                                {item.tag || '推荐'}
-                              </Text>
-                            </View>
-                          ) : null}
-                          <Text style={[styles.pkgCoin, { color: t.text }]}>{formatCount(item.total_coin)}</Text>
-                          <Text style={[styles.pkgUnit, { color: t.faint }]}>回生点</Text>
-                          {item.bonus > 0 ? (
-                            <Text style={styles.bonusText}>含赠送 {item.bonus}</Text>
-                          ) : null}
-                          <Text style={[styles.pkgPrice, { color: t.accent }]}>￥{item.price}</Text>
+                          <Text style={[styles.typeText, { color: on ? t.text : t.faint }]}>{item.label}</Text>
                         </View>
                       </Press>
                     );
                   })}
                 </View>
+
+                <Text style={[styles.sectionTitle, { color: t.text }]}>选择套餐</Text>
+                {packages.length === 0 ? (
+                  <View style={[styles.noteCard, cardChrome]}>
+                    <Text style={[styles.noteText, { color: t.muted }]}>
+                      暂时没有{creditType === 'balance' ? '余额' : '回生点'}套餐，可直接在下方输入金额。
+                    </Text>
+                  </View>
+                ) : (
+                  <View style={styles.grid}>
+                    {packages.map((item) => {
+                      const on = item.id === packageId;
+                      const isBalance = item.credit_type === 'balance';
+                      return (
+                        <Press key={item.id} onPress={() => pickPackage(item.id)} style={styles.gridCell}>
+                          <View
+                            style={[
+                              styles.packageCard,
+                              cardChrome,
+                              on
+                                ? { borderWidth: 1.5, borderColor: t.accent, backgroundColor: soft ? t.card : '#f5f9ff' }
+                                : null,
+                              on && soft ? t.cardShadow : null,
+                            ]}
+                          >
+                            {item.tag || item.hot ? (
+                              <View style={[styles.tag, { backgroundColor: on ? t.accent : '#fdf0d9' }]}>
+                                <Text style={[styles.tagText, { color: on ? colors.white : '#b45309' }]}>
+                                  {item.tag || '推荐'}
+                                </Text>
+                              </View>
+                            ) : null}
+                            <Text style={[styles.pkgCoin, { color: t.text }]}>
+                              {isBalance ? `￥${item.balance_amount}` : formatCount(item.total_coin)}
+                            </Text>
+                            <Text style={[styles.pkgUnit, { color: t.faint }]}>{isBalance ? '余额' : '回生点'}</Text>
+                            {!isBalance && item.bonus > 0 ? (
+                              <Text style={styles.bonusText}>含赠送 {item.bonus}</Text>
+                            ) : null}
+                            <Text style={[styles.pkgPrice, { color: t.accent }]}>￥{item.price}</Text>
+                          </View>
+                        </Press>
+                      );
+                    })}
+                  </View>
+                )}
               </FadeIn>
             ) : null}
 
@@ -307,7 +444,13 @@ export function RechargeScreen() {
                 <Text style={[styles.customHint, { color: t.faint }]}>
                   {activePackage
                     ? '当前已选套餐，输入金额会自动切换为自定义充值'
-                    : `可得约 ${Math.floor(customAmount * ratio)} 回生点`}
+                    : creditType === 'balance'
+                      ? customAmount > 0
+                        ? `到账 ￥${customAmount.toFixed(2)} 余额`
+                        : '余额可用于购买按余额定价的内容'
+                      : customAmount > 0
+                        ? `可得约 ${Math.floor(customAmount * ratio)} 回生点`
+                        : '输入金额后按 1 元 = ' + ratio + ' 回生点换算'}
                 </Text>
               </View>
             </FadeIn>
@@ -405,9 +548,16 @@ export function RechargeScreen() {
                             <Text style={styles.recordCoin}>+{item.total_coin}</Text>
                             <Text style={[styles.recordPrice, { color: t.faint }]}>￥{item.amount}</Text>
                             {item.status === 0 ? (
-                              <Press onPress={() => cancelOrder(item)} hitSlop={6}>
-                                <Text style={[styles.cancelText, { color: t.danger }]}>取消</Text>
-                              </Press>
+                              <View style={styles.recordActions}>
+                                {PAY_SUPPORTED ? (
+                                  <Press onPress={() => retry(item)} hitSlop={6}>
+                                    <Text style={[styles.cancelText, { color: t.accent }]}>去支付</Text>
+                                  </Press>
+                                ) : null}
+                                <Press onPress={() => cancelOrder(item)} hitSlop={6}>
+                                  <Text style={[styles.cancelText, { color: t.danger }]}>取消</Text>
+                                </Press>
+                              </View>
                             ) : null}
                           </View>
                         </View>
@@ -442,7 +592,11 @@ export function RechargeScreen() {
                 ￥{payAmount > 0 ? payAmount.toFixed(2) : '0.00'}
               </Text>
               <Text style={[styles.bottomCoin, { color: t.faint }]}>
-                {previewCoin > 0 ? `到账 ${formatCount(previewCoin)} 回生点` : '选择套餐或输入金额'}
+                {previewCoin > 0
+                  ? creditType === 'balance'
+                    ? `到账 ￥${previewCoin.toFixed(2)}`
+                    : `到账 ${formatCount(previewCoin)} 回生点`
+                  : '选择套餐或输入金额'}
               </Text>
             </View>
             <Text style={[styles.bottomHint, { color: t.faint }]} numberOfLines={1}>
@@ -481,8 +635,14 @@ export function RechargeScreen() {
             </Text>
             <Text style={[styles.resultDesc, { color: t.muted }]}>
               {result?.status === 1
-                ? `回生点 +${result?.total_coin}，已到账`
-                : '支付通道正在接入，客服确认收款后回生点会自动到账，可在下方联系客服'}
+                ? result.credit_type === 'balance'
+                  ? `余额 +￥${result.balance_amount}，已到账`
+                  : `回生点 +${result?.total_coin}，已到账`
+                : result?.status === 2
+                  ? '订单已关闭，可返回重新发起充值'
+                  : result?.status === 3
+                    ? '该订单已退款，款项已冲正'
+                    : `完成支付后自动到账，通常几秒内。订单 ${config?.pay_expire_minutes ?? 30} 分钟内有效。`}
             </Text>
             <View style={[styles.resultInfo, { backgroundColor: t.sunken }]}>
               <View style={styles.resultRow}>
@@ -511,19 +671,35 @@ export function RechargeScreen() {
             </View>
             {result?.status === 1 ? (
               <Btn label="完成" onPress={() => setResult(null)} style={{ marginTop: 16 }} />
-            ) : (
+            ) : result?.status === 0 ? (
               <>
+                {PAY_SUPPORTED && result && (result.pay_type || result.pay_method) !== 'manual' ? (
+                  <Btn
+                    label={syncing ? '等待支付结果…' : '重新打开收银台'}
+                    onPress={() => result && retry(result)}
+                    loading={syncing}
+                    style={{ marginTop: 16 }}
+                  />
+                ) : (
+                  <Btn
+                    label="联系客服确认到账"
+                    icon="headset-outline"
+                    onPress={() => {
+                      setResult(null);
+                      navigation.navigate('CustomerService');
+                    }}
+                    style={{ marginTop: 16 }}
+                  />
+                )}
                 <Btn
-                  label="联系客服确认到账"
-                  icon="headset-outline"
-                  onPress={() => {
-                    setResult(null);
-                    navigation.navigate('CustomerService');
-                  }}
-                  style={{ marginTop: 16 }}
+                  label="我已支付，刷新状态"
+                  variant="ghost"
+                  onPress={() => result && checkNow(result)}
+                  style={{ marginTop: 10 }}
                 />
-                <Btn label="我知道了" variant="ghost" onPress={() => setResult(null)} style={{ marginTop: 10 }} />
               </>
+            ) : (
+              <Btn label="知道了" onPress={() => setResult(null)} style={{ marginTop: 16 }} />
             )}
           </View>
         </View>
@@ -559,6 +735,9 @@ const styles = StyleSheet.create({
   noteText: { flex: 1, fontSize: 11.5, lineHeight: 17 },
 
   sectionTitle: { fontSize: 13.5, fontWeight: '700', marginTop: 20, marginBottom: 10 },
+  typeSwitch: { flexDirection: 'row', padding: 3, gap: 3 },
+  typeCell: { alignItems: 'center', paddingVertical: 9 },
+  typeText: { fontSize: 12.5, fontWeight: '700' },
   grid: { flexDirection: 'row', flexWrap: 'wrap', gap: 10 },
   gridCell: { width: '48%' },
   packageCard: { padding: 14, alignItems: 'flex-start', minHeight: 116 },
@@ -605,6 +784,7 @@ const styles = StyleSheet.create({
   recordMeta: { fontSize: 10, marginTop: 4 },
   recordCoin: { fontSize: 14, fontWeight: '800', color: '#047857' },
   recordPrice: { fontSize: 10 },
+  recordActions: { flexDirection: 'row', alignItems: 'center', gap: 8 },
   cancelText: { fontSize: 10.5, fontWeight: '700' },
   emptyRecord: { padding: 20, alignItems: 'center' },
   emptyRecordText: { fontSize: 12 },

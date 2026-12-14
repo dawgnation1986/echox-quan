@@ -42,3 +42,5 @@ backend/admin/storage/framework/sessions/*
 backend/admin/storage/framework/views/*
 backend/admin/bootstrap/cache/*.php
 backend/admin/public/releases/*.apk
+backend/web.html.gz
+.workbuddy/

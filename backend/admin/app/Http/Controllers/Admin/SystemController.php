@@ -181,6 +181,7 @@ class SystemController extends Controller
             'goods' => '商城商品',
             'orders' => '订单管理',
             'recharge' => '充值套餐与订单',
+            'pay' => '支付设置',
             'releases' => '版本发布',
             'settings' => '更新与镜像',
             'admins' => '管理员与权限组',

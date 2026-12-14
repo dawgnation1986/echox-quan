@@ -1,0 +1,116 @@
+:root {
+  --pay-bg: #f4f7fb;
+  --pay-card: #ffffff;
+  --pay-ink: #0f172a;
+  --pay-muted: #64748b;
+  --pay-line: #e2e8f0;
+  --pay-blue: #2563eb;
+  --pay-blue-dark: #1d4ed8;
+}
+
+* { box-sizing: border-box; }
+
+body {
+  margin: 0;
+  min-height: 100vh;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 24px 18px;
+  background: var(--pay-bg);
+  color: var(--pay-ink);
+  font-family: -apple-system, BlinkMacSystemFont, "PingFang SC", "Microsoft YaHei", sans-serif;
+  -webkit-font-smoothing: antialiased;
+}
+
+.pay-card {
+  width: 100%;
+  max-width: 400px;
+  background: var(--pay-card);
+  border: 1px solid var(--pay-line);
+  border-radius: 20px;
+  padding: 30px 24px 26px;
+  text-align: center;
+}
+
+.pay-badge {
+  display: inline-block;
+  font-size: 10px;
+  letter-spacing: 2px;
+  font-weight: 600;
+  color: var(--pay-blue);
+  background: #eef4ff;
+  border-radius: 999px;
+  padding: 4px 10px;
+}
+
+.pay-card h1 {
+  font-size: 19px;
+  font-weight: 600;
+  margin: 16px 0 8px;
+}
+
+.pay-main {
+  font-size: 14px;
+  line-height: 1.6;
+  margin: 0;
+  color: var(--pay-ink);
+}
+
+.pay-sub {
+  font-size: 12.5px;
+  line-height: 1.7;
+  margin: 10px 0 0;
+  color: var(--pay-muted);
+}
+
+.pay-btn {
+  display: block;
+  width: 100%;
+  margin-top: 22px;
+  height: 46px;
+  border: 0;
+  border-radius: 999px;
+  background: var(--pay-blue);
+  color: #ffffff;
+  font-size: 15px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.pay-btn:active { background: var(--pay-blue-dark); }
+
+.pay-dots {
+  display: flex;
+  justify-content: center;
+  gap: 6px;
+  margin-top: 20px;
+}
+
+.pay-dots span {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--pay-blue);
+  opacity: 0.35;
+  animation: pay-pulse 1.1s infinite ease-in-out;
+}
+
+.pay-dots span:nth-child(2) { animation-delay: 0.15s; }
+.pay-dots span:nth-child(3) { animation-delay: 0.3s; }
+
+@keyframes pay-pulse {
+  0%, 100% { opacity: 0.25; transform: translateY(0); }
+  50% { opacity: 1; transform: translateY(-2px); }
+}
+
+@media (prefers-color-scheme: dark) {
+  :root {
+    --pay-bg: #0b1220;
+    --pay-card: #131c2e;
+    --pay-ink: #e8eef8;
+    --pay-muted: #8fa0b8;
+    --pay-line: #24314a;
+  }
+  .pay-badge { background: #1b2b49; color: #93b4f7; }
+}

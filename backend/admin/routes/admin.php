@@ -5,6 +5,7 @@ use App\Http\Controllers\Admin\CategoryController;
 use App\Http\Controllers\Admin\CommentController;
 use App\Http\Controllers\Admin\ContentController;
 use App\Http\Controllers\Admin\DashboardController;
+use App\Http\Controllers\Admin\PayController;
 use App\Http\Controllers\Admin\RechargeController;
 use App\Http\Controllers\Admin\ServiceController;
 use App\Http\Controllers\Admin\ShopController;
@@ -25,6 +26,7 @@ Route::prefix('admin')->middleware('admin.auth')->name('admin.')->group(function
     Route::get('/users/{id}', [UserController::class, 'show'])->name('users.show')->whereNumber('id');
     Route::post('/users/{id}', [UserController::class, 'update'])->name('users.update')->whereNumber('id');
     Route::post('/users/{id}/coin', [UserController::class, 'coin'])->name('users.coin')->whereNumber('id');
+    Route::post('/users/{id}/balance', [UserController::class, 'balance'])->name('users.balance')->whereNumber('id');
     Route::post('/users/{id}/ban', [UserController::class, 'ban'])->name('users.ban')->whereNumber('id');
     Route::post('/users/{id}/password', [UserController::class, 'resetPassword'])->name('users.password')->whereNumber('id');
     Route::post('/users/{id}/avatar', [UserController::class, 'resetAvatar'])->name('users.avatar')->whereNumber('id');
@@ -82,6 +84,11 @@ Route::prefix('admin')->middleware('admin.auth')->name('admin.')->group(function
     Route::get('/recharge/orders', [RechargeController::class, 'orders'])->name('recharge.orders');
     Route::post('/recharge/orders/{id}/paid', [RechargeController::class, 'orderPaid'])->name('recharge.orders.paid')->whereNumber('id');
     Route::post('/recharge/orders/{id}/cancel', [RechargeController::class, 'orderCancel'])->name('recharge.orders.cancel')->whereNumber('id');
+    Route::post('/recharge/orders/{id}/refund', [RechargeController::class, 'orderRefund'])->name('recharge.orders.refund')->whereNumber('id');
+
+    Route::get('/pay', [PayController::class, 'index'])->name('pay');
+    Route::post('/pay', [PayController::class, 'save'])->name('pay.save');
+    Route::post('/pay/probe', [PayController::class, 'probe'])->name('pay.probe');
 
     Route::get('/releases', [SystemController::class, 'releases'])->name('releases');
     Route::post('/releases', [SystemController::class, 'releaseStore'])->name('releases.store');

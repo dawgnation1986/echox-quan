@@ -245,14 +245,21 @@ export function ProfileScreen() {
               <View style={[styles.coinCard, cardChrome, soft ? t.cardShadow : null]}>
                 <View style={{ flex: 1 }}>
                   <View style={styles.coinHead}>
-                    <Text style={[styles.coinLabel, { color: t.muted }]}>回生点余额</Text>
+                    <Text style={[styles.coinLabel, { color: t.muted }]}>我的钱包</Text>
                     <Ionicons name="chevron-forward" size={13} color={t.faint} />
                   </View>
-                  <Text style={[styles.coinValue, { color: t.text }]}>{formatCount(user.coin)}</Text>
+                  <View style={styles.coinValueRow}>
+                    <Text style={[styles.coinValue, { color: t.text }]}>
+                      ￥{Number(user.balance ?? 0).toFixed(2)}
+                    </Text>
+                    <Text style={[styles.coinSecondary, { color: t.muted }]}>
+                      {formatCount(user.coin)} 回生点
+                    </Text>
+                  </View>
                   <Text style={[styles.coinHint, { color: t.faint }]}>
                     {user.signed_today
                       ? `已连续签到 ${user.sign_streak ?? 1} 天`
-                      : '每日签到可得 5-15 回生点'}
+                      : '余额可购内容，回生点可签到获得'}
                   </Text>
                 </View>
                 <View style={styles.coinActions}>
@@ -467,6 +474,8 @@ const styles = StyleSheet.create({
   coinHead: { flexDirection: 'row', alignItems: 'center', gap: 4 },
   coinLabel: { fontSize: 11, color: colors.muted },
   coinValue: { fontSize: 26, fontWeight: '700', color: colors.ink, marginTop: 2, letterSpacing: -0.5 },
+  coinValueRow: { flexDirection: 'row', alignItems: 'baseline', gap: 8 },
+  coinSecondary: { fontSize: 12, fontWeight: '600' },
   coinHint: { fontSize: 10.5, color: colors.faint, marginTop: 3 },
   coinActions: { flexDirection: 'row', alignItems: 'center', gap: 8 },
   rechargeBtn: { paddingHorizontal: 14, paddingVertical: 8, backgroundColor: '#eef4ff' },
