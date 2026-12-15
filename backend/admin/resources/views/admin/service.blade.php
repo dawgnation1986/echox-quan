@@ -1,7 +1,7 @@
 @extends('admin.layout')
 
 @section('title', '客服工作台')
-@section('subtitle', '按订单隔离会话 · 客服账号在「用户管理」里创建')
+@section('subtitle', '按订单隔离会话 · 客服账号在「客服列表」里管理，可以直接登录后台')
 
 @section('content')
     <style>
@@ -450,9 +450,9 @@
                             @endif
                         </div>
                     @empty
-                        <div class="svc-empty-block">还没有客服账号，先去「用户管理」创建一个。</div>
+                        <div class="svc-empty-block">还没有客服账号，去「客服列表」新增一个。</div>
                     @endforelse
-                    <a class="svc-link-btn" href="/admin/users">+ 到用户管理创建客服账号</a>
+                    <a class="svc-link-btn" href="/admin/service/accounts">+ 管理客服账号 / 客服列表</a>
                     <div class="svc-side-note">打开某条会话时，「接待本会话」只改这一条会话的接待客服并给这位用户发一条交接提示；在会话列表页切换时改的是默认接待，只对之后新进来的会话生效。被切换到的客服会一直留在列表里，随时能切回。</div>
                 </div>
             </div>

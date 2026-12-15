@@ -356,7 +356,7 @@ export type User = {
   heat: number;
   vip_level: number;
   vip_label: string;
-  role?: 'user' | 'admin' | 'super';
+  role?: 'user' | 'admin' | 'super' | 'service';
   role_label?: string;
   email?: string;
   created_at?: string;

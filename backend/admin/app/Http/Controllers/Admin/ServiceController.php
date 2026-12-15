@@ -3,6 +3,7 @@
 namespace App\Http\Controllers\Admin;
 
 use App\Http\Controllers\Admin\Concerns\AdminOps;
+use App\Http\Controllers\Admin\Concerns\BackendAccounts;
 use App\Http\Controllers\Controller;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
@@ -10,6 +11,7 @@ use Illuminate\Support\Facades\DB;
 class ServiceController extends Controller
 {
     use AdminOps;
+    use BackendAccounts;
 
     /** 当前接待客服账号 */
     private function serviceUserId(): int
@@ -143,6 +145,37 @@ class ServiceController extends Controller
             'keyword',
             'pendingCount'
         ));
+    }
+
+    /** 客服列表：单独一页管理所有客服账号与后台登录状态 */
+    public function accountIndex(Request $request)
+    {
+        $currentId = $this->serviceUserId();
+        $ids = $this->serviceAccountIds();
+        $roleNames = DB::table('admin_roles')->pluck('name', 'code')->all();
+        $accounts = [];
+        if ($ids) {
+            $users = DB::table('users')->whereIn('id', $ids)->orderBy('id')->get();
+            $admins = DB::table('admin_users')->whereIn('user_id', $ids)->get()->keyBy('user_id');
+            foreach ($users as $u) {
+                $uid = (int)$u->id;
+                $adm = $admins[$uid] ?? null;
+                $accounts[] = (object)[
+                    'id' => $uid,
+                    'username' => (string)$u->username,
+                    'nickname' => (string)($u->nickname ?: $u->username),
+                    'avatar_url' => $this->uploadUrl((string)$u->avatar),
+                    'created_at' => (string)($u->created_at ?? ''),
+                    'is_current' => $uid === $currentId,
+                    'can_login' => $this->backendRoleForUser($u) !== null && (!$adm || (int)$adm->status === 1),
+                    'backend_username' => $adm ? (string)$adm->username : '',
+                    'backend_role_name' => $adm ? (string)($roleNames[$adm->role] ?? $adm->role) : '',
+                    'backend_disabled' => $adm && (int)$adm->status !== 1,
+                    'backend_last_login' => $adm ? (string)($adm->last_login ?? '') : '',
+                ];
+            }
+        }
+        return view('admin.service_accounts', compact('accounts', 'currentId'));
     }
 
     /** 工作台轮询：只返回新消息和未读数，前端直接追加，不用整页刷新 */
@@ -411,8 +444,12 @@ class ServiceController extends Controller
         if ($this->serviceUserId() <= 0) {
             $this->configSet('service_user_id', (string)$id);
         }
+        $user = DB::table('users')->where('id', $id)->first();
+        if ($user) {
+            $this->ensureBackendAccount($user);
+        }
         $this->logAction($request, '新增客服账号', $username);
-        return back()->with('ok', '客服账号已创建，可继续为该账号分配接待');
+        return back()->with('ok', '客服账号已创建，可直接用这个账号密码登录后台（客服权限组）');
     }
 
     /** 把已有用户设为客服账号（用户管理里的「设为客服」） */
@@ -428,8 +465,30 @@ class ServiceController extends Controller
         if ($this->serviceUserId() <= 0) {
             $this->configSet('service_user_id', (string)$id);
         }
+        $this->ensureBackendAccount($user);
         $this->logAction($request, '设为客服账号', '#' . $id);
-        return back()->with('ok', '已把「' . ($user->nickname ?: $user->username) . '」设为客服账号');
+        return back()->with('ok', '已把「' . ($user->nickname ?: $user->username) . '」设为客服账号，现在可以用它登录后台');
+    }
+
+    /** 从选人弹层把已有用户设为客服 */
+    public function accountAttachExisting(Request $request)
+    {
+        $ids = array_filter(array_map('intval', explode(',', (string)$request->input('user_ids', ''))));
+        $id = (int)($ids[0] ?? 0);
+        $user = $id > 0 ? DB::table('users')->where('id', $id)->first() : null;
+        if (!$user) {
+            return back()->with('err', '请先选一个要设为客服的用户');
+        }
+        $list = $this->serviceAccountIds();
+        $list[] = $id;
+        $this->configSet('service_accounts', implode(',', array_values(array_unique($list))));
+        if ($this->serviceUserId() <= 0) {
+            $this->configSet('service_user_id', (string)$id);
+        }
+        $this->ensureBackendAccount($user);
+        $this->logAction($request, '设为客服账号', '#' . $id);
+        return redirect('/admin/service/accounts')
+            ->with('ok', '已把「' . ($user->nickname ?: $user->username) . '」设为客服账号，可在后台登录页用它的账号密码登录');
     }
 
     /** 取消客服身份，不影响该用户正常使用 APP */
@@ -441,6 +500,7 @@ class ServiceController extends Controller
         if ((int)$this->configGet('service_user_id', '0') === $id) {
             $this->configSet('service_user_id', (string)($ids[0] ?? 0));
         }
+        $this->revokeBackendAccount($id);
         $this->logAction($request, '取消客服账号', '#' . $id);
         return back()->with('ok', '已取消该用户的客服身份');
     }
@@ -454,6 +514,7 @@ class ServiceController extends Controller
         if ($this->serviceUserId() === $id) {
             $this->configSet('service_user_id', (string)($ids[0] ?? 0));
         }
+        $this->revokeBackendAccount($id);
         $this->logAction($request, '移除客服账号', '#' . $id);
         return back()->with('ok', '已移出客服列表');
     }

@@ -9,6 +9,10 @@ class DashboardController extends Controller
 {
     public function index()
     {
+        $admin = DB::table('admin_users')->where('id', (int)session('admin_id'))->first();
+        if ($admin && (string)$admin->role === 'service') {
+            return redirect('/admin/service');
+        }
         $count = fn(string $table) => DB::table($table)->count();
         $today = date('Y-m-d');
 

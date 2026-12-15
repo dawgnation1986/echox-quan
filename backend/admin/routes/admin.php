@@ -67,10 +67,12 @@ Route::prefix('admin')->middleware('admin.auth')->name('admin.')->group(function
     Route::post('/feedbacks/{id}/reply', [ContentController::class, 'feedbackReply'])->name('feedbacks.reply')->whereNumber('id');
 
     Route::get('/service', [ServiceController::class, 'index'])->name('service');
+    Route::get('/service/accounts', [ServiceController::class, 'accountIndex'])->name('service.accounts');
+    Route::post('/service/accounts', [ServiceController::class, 'accountStore'])->name('service.accounts.store');
+    Route::post('/service/accounts/attach', [ServiceController::class, 'accountAttachExisting'])->name('service.accounts.attach');
     Route::get('/service/feed', [ServiceController::class, 'feed'])->name('service.feed');
     Route::post('/service/reply', [ServiceController::class, 'reply'])->name('service.reply');
     Route::post('/service/account', [ServiceController::class, 'account'])->name('service.account');
-    Route::post('/service/accounts', [ServiceController::class, 'accountStore'])->name('service.accounts.store');
     Route::post('/service/accounts/{id}/delete', [ServiceController::class, 'accountDelete'])->name('service.accounts.delete')->whereNumber('id');
 
     Route::get('/goods', [ShopController::class, 'goods'])->name('goods');

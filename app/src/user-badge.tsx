@@ -21,10 +21,13 @@ type Props = {
 export function UserBadges({ user, size = 'sm' }: Props) {
   if (!user) return null;
   const vip = Number(user.vip_level ?? 0);
-  const role = user.role === 'super' || user.role === 'admin' ? user.role : '';
+  const role =
+    user.role === 'super' || user.role === 'admin' || user.role === 'service' ? user.role : '';
   if (vip <= 0 && !role) return null;
 
   const sm = size === 'sm';
+  const roleStyle = role === 'super' ? styles.super : role === 'service' ? styles.service : styles.admin;
+  const roleLabel = role === 'super' ? '超级管理员' : role === 'service' ? '客服' : '管理员';
   return (
     <View style={styles.row}>
       {vip > 0 ? (
@@ -33,9 +36,9 @@ export function UserBadges({ user, size = 'sm' }: Props) {
         </View>
       ) : null}
       {role ? (
-        <View style={[styles.chip, role === 'super' ? styles.super : styles.admin, sm ? styles.chipSm : styles.chipMd]}>
+        <View style={[styles.chip, roleStyle, sm ? styles.chipSm : styles.chipMd]}>
           <Text style={[styles.text, styles.roleText, sm ? styles.textSm : styles.textMd]}>
-            {role === 'super' ? '超级管理员' : '管理员'}
+            {roleLabel}
           </Text>
         </View>
       ) : null}
@@ -52,6 +55,7 @@ const styles = StyleSheet.create({
   vipText: { color: '#b45309' },
   admin: { backgroundColor: '#f2b01e' },
   super: { backgroundColor: '#e02a1b' },
+  service: { backgroundColor: '#2563eb' },
   roleText: { color: '#ffffff' },
   text: { fontWeight: '700' },
   textSm: { fontSize: 9 },

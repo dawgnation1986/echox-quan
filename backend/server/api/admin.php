@@ -20,18 +20,31 @@ function admin_base_url(): string
     return rtrim($url, '/');
 }
 
+/** 该身份进后台后看不到哪些模块（后台 AdminAuth 还会按权限组再挡一次） */
+function admin_denied_modules(string $role): array
+{
+    if ($role === 'super') {
+        return [];
+    }
+    if ($role === 'service') {
+        // 客服只开放 数据概览 / 客服 / 订单 / 用户
+        return ['sources', 'categories', 'comments', 'announcements', 'messages', 'feedbacks',
+            'goods', 'recharge', 'pay', 'coupons', 'activities', 'broadcast', 'settings', 'admins', 'logs', 'releases'];
+    }
+    return ['pay', 'settings', 'admins', 'releases', 'logs'];
+}
+
 /** 当前账号能进后台吗，以及能进哪些模块 */
 function api_admin_entry(): void
 {
     $user = require_staff();
-    $role = user_role($user['role'] ?? 'user');
+    $role = user_effective_role($user);
     json_ok([
         'admin_url' => admin_base_url(),
         'role' => $role,
         'role_label' => role_label($role),
         'is_super' => $role === 'super',
-        // 运营类管理员看不到这几个模块，后台侧还会再挡一次
-        'denied' => $role === 'super' ? [] : ['pay', 'settings', 'admins', 'releases', 'logs'],
+        'denied' => admin_denied_modules($role),
     ]);
 }
 
@@ -54,10 +67,11 @@ function api_admin_sso(): void
     // 顺手清掉过期的，表不会越堆越大
     db()->exec('DELETE FROM admin_sso WHERE expires_at < NOW() - INTERVAL 1 DAY');
 
+    $role = user_effective_role($user);
     json_ok([
         'url' => $base . '/admin/sso?token=' . $token,
         'expires_in' => 300,
-        'role' => user_role($user['role'] ?? 'user'),
-        'role_label' => role_label($user['role'] ?? 'user'),
+        'role' => $role,
+        'role_label' => role_label($role),
     ]);
 }

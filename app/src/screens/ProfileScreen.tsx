@@ -72,7 +72,7 @@ export function ProfileScreen() {
   const [couponCount, setCouponCount] = useState(0);
 
   const groups = useMemo(() => {
-    const staff = !!user && (user.role === 'admin' || user.role === 'super');
+    const staff = !!user && (user.role === 'admin' || user.role === 'super' || user.role === 'service');
     const base = staff
       ? [
           {
@@ -221,8 +221,19 @@ export function ProfileScreen() {
                     </View>
                   ) : null}
                   {user && user.role && user.role !== 'user' ? (
-                    <View style={[styles.roleChip, user.role === 'super' ? styles.roleSuper : styles.roleAdmin]}>
-                      <Text style={styles.roleText}>{user.role === 'super' ? '超级管理员' : '管理员'}</Text>
+                    <View
+                      style={[
+                        styles.roleChip,
+                        user.role === 'super'
+                          ? styles.roleSuper
+                          : user.role === 'service'
+                            ? styles.roleService
+                            : styles.roleAdmin,
+                      ]}
+                    >
+                      <Text style={styles.roleText}>
+                        {user.role === 'super' ? '超级管理员' : user.role === 'service' ? '客服' : '管理员'}
+                      </Text>
                     </View>
                   ) : null}
                 </View>
@@ -499,6 +510,7 @@ const styles = StyleSheet.create({
   roleChip: { paddingHorizontal: 6, paddingVertical: 2, borderRadius: 3 },
   roleAdmin: { backgroundColor: '#f2b01e' },
   roleSuper: { backgroundColor: '#e02a1b' },
+  roleService: { backgroundColor: '#2563eb' },
   roleText: { fontSize: 9.5, fontWeight: '700', color: '#ffffff' },
   uid: { fontSize: 11, color: colors.faint, marginTop: 4 },
   bio: { fontSize: 11.5, color: colors.muted, marginTop: 5, lineHeight: 16 },

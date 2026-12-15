@@ -162,15 +162,47 @@ function require_user(): array
     return $user;
 }
 
+/** 客服账号 id 列表：app_config.service_accounts + 默认接待 service_user_id */
+function service_account_ids(): array
+{
+    $ids = [];
+    foreach (explode(',', (string)app_config('service_accounts', '')) as $v) {
+        $v = (int)trim($v);
+        if ($v > 0) {
+            $ids[] = $v;
+        }
+    }
+    $cur = (int)app_config('service_user_id', '0');
+    if ($cur > 0) {
+        $ids[] = $cur;
+    }
+    return array_values(array_unique($ids));
+}
+
+function is_service_account(int $userId): bool
+{
+    return $userId > 0 && in_array($userId, service_account_ids(), true);
+}
+
+/** 实际身份：super / admin / service（客服）/ user，客服身份从配置里取，不改 users.role */
+function user_effective_role(array $user): string
+{
+    $role = user_role($user['role'] ?? 'user');
+    if ($role !== 'user') {
+        return $role;
+    }
+    return is_service_account((int)($user['id'] ?? 0)) ? 'service' : 'user';
+}
+
 /**
  * 后台相关接口的闸门。super 能进所有，admin 只能进运营类，
  * 支付设置、系统设置这种只留给超管 —— 页面上藏按钮不算数，接口这里也要挡。
+ * 客服账号（service_accounts）也算后台成员，只能进客服工作台等相关模块。
  */
 function require_staff(): array
 {
     $user = require_user();
-    $role = user_role($user['role'] ?? 'user');
-    if ($role === 'user') {
+    if (user_effective_role($user) === 'user') {
         json_fail('当前账号没有后台权限', 403, 403);
     }
     return $user;
@@ -276,6 +308,9 @@ function user_role(?string $role): string
 
 function role_label(?string $role): string
 {
+    if ($role === 'service') {
+        return '客服';
+    }
     return ['super' => '超级管理员', 'admin' => '管理员'][user_role($role)] ?? '普通用户';
 }
 
@@ -291,6 +326,7 @@ function user_brief(?array $row): array
     }
     $vip = (int)($row['vip_level'] ?? 0);
     $balance = round((float)($row['balance'] ?? 0), 2);
+    $effective = user_effective_role($row);
     return [
         'id' => (int)$row['id'],
         'username' => $row['username'] ?? '',
@@ -303,8 +339,8 @@ function user_brief(?array $row): array
         'heat' => (int)($row['heat'] ?? 0),
         'vip_level' => $vip,
         'vip_label' => $vip > 0 ? 'VIP' . $vip : '普通用户',
-        'role' => user_role($row['role'] ?? 'user'),
-        'role_label' => role_label($row['role'] ?? 'user'),
+        'role' => $effective,
+        'role_label' => role_label($effective),
     ];
 }
 

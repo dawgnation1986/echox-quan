@@ -2,12 +2,15 @@
 
 namespace App\Http\Controllers\Admin;
 
+use App\Http\Controllers\Admin\Concerns\BackendAccounts;
 use App\Http\Controllers\Controller;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
 
 class AuthController extends Controller
 {
+    use BackendAccounts;
+
     public function showLogin(Request $request)
     {
         if ($request->session()->get('admin_id')) {
@@ -21,8 +24,35 @@ class AuthController extends Controller
         $username = trim((string)$request->input('username'));
         $password = (string)$request->input('password');
 
-        $admin = DB::table('admin_users')->where('username', $username)->where('status', 1)->first();
-        if (!$admin || !password_verify($password, $admin->password)) {
+        $admin = DB::table('admin_users')->where('username', $username)->first();
+        $ok = $admin && (int)$admin->status === 1 && password_verify($password, (string)$admin->password);
+
+        if (!$ok) {
+            // 后台账号被停用时不走 APP 密码兜底
+            if ($admin && (int)$admin->status !== 1) {
+                return back()->withErrors(['username' => '账号或密码不正确'])->withInput();
+            }
+            // 管理员、客服账号直接用 APP 账号密码也能登后台，密码在 APP 里改过后台跟着变
+            $appUser = null;
+            if ($admin) {
+                if ((int)$admin->user_id > 0) {
+                    $appUser = DB::table('users')->where('id', (int)$admin->user_id)->first();
+                }
+            } else {
+                $appUser = DB::table('users')->where('username', $username)->first();
+            }
+            if ($appUser && $this->backendRoleForUser($appUser) !== null
+                && password_verify($password, (string)$appUser->password)) {
+                if ($admin) {
+                    DB::table('admin_users')->where('id', $admin->id)->update(['password' => (string)$appUser->password]);
+                    $admin->password = (string)$appUser->password;
+                } else {
+                    $admin = $this->ensureBackendAccount($appUser);
+                }
+                $ok = $admin && (int)$admin->status === 1;
+            }
+        }
+        if (!$ok) {
             return back()->withErrors(['username' => '账号或密码不正确'])->withInput();
         }
 
@@ -38,6 +68,9 @@ class AuthController extends Controller
             'created_at' => now(),
         ]);
 
+        if ((string)$admin->role === 'service') {
+            return redirect('/admin/service');
+        }
         return redirect('/admin');
     }
 

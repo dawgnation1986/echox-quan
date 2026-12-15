@@ -81,8 +81,11 @@
             </a>
             @endif
             @if ($canSee('service'))
-            <a class="nav-item {{ request()->is('admin/service*') ? 'active' : '' }}" href="/admin/service">
+            <a class="nav-item {{ request()->is('admin/service') ? 'active' : '' }}" href="/admin/service">
                 <span class="nav-dot"></span>客服工作台
+            </a>
+            <a class="nav-item {{ request()->is('admin/service/accounts*') ? 'active' : '' }}" href="/admin/service/accounts">
+                <span class="nav-dot"></span>客服列表
             </a>
             @endif
             @if ($canSee('goods'))
