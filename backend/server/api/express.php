@@ -445,20 +445,29 @@ function express_map_query(string $no, string $com, string $phone, string $from,
         $body['phone'] = $phone;
     }
 
-    $ch = curl_init('https://kd100api.kuaidi100.com/maptrack/query');
-    curl_setopt_array($ch, [
-        CURLOPT_RETURNTRANSFER => true,
-        CURLOPT_TIMEOUT => 15,
-        CURLOPT_POST => true,
-        CURLOPT_POSTFIELDS => json_encode($body, JSON_UNESCAPED_UNICODE),
-        CURLOPT_HTTPHEADER => ['Content-Type: application/json', 'Authorization: APPCODE ' . $appcode],
-        CURLOPT_SSL_VERIFYPEER => false,
-        CURLOPT_SSL_VERIFYHOST => 0,
-        CURLOPT_USERAGENT => 'Echox/1.0',
-    ]);
-    $raw = curl_exec($ch);
-    $status = (int)curl_getinfo($ch, CURLINFO_HTTP_CODE);
-    curl_close($ch);
+    // 上游偶尔握手失败，重试一次再判死
+    $raw = false;
+    $status = 0;
+    for ($try = 0; $try < 2; $try++) {
+        $ch = curl_init('https://kd100api.kuaidi100.com/maptrack/query');
+        curl_setopt_array($ch, [
+            CURLOPT_RETURNTRANSFER => true,
+            CURLOPT_TIMEOUT => 15,
+            CURLOPT_CONNECTTIMEOUT => 8,
+            CURLOPT_POST => true,
+            CURLOPT_POSTFIELDS => json_encode($body, JSON_UNESCAPED_UNICODE),
+            CURLOPT_HTTPHEADER => ['Content-Type: application/json', 'Authorization: APPCODE ' . $appcode],
+            CURLOPT_SSL_VERIFYPEER => false,
+            CURLOPT_SSL_VERIFYHOST => 0,
+            CURLOPT_USERAGENT => 'Echox/1.0',
+        ]);
+        $raw = curl_exec($ch);
+        $status = (int)curl_getinfo($ch, CURLINFO_HTTP_CODE);
+        curl_close($ch);
+        if ($raw !== false) {
+            break;
+        }
+    }
     if ($raw === false) {
         return ['error' => '地图轨迹接口连不上，稍后再试'];
     }
@@ -603,8 +612,12 @@ function api_express_map(): void
 
     $res = express_map_query($no, $company, $phone4, $from, $to);
     if (isset($res['error'])) {
-        express_cache_put($no, $cacheKey, false, ['error' => $res['error']]);
-        json_fail((string)$res['error']);
+        // 只有单号/公司/地址这类业务错误才缓存；网络抖动不缓存，过会重查就能恢复
+        $msg = (string)$res['error'];
+        if (strpos($msg, '单号') !== false || strpos($msg, '快递公司') !== false || strpos($msg, '地址') !== false || strpos($msg, '目的地') !== false) {
+            express_cache_put($no, $cacheKey, false, ['error' => $msg]);
+        }
+        json_fail($msg);
     }
     express_bump_used('map');
     $payload = $res['ok'];
