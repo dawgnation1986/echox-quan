@@ -264,7 +264,7 @@ export function HomeScreen() {
               soft ? t.floatShadow : null,
             ]}
           >
-            <Image source={require('../../assets/icon.png')} style={styles.logoImage} contentFit="cover" />
+            <Image source={require('../../assets/logo-mark.png')} style={styles.logoImage} contentFit="cover" />
           </View>
           <View style={{ flex: 1 }}>
             <Text style={[styles.brandName, { color: t.text }]}>Echox 源码社区</Text>

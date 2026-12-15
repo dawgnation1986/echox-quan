@@ -129,7 +129,7 @@ export function AgreementGate({ children }: { children: React.ReactNode }) {
   return (
     <View style={[styles.root, { backgroundColor: t.bg, paddingTop: insets.top + 24 }]}>
       <View style={styles.head}>
-        <Image source={require('../../assets/icon.png')} style={styles.logo} contentFit="cover" />
+        <Image source={require('../../assets/logo-mark.png')} style={styles.logo} contentFit="cover" />
         <Text style={[styles.title, { color: t.text }]}>欢迎使用 Echox</Text>
         <Text style={[styles.subtitle, { color: t.muted }]}>开始前请阅读并同意以下协议内容</Text>
       </View>
