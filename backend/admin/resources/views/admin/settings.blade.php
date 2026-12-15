@@ -146,7 +146,7 @@
                 <div class="field">
                     <label>抽成比例（%）</label>
                     <input type="number" name="source_commission_percent" value="{{ $config['source_commission_percent'] }}" min="0" max="100" style="width:120px;">
-                    <div class="hint">例如 10 表示成交 100 回生点，作者到账 90、平台留 10；填 0 或关闭开关都不抽</div>
+                    <div class="hint">回生点成交和余额成交都按这个比例抽：如 10 表示 100 回生点成交作者到账 90、￥100 余额成交作者到账 ￥90，抽成部分不进任何用户；填 0 或关闭开关都不抽（已勾选但比例是 0 也等于不抽）</div>
                 </div>
             </div>
 
