@@ -73,8 +73,8 @@
                 <textarea name="content" rows="4" placeholder="活动说明、规则之类的文字"></textarea>
             </div>
             <div class="field">
-                <label>配图（每行一张图在 uploads 下的路径，如 notices/xxx.jpg）</label>
-                <textarea name="images[]" rows="2" placeholder="notices/xxx.jpg"></textarea>
+                <label>配图（可多选，最多 9 张，jpg / png / webp，单张 8MB 内）</label>
+                <input type="file" name="image_files[]" accept="image/*" multiple>
             </div>
             <button class="btn" type="submit">创建活动</button>
         </form>
@@ -136,6 +136,78 @@
                                 <button class="btn btn-light btn-sm" type="submit">删除</button>
                             </form>
                         </div>
+                    </td>
+                </tr>
+                <tr>
+                    <td colspan="8" class="pkg-cell">
+                        <details>
+                            <summary class="pkg-summary">编辑活动详情（副标题、封面、正文、配图、次数）</summary>
+                            <form method="post" action="/admin/activities/{{ $row->id }}" enctype="multipart/form-data" class="pkg-form">
+                                @csrf
+                                <div class="form-row">
+                                    <div class="field f-xl">
+                                        <label>标题</label>
+                                        <input type="text" name="title" value="{{ $row->title }}">
+                                    </div>
+                                    <div class="field f-md">
+                                        <label>形态</label>
+                                        <select name="kind">
+                                            @foreach ($kinds as $key => $label)
+                                                <option value="{{ $key }}" @selected($row->kind === $key)>{{ $label }}</option>
+                                            @endforeach
+                                        </select>
+                                    </div>
+                                    <div class="field f-sm">
+                                        <label>排序</label>
+                                        <input type="number" name="sort" value="{{ $row->sort }}">
+                                    </div>
+                                    <div class="field f-sm">
+                                        <label>状态</label>
+                                        <select name="status">
+                                            <option value="1" @selected((int)$row->status === 1)>上架</option>
+                                            <option value="0" @selected((int)$row->status === 0)>下架</option>
+                                        </select>
+                                    </div>
+                                </div>
+                                <div class="form-row">
+                                    <div class="field f-xl">
+                                        <label>副标题</label>
+                                        <input type="text" name="subtitle" value="{{ $row->subtitle }}">
+                                    </div>
+                                    <div class="field f-md">
+                                        <label>封面（上传会覆盖原封面）</label>
+                                        <input type="file" name="cover_file" accept="image/*">
+                                    </div>
+                                    <div class="field f-sm">
+                                        <label>每人每天次数</label>
+                                        <input type="number" name="per_day" value="{{ (int)$row->per_day }}" min="0" max="50">
+                                    </div>
+                                    <div class="field f-md">
+                                        <label>结束时间</label>
+                                        <input type="text" name="end_at" value="{{ $row->end_at }}">
+                                    </div>
+                                </div>
+                                <div class="form-row">
+                                    <div class="field f-sm">
+                                        <label>每次消耗回生点</label>
+                                        <input type="number" name="cost_coin" value="{{ (int)$row->cost_coin }}" min="0">
+                                    </div>
+                                    <div class="field f-md">
+                                        <label>开始时间</label>
+                                        <input type="text" name="start_at" value="{{ $row->start_at }}">
+                                    </div>
+                                </div>
+                                <div class="field">
+                                    <label>正文</label>
+                                    <textarea name="content" rows="3">{{ $row->content }}</textarea>
+                                </div>
+                                <div class="field">
+                                    <label>配图（再传会追加，最多 9 张；现有 {{ count(json_decode((string)$row->images, true) ?: []) }} 张）</label>
+                                    <input type="file" name="image_files[]" accept="image/*" multiple>
+                                </div>
+                                <button class="btn btn-sm" type="submit">保存活动</button>
+                            </form>
+                        </details>
                     </td>
                 </tr>
                 @if (($row->kind ?? 'post') !== 'post')

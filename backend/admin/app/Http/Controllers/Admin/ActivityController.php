@@ -165,22 +165,55 @@ class ActivityController extends Controller
             }
         }
 
+        // 图文活动的配图也支持直接上传，和封面同一个目录
+        $files = $request->file('image_files');
+        if ($files) {
+            if (!is_array($files)) {
+                $files = [$files];
+            }
+            foreach ($files as $img) {
+                if (count($images) >= 9) {
+                    break;
+                }
+                if (!$img || !$img->isValid()) {
+                    continue;
+                }
+                $ext = strtolower((string)$img->getClientOriginalExtension());
+                if (!in_array($ext, ['jpg', 'jpeg', 'png', 'webp'], true) || (int)$img->getSize() > 8 * 1024 * 1024) {
+                    continue;
+                }
+                $dir = base_path('../storage/uploads/activities');
+                if (!is_dir($dir)) {
+                    mkdir($dir, 0777, true);
+                }
+                $fname = date('Ymd') . '-' . bin2hex(random_bytes(6)) . '.' . $ext;
+                $img->move($dir, $fname);
+                $images[] = 'activities/' . $fname;
+            }
+        }
+
         $startAt = trim((string)$request->input('start_at', ''));
         $endAt = trim((string)$request->input('end_at', ''));
 
+        // 列表里的快捷编辑只提交标题、形态、状态，没提交的字段沿用原值，免得一保存把正文和配图清空
+        $quick = $row !== null && !$request->has('cost_coin');
         return [
             'title' => $title,
-            'subtitle' => mb_substr(trim((string)$request->input('subtitle')), 0, 160),
-            'cover' => $cover,
+            'subtitle' => $request->has('subtitle') ? mb_substr(trim((string)$request->input('subtitle')), 0, 160) : (string)($row->subtitle ?? ''),
+            'cover' => $cover !== '' ? $cover : (string)($row->cover ?? ''),
             'kind' => $kind,
-            'content' => mb_substr((string)$request->input('content', ''), 0, 20000),
-            'images' => $images ? json_encode($images, JSON_UNESCAPED_SLASHES) : null,
-            'cost_coin' => max(0, (int)$request->input('cost_coin', 0)),
-            'per_day' => max(0, min(50, (int)$request->input('per_day', 0))),
-            'start_at' => $startAt !== '' ? date('Y-m-d H:i:s', strtotime($startAt)) : null,
-            'end_at' => $endAt !== '' ? date('Y-m-d H:i:s', strtotime($endAt)) : null,
+            'content' => $request->has('content') ? mb_substr((string)$request->input('content', ''), 0, 20000) : (string)($row->content ?? ''),
+            'images' => $images ? json_encode($images, JSON_UNESCAPED_SLASHES) : ($row ? $row->images : null),
+            'cost_coin' => $quick ? (int)$row->cost_coin : max(0, (int)$request->input('cost_coin', 0)),
+            'per_day' => $quick ? (int)$row->per_day : max(0, min(50, (int)$request->input('per_day', 0))),
+            'start_at' => $request->has('start_at')
+                ? ($startAt !== '' ? date('Y-m-d H:i:s', strtotime($startAt)) : null)
+                : ($row->start_at ?? null),
+            'end_at' => $request->has('end_at')
+                ? ($endAt !== '' ? date('Y-m-d H:i:s', strtotime($endAt)) : null)
+                : ($row->end_at ?? null),
             'status' => (int)$request->input('status', 1) === 1 ? 1 : 0,
-            'sort' => (int)$request->input('sort', 0),
+            'sort' => $request->has('sort') ? (int)$request->input('sort', 0) : (int)($row->sort ?? 0),
         ];
     }
 }
