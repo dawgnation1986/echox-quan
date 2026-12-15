@@ -23,10 +23,10 @@
     var panel = el('div', 'picker-panel');
     var head = el('div', 'picker-head');
     head.appendChild(el('strong', null, '选择用户'));
-    var close = el('button', 'picker-close', '×');
-    close.type = 'button';
-    close.setAttribute('aria-label', '关闭');
-    head.appendChild(close);
+    var closeBtn = el('button', 'picker-close', '×');
+    closeBtn.type = 'button';
+    closeBtn.setAttribute('aria-label', '关闭');
+    head.appendChild(closeBtn);
 
     var search = el('input', 'picker-search');
     search.type = 'text';
@@ -115,7 +115,7 @@
       active = null;
     }
 
-    close.addEventListener('click', close);
+    closeBtn.addEventListener('click', close);
     mask.addEventListener('click', function (evt) {
       if (evt.target === mask) close();
     });
@@ -204,64 +204,8 @@
     sync();
   }
 
-  /* 订单物流：点「查看物流」调后台代理接口，展开时间线 */
-  function initExpress() {
-    Array.prototype.forEach.call(document.querySelectorAll('[data-express]'), function (box) {
-      var btn = box.querySelector('[data-express-open]');
-      var body = box.querySelector('.express-body');
-      if (!btn || !body) return;
-      btn.addEventListener('click', function () {
-        if (box.classList.contains('is-open')) {
-          box.classList.remove('is-open');
-          btn.textContent = '查看物流';
-          return;
-        }
-        box.classList.add('is-open');
-        btn.textContent = '收起物流';
-        if (body.childElementCount) return;
-        body.innerHTML = '';
-        body.appendChild(el('div', 'express-loading', '正在查询物流…'));
-        fetch('/admin/orders/' + box.getAttribute('data-express') + '/express', {
-          headers: { Accept: 'application/json' },
-        })
-          .then(function (res) { return res.json(); })
-          .then(function (data) {
-            body.innerHTML = '';
-            if (data.error) {
-              body.appendChild(el('div', 'express-error', data.error));
-              return;
-            }
-            var head = el('div', 'express-head');
-            head.appendChild(el('span', 'tag ' + (data.state === 3 ? 'tag-green' : 'tag-blue'), data.state_text || '运输中'));
-            if (data.company_name) head.appendChild(el('span', 'express-company', data.company_name));
-            if (data.courier) head.appendChild(el('span', 'express-company', '快递员 ' + data.courier + (data.courier_phone ? ' ' + data.courier_phone : '')));
-            if (data.take_time) head.appendChild(el('span', 'express-company', '耗时 ' + data.take_time));
-            body.appendChild(head);
-            var list = el('ul', 'express-traces');
-            (data.traces || []).forEach(function (trace, index) {
-              var li = el('li', index === 0 ? 'express-trace is-latest' : 'express-trace');
-              li.appendChild(el('div', 'express-time', trace.time || ''));
-              li.appendChild(el('div', 'express-station', trace.station || ''));
-              list.appendChild(li);
-            });
-            if (!(data.traces || []).length) {
-              body.appendChild(el('div', 'express-empty', '暂无物流轨迹，快递公司可能还没揽收'));
-            } else {
-              body.appendChild(list);
-            }
-            if (data.cached) body.appendChild(el('div', 'express-cached', '结果来自缓存'));
-          })
-          .catch(function () {
-            body.innerHTML = '';
-            body.appendChild(el('div', 'express-error', '查询失败，请稍后再试'));
-          });
-      });
-    });
-  }
-
   document.addEventListener('DOMContentLoaded', function () {
     Array.prototype.forEach.call(document.querySelectorAll('.user-picker'), initPicker);
     initTargetToggle();
-    initExpress();
   });
 })();

@@ -223,5 +223,6 @@
 </script>
 @stack('scripts')
 <script src="/assets/admin.js"></script>
+<script src="/assets/admin-express.js"></script>
 </body>
 </html>

@@ -117,6 +117,56 @@ class ShopController extends Controller
         return response()->json($json['data']);
     }
 
+    /** 订单地图轨迹：转发到接口服务的 /api/express/map，返回 trail_url 与路线 */
+    public function orderExpressMap(Request $request, int $id)
+    {
+        $order = DB::table('orders')->where('id', $id)->first();
+        if (!$order) {
+            return response()->json(['error' => '订单不存在'], 404);
+        }
+        $no = preg_replace('/\s+/', '', (string)$order->tracking_no);
+        if ($no === '') {
+            return response()->json(['error' => '这个订单还没填运单号']);
+        }
+        $phone = preg_replace('/\D+/', '', (string)$order->contact);
+        $phone4 = strlen($phone) >= 4 ? substr($phone, -4) : '';
+
+        $base = trim($this->configGet('api_base', ''));
+        if ($base === '') {
+            $base = trim((string)config('app.api_base'));
+        }
+        if ($base === '') {
+            $base = trim((string)env('ECHOX_API_BASE'));
+        }
+        if (!preg_match('#^https?://#i', $base)) {
+            $base = 'http://127.0.0.1:8090';
+        }
+        $key = trim((string)DB::table('app_config')->where('k', 'admin_api_key')->value('v'));
+        $url = rtrim($base, '/') . '/api/express/map?no=' . rawurlencode($no)
+            . '&company=' . rawurlencode((string)$order->express_company)
+            . '&phone=' . rawurlencode($phone4)
+            . '&to=' . rawurlencode((string)$order->address);
+
+        $ch = curl_init($url);
+        curl_setopt_array($ch, [
+            CURLOPT_RETURNTRANSFER => true,
+            CURLOPT_TIMEOUT => 18,
+            CURLOPT_HTTPHEADER => ['X-Admin-Key: ' . $key, 'Accept: application/json'],
+            CURLOPT_SSL_VERIFYPEER => false,
+            CURLOPT_SSL_VERIFYHOST => 0,
+        ]);
+        $body = curl_exec($ch);
+        curl_close($ch);
+        $json = json_decode((string)$body, true);
+        if (!is_array($json)) {
+            return response()->json(['error' => '地图轨迹服务没有响应，稍后再试']);
+        }
+        if (empty($json['success'])) {
+            return response()->json(['error' => (string)($json['message'] ?? '查询失败')]);
+        }
+        return response()->json($json['data']);
+    }
+
     public function orders(Request $request)
     {
         $status = $request->query('status', '');

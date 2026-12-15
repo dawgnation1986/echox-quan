@@ -56,8 +56,7 @@
                             @if (!empty($row->tracking_no))
                                 <div class="cell-sub">物流：{{ $row->express_company }} {{ $row->tracking_no }}</div>
                                 <div class="express-box" data-express="{{ $row->id }}">
-                                    <button class="btn btn-light btn-sm" type="button" data-express-open>查看物流</button>
-                                    <div class="express-body"></div>
+                                    <button class="btn btn-light btn-sm" type="button" data-express-open>查看物流 / 地图</button>
                                 </div>
                             @endif
                         </td>
@@ -66,21 +65,15 @@
                         </td>
                         <td class="muted nowrap">{{ $row->created_at }}</td>
                         <td>
-                            <form class="inline-form" method="post" action="/admin/orders/{{ $row->id }}/status">
+                            <form class="order-ops" method="post" action="/admin/orders/{{ $row->id }}/status">
                                 @csrf
-                                <div class="field f-sm">
-                                    <select name="status">
-                                        @foreach ($labels as $value => $meta)
-                                            <option value="{{ $value }}" @selected((int)$row->status === $value)>{{ $meta[0] }}</option>
-                                        @endforeach
-                                    </select>
-                                </div>
-                                <div class="field f-sm">
-                                    <input type="text" name="express_company" value="{{ $row->express_company }}" placeholder="快递公司">
-                                </div>
-                                <div class="field f-md">
-                                    <input type="text" name="tracking_no" value="{{ $row->tracking_no }}" placeholder="运单号">
-                                </div>
+                                <select name="status">
+                                    @foreach ($labels as $value => $meta)
+                                        <option value="{{ $value }}" @selected((int)$row->status === $value)>{{ $meta[0] }}</option>
+                                    @endforeach
+                                </select>
+                                <input type="text" name="express_company" value="{{ $row->express_company }}" placeholder="快递公司（如 中通快递）">
+                                <input type="text" name="tracking_no" value="{{ $row->tracking_no }}" placeholder="运单号">
                                 <button class="btn btn-sm" type="submit">保存</button>
                             </form>
                         </td>
