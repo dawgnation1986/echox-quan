@@ -75,7 +75,7 @@ export type RootStackParamList = {
   Chat: undefined;
   Conversations: undefined;
   DM: { id: number; nickname?: string };
-  Follows: { id: number; type: 'following' | 'fans' };
+  Follows: { id?: number; type?: 'following' | 'fans' | 'friends' } | undefined;
   Purchases: undefined;
   Settings: undefined;
   Notifications: undefined;

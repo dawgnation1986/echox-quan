@@ -25,6 +25,7 @@ const menuGroups: { title: string; items: { key: string; label: string; icon: Ic
       { key: 'EditProfile', label: '个人中心', icon: 'person-outline' },
       { key: 'MySources', label: '我的源码', icon: 'cube-outline' },
       { key: 'myhome', label: '我的主页', icon: 'globe-outline' },
+      { key: 'Follows', label: '关注与粉丝', icon: 'people-outline' },
       { key: 'Favorites', label: '我的收藏', icon: 'heart-outline' },
       { key: 'Purchases', label: '我的购买', icon: 'bag-handle-outline' },
       { key: 'Addresses', label: '收货地址', icon: 'location-outline' },

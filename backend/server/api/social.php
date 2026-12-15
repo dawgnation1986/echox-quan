@@ -112,7 +112,20 @@ function api_user_follows(int $id): void
     social_user($id);
     [$page, $per, $offset] = page_meta();
     $type = (string)input('type', 'following');
-    if ($type === 'fans') {
+    if ($type === 'friends') {
+        // 我的朋友 = 互相关注
+        $total = social_count(
+            'SELECT COUNT(*) AS c FROM follows f1
+             INNER JOIN follows f2 ON f2.user_id = f1.target_id AND f2.target_id = f1.user_id
+             WHERE f1.user_id = ?',
+            [$id]
+        );
+        $sql = 'SELECT u.* FROM follows f1
+                INNER JOIN follows f2 ON f2.user_id = f1.target_id AND f2.target_id = f1.user_id
+                INNER JOIN users u ON u.id = f1.target_id
+                WHERE f1.user_id = ? AND u.status = 1
+                ORDER BY f1.id DESC LIMIT ' . $offset . ',' . $per;
+    } elseif ($type === 'fans') {
         $total = social_count('SELECT COUNT(*) AS c FROM follows WHERE target_id = ?', [$id]);
         $sql = 'SELECT u.* FROM follows f INNER JOIN users u ON u.id = f.user_id
                 WHERE f.target_id = ? AND u.status = 1

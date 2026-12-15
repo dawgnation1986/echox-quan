@@ -924,7 +924,7 @@ export const Api = {
   unfollow: (id: number) =>
     request<{ following: boolean; fans: number }>(`/users/${id}/unfollow`, { method: 'POST' }),
 
-  follows: (id: number, type: 'following' | 'fans', page = 1) =>
+  follows: (id: number, type: 'following' | 'fans' | 'friends', page = 1) =>
     request<{ list: User[]; total: number }>(`/users/${id}/follows?type=${type}&page=${page}`),
 
   dmConversations: () => request<{ list: DMConversation[] }>('/dm/conversations'),
