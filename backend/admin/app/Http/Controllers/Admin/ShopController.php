@@ -100,7 +100,7 @@ class ShopController extends Controller
         $ch = curl_init($url);
         curl_setopt_array($ch, [
             CURLOPT_RETURNTRANSFER => true,
-            CURLOPT_TIMEOUT => 15,
+            CURLOPT_TIMEOUT => 28,
             CURLOPT_HTTPHEADER => ['X-Admin-Key: ' . $key, 'Accept: application/json'],
             CURLOPT_SSL_VERIFYPEER => false,
             CURLOPT_SSL_VERIFYHOST => 0,
@@ -150,7 +150,7 @@ class ShopController extends Controller
         $ch = curl_init($url);
         curl_setopt_array($ch, [
             CURLOPT_RETURNTRANSFER => true,
-            CURLOPT_TIMEOUT => 18,
+            CURLOPT_TIMEOUT => 28,
             CURLOPT_HTTPHEADER => ['X-Admin-Key: ' . $key, 'Accept: application/json'],
             CURLOPT_SSL_VERIFYPEER => false,
             CURLOPT_SSL_VERIFYHOST => 0,
