@@ -1,26 +1,65 @@
 import { Ionicons } from '@expo/vector-icons';
 import { useNavigation } from '@react-navigation/native';
 import { NativeStackNavigationProp } from '@react-navigation/native-stack';
+import { Image } from 'expo-image';
 import React, { useEffect, useState } from 'react';
 import { Alert, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
-import { Api, ApiError, apiBase, getToken, isDebugMode, setApiBase } from '../api';
+import { Api, ApiError, apiBase, clearApiLogs, getToken, isDebugMode, setApiBase } from '../api';
 import { useAuth } from '../auth';
 import { RootStackParamList } from '../navigation';
-import { colors, radius } from '../theme';
+import { colors } from '../theme';
 import { useTheme } from '../theme-mode';
 import { themes, ThemeMode } from '../themes';
 import { Backdrop, Btn, Field, FadeIn, Press, TopBar, useToast } from '../ui';
 import { UpdatePanel, currentVersionName } from '../update';
+import { UserBadges } from '../user-badge';
 
 type Nav = NativeStackNavigationProp<RootStackParamList>;
+
+type RowProps = {
+  icon: keyof typeof Ionicons.glyphMap;
+  label: string;
+  sub?: string;
+  value?: string;
+  onPress?: () => void;
+  last?: boolean;
+};
+
+/** 通用设置行：图标 + 标题（可带副标题）+ 右侧值或箭头 */
+function Row({ icon, label, sub, value, onPress, last }: RowProps) {
+  const { t } = useTheme();
+  const body = (
+    <View style={[styles.row, !last && { borderBottomWidth: StyleSheet.hairlineWidth, borderBottomColor: t.line }]}>
+      <View style={[styles.rowIcon, { backgroundColor: t.sunken }]}>
+        <Ionicons name={icon} size={16} color={t.muted} />
+      </View>
+      <View style={{ flex: 1 }}>
+        <Text style={[styles.rowLabel, { color: t.text }]}>{label}</Text>
+        {sub ? <Text style={[styles.rowSub, { color: t.faint }]}>{sub}</Text> : null}
+      </View>
+      {value ? (
+        <Text style={[styles.rowValue, { color: t.muted }]} numberOfLines={1}>
+          {value}
+        </Text>
+      ) : null}
+      {onPress ? <Ionicons name="chevron-forward" size={15} color={t.faint} /> : null}
+    </View>
+  );
+  if (!onPress) return body;
+  return (
+    <Press onPress={onPress} hitSlop={4}>
+      {body}
+    </Press>
+  );
+}
 
 export function SettingsScreen() {
   const navigation = useNavigation<Nav>();
   const insets = useSafeAreaInsets();
   const toast = useToast();
-  const { user, logout } = useAuth();
+  const { user, logout, banned } = useAuth();
   const { mode, t, setMode } = useTheme();
   const soft = t.mode === 'soft';
   const cardChrome = {
@@ -29,13 +68,15 @@ export function SettingsScreen() {
     borderWidth: soft ? 0 : StyleSheet.hairlineWidth,
     borderColor: t.line,
   };
-  const headIconChrome = { backgroundColor: t.accentSoft, borderRadius: t.radius.control };
 
   const [base, setBase] = useState(apiBase());
+  const [showBase, setShowBase] = useState(false);
   const [testing, setTesting] = useState(false);
+  const [showPassword, setShowPassword] = useState(false);
   const [oldPassword, setOldPassword] = useState('');
   const [newPassword, setNewPassword] = useState('');
   const [changing, setChanging] = useState(false);
+  const [clearing, setClearing] = useState(false);
   const [devTaps, setDevTaps] = useState(0);
   const [devUnlocked, setDevUnlocked] = useState(isDebugMode());
 
@@ -66,6 +107,7 @@ export function SettingsScreen() {
       if (json?.success) {
         await setApiBase(base);
         toast.show('连接成功，接口地址已保存');
+        setShowBase(false);
       } else {
         toast.show('接口返回异常');
       }
@@ -84,12 +126,42 @@ export function SettingsScreen() {
       await Api.changePassword(oldPassword, newPassword);
       setOldPassword('');
       setNewPassword('');
+      setShowPassword(false);
       toast.show('密码已更新');
     } catch (error) {
       toast.show(error instanceof ApiError ? error.message : '修改失败');
     } finally {
       setChanging(false);
     }
+  };
+
+  const clearCache = async () => {
+    setClearing(true);
+    try {
+      await clearApiLogs();
+      await Image.clearMemoryCache().catch(() => undefined);
+      await Image.clearDiskCache().catch(() => undefined);
+      toast.show('缓存已清理');
+    } catch {
+      toast.show('清理失败，请稍后再试');
+    } finally {
+      setClearing(false);
+    }
+  };
+
+  const confirmLogout = () => {
+    Alert.alert('退出登录', '确定要退出当前账号吗？', [
+      { text: '取消', style: 'cancel' },
+      {
+        text: '退出',
+        style: 'destructive',
+        onPress: async () => {
+          await logout();
+          toast.show('已退出登录');
+          navigation.goBack();
+        },
+      },
+    ]);
   };
 
   return (
@@ -103,15 +175,79 @@ export function SettingsScreen() {
       >
         <FadeIn>
           <View style={[styles.card, cardChrome, soft ? t.cardShadow : null]}>
-            <View style={styles.head}>
-              <View style={[styles.headIcon, headIconChrome]}>
-                <Ionicons name="color-palette-outline" size={17} color={t.accent} />
+            {user ? (
+              <>
+                <View style={styles.accountHead}>
+                  <View style={[styles.avatarWrap, { backgroundColor: t.sunken }]}>
+                    {user.avatar ? (
+                      <Image source={{ uri: user.avatar }} style={styles.avatar} contentFit="cover" />
+                    ) : (
+                      <Text style={[styles.avatarText, { color: t.muted }]}>{user.nickname.slice(0, 1)}</Text>
+                    )}
+                  </View>
+                  <View style={{ flex: 1 }}>
+                    <View style={styles.nameRow}>
+                      <Text style={[styles.name, { color: t.text }]} numberOfLines={1}>
+                        {user.nickname}
+                      </Text>
+                      <UserBadges user={user} size="md" />
+                    </View>
+                    <Text style={[styles.username, { color: t.faint }]} numberOfLines={1}>
+                      @{user.username}
+                      {user.email ? ` · ${user.email}` : ''}
+                    </Text>
+                  </View>
+                  <Press onPress={() => navigation.navigate('EditProfile')} hitSlop={8}>
+                    <View style={[styles.editBtn, { backgroundColor: t.accentSoft }]}>
+                      <Text style={[styles.editText, { color: t.accent }]}>编辑</Text>
+                    </View>
+                  </Press>
+                </View>
+
+                {banned ? (
+                  <View style={styles.banBar}>
+                    <Ionicons name="ban-outline" size={15} color="#b91c1c" />
+                    <Text style={styles.banText}>账号已被封禁，暂时无法发布、评论与交易</Text>
+                  </View>
+                ) : null}
+
+                <View style={[styles.group, { borderTopColor: t.line }]}>
+                  <Row
+                    icon="key-outline"
+                    label="修改登录密码"
+                    sub={getToken() ? '修改后其它设备需要重新登录' : '登录后才能修改'}
+                    onPress={() => {
+                      if (!getToken()) {
+                        navigation.navigate('Login');
+                        return;
+                      }
+                      setShowPassword((prev) => !prev);
+                    }}
+                  />
+                  {showPassword ? (
+                    <View style={styles.passwordBox}>
+                      <Field label="原密码" value={oldPassword} onChangeText={setOldPassword} placeholder="当前使用的密码" secure />
+                      <Field label="新密码" value={newPassword} onChangeText={setNewPassword} placeholder="至少 6 位" secure />
+                      <Btn label="保存新密码" variant="soft" onPress={changePassword} loading={changing} />
+                    </View>
+                  ) : null}
+                </View>
+              </>
+            ) : (
+              <View>
+                <Text style={[styles.emptyText, { color: t.muted }]}>登录后可同步发布、收藏与回生点数据</Text>
+                <Btn label="去登录" onPress={() => navigation.navigate('Login')} style={{ marginTop: 4 }} />
               </View>
-              <Text style={[styles.headTitle, { color: t.text }]}>界面风格</Text>
+            )}
+          </View>
+        </FadeIn>
+
+        <FadeIn delay={40}>
+          <View style={[styles.card, cardChrome, soft ? t.cardShadow : null]}>
+            <View style={styles.sectionHead}>
+              <Text style={[styles.sectionTitle, { color: t.muted }]}>界面风格</Text>
+              <Text style={[styles.sectionHint, { color: t.faint }]}>切换后立即生效</Text>
             </View>
-            <Text style={[styles.desc, { color: t.muted }]}>
-              极简白克制清爽，轻拟物用同色系卡片与柔和光影突出核心控件，切换后立即生效
-            </Text>
             <View style={styles.themeRow}>
               {(['flat', 'soft'] as ThemeMode[]).map((option) => {
                 const preview = themes[option];
@@ -146,9 +282,7 @@ export function SettingsScreen() {
                         <View style={[styles.themeMiniLine, { backgroundColor: preview.faint, width: '38%' }]} />
                       </View>
                       <View style={styles.themeFoot}>
-                        <Text style={[styles.themeLabel, { color: active ? t.accent : t.text }]}>
-                          {preview.label}
-                        </Text>
+                        <Text style={[styles.themeLabel, { color: active ? t.accent : t.text }]}>{preview.label}</Text>
                         {active ? <Ionicons name="checkmark-circle" size={14} color={t.accent} /> : null}
                       </View>
                     </View>
@@ -159,192 +293,98 @@ export function SettingsScreen() {
           </View>
         </FadeIn>
 
-        <FadeIn delay={50}>
-          <View style={[styles.card, cardChrome, soft ? t.cardShadow : null]}>
-            <View style={styles.head}>
-              <View style={[styles.headIcon, headIconChrome]}>
-                <Ionicons name="server-outline" size={17} color={t.accent} />
-              </View>
-              <Text style={[styles.headTitle, { color: t.text }]}>接口地址</Text>
+        <FadeIn delay={80}>
+          <View style={[styles.card, styles.listCard, cardChrome, soft ? t.cardShadow : null]}>
+            <View style={styles.sectionHead}>
+              <Text style={[styles.sectionTitle, { color: t.muted }]}>常用入口</Text>
             </View>
-            <Text style={[styles.desc, { color: t.muted }]}>
-              默认根据 Expo 调试地址自动推导，也可以改成局域网 IP 或公网域名
-            </Text>
-            <TextInput
-              value={base}
-              onChangeText={setBase}
-              placeholder="http://192.168.1.10:8090"
-              placeholderTextColor={t.faint}
-              style={[
-                styles.input,
-                {
-                  backgroundColor: soft ? t.sunken : '#f7faff',
-                  borderWidth: soft ? 0 : 1,
-                  borderColor: t.line,
-                  borderRadius: t.radius.control,
-                  color: t.text,
-                },
-              ]}
-              autoCapitalize="none"
-              autoCorrect={false}
-              keyboardType="url"
+            <Row icon="ticket-outline" label="我的卡包" sub="优惠券与兑换" onPress={() => navigation.navigate('Coupons')} />
+            <Row icon="wallet-outline" label="充值与余额" sub="余额、回生点与兑换" onPress={() => navigation.navigate('Recharge')} />
+            <Row icon="receipt-outline" label="账单与订单" onPress={() => navigation.navigate('Orders')} />
+            <Row icon="headset-outline" label="联系客服" onPress={() => navigation.navigate('ServiceSessions')} last />
+          </View>
+        </FadeIn>
+
+        <FadeIn delay={110}>
+          <View style={[styles.card, styles.listCard, cardChrome, soft ? t.cardShadow : null]}>
+            <View style={styles.sectionHead}>
+              <Text style={[styles.sectionTitle, { color: t.muted }]}>通用</Text>
+            </View>
+            <Row
+              icon="trash-outline"
+              label="清理缓存"
+              sub={clearing ? '正在清理…' : '图片缓存与请求日志'}
+              onPress={clearCache}
             />
-            <Btn label="测试并保存" variant="soft" onPress={testConnection} loading={testing} style={{ marginTop: 12 }} />
-          </View>
-        </FadeIn>
-
-        <FadeIn delay={100}>
-          <View style={[styles.card, cardChrome, soft ? t.cardShadow : null]}>
-            <View style={styles.head}>
-              <View style={[styles.headIcon, headIconChrome]}>
-                <Ionicons name="person-outline" size={17} color={t.accent} />
-              </View>
-              <Text style={[styles.headTitle, { color: t.text }]}>账号</Text>
-            </View>
-            {user ? (
-              <>
-                <View style={styles.infoRow}>
-                  <Text style={[styles.infoLabel, { color: t.muted }]}>用户名</Text>
-                  <Text style={[styles.infoValue, { color: t.text }]}>@{user.username}</Text>
-                </View>
-                <View style={styles.infoRow}>
-                  <Text style={[styles.infoLabel, { color: t.muted }]}>昵称</Text>
-                  <Text style={[styles.infoValue, { color: t.text }]}>{user.nickname}</Text>
-                </View>
-                <View style={styles.infoRow}>
-                  <Text style={[styles.infoLabel, { color: t.muted }]}>邮箱</Text>
-                  <Text style={[styles.infoValue, { color: t.text }]}>{user.email || '未绑定'}</Text>
-                </View>
-                <View style={styles.infoRow}>
-                  <Text style={[styles.infoLabel, { color: t.muted }]}>身份</Text>
-                  <Text style={[styles.infoValue, { color: t.text }]}>{user.vip_label}</Text>
-                </View>
-                {getToken() ? (
-                  <>
-                    <View style={[styles.divider, { backgroundColor: t.line }]} />
-                    <Text style={[styles.subLabel, { color: t.text }]}>修改密码</Text>
-                    <Field label="原密码" value={oldPassword} onChangeText={setOldPassword} placeholder="当前使用的密码" secure />
-                    <Field label="新密码" value={newPassword} onChangeText={setNewPassword} placeholder="至少 6 位" secure />
-                    <Btn label="保存新密码" variant="soft" onPress={changePassword} loading={changing} />
-                  </>
-                ) : null}
-              </>
-            ) : (
-              <View style={{ paddingBottom: 4 }}>
-                <Text style={[styles.desc, { color: t.muted }]}>登录后可同步发布、收藏与回生点数据</Text>
-                <Btn label="去登录" onPress={() => navigation.navigate('Login')} style={{ marginTop: 14 }} />
-              </View>
-            )}
-          </View>
-        </FadeIn>
-
-        <FadeIn delay={150}>
-          <View style={[styles.card, cardChrome, soft ? t.cardShadow : null]}>
-            <View style={styles.head}>
-              <View style={[styles.headIcon, headIconChrome]}>
-                <Ionicons name="cloud-download-outline" size={17} color={t.accent} />
-              </View>
-              <Text style={[styles.headTitle, { color: t.text }]}>版本更新</Text>
-            </View>
             <UpdatePanel />
           </View>
         </FadeIn>
 
-        <FadeIn delay={180}>
-          <View style={[styles.card, cardChrome, soft ? t.cardShadow : null]}>
-            <View style={styles.head}>
-              <View style={[styles.headIcon, headIconChrome]}>
-                <Ionicons name="information-circle-outline" size={17} color={t.accent} />
-              </View>
-              <Text style={[styles.headTitle, { color: t.text }]}>关于</Text>
+        <FadeIn delay={140}>
+          <View style={[styles.card, styles.listCard, cardChrome, soft ? t.cardShadow : null]}>
+            <View style={styles.sectionHead}>
+              <Text style={[styles.sectionTitle, { color: t.muted }]}>网络</Text>
             </View>
-            <Press onPress={tapVersion} hitSlop={6}>
-              <View style={styles.infoRow}>
-                <Text style={[styles.infoLabel, { color: t.muted }]}>版本</Text>
-                <Text style={[styles.infoValue, { color: t.text }]}>Echox 源码社区 v{currentVersionName()}</Text>
+            <Row
+              icon="server-outline"
+              label="接口地址"
+              sub={apiBase().replace(/^https?:\/\//, '')}
+              onPress={() => setShowBase((prev) => !prev)}
+              last={!showBase}
+            />
+            {showBase ? (
+              <View style={styles.baseBox}>
+                <TextInput
+                  value={base}
+                  onChangeText={setBase}
+                  placeholder="http://192.168.1.10:8090"
+                  placeholderTextColor={t.faint}
+                  style={[
+                    styles.input,
+                    {
+                      backgroundColor: soft ? t.sunken : '#f7faff',
+                      borderWidth: soft ? 0 : 1,
+                      borderColor: t.line,
+                      borderRadius: t.radius.control,
+                      color: t.text,
+                    },
+                  ]}
+                  autoCapitalize="none"
+                  autoCorrect={false}
+                  keyboardType="url"
+                />
+                <Btn label="测试并保存" variant="soft" onPress={testConnection} loading={testing} />
               </View>
-            </Press>
-            <Press onPress={() => navigation.navigate('Debug')}>
-              <View style={[styles.infoRow, styles.linkInfoRow, { borderTopColor: t.line }]}>
-                <View>
-                  <Text style={[styles.infoLabel, { color: t.text }]}>开发者选项</Text>
-                  <Text style={[styles.infoSub, { color: t.faint }]}>调试模式与请求日志</Text>
-                </View>
-                <Ionicons name="chevron-forward" size={16} color={t.faint} />
-              </View>
-            </Press>
-            <View style={styles.infoRow}>
-              <Text style={[styles.infoLabel, { color: t.muted }]}>技术栈</Text>
-              <Text style={[styles.infoValue, { color: t.text }]}>Expo + React Native</Text>
-            </View>
-            <View style={styles.infoRow}>
-              <Text style={[styles.infoLabel, { color: t.muted }]}>服务端</Text>
-              <Text style={[styles.infoValue, { color: t.text }]}>PHP 8.2 + MySQL 5.7</Text>
-            </View>
+            ) : null}
+          </View>
+        </FadeIn>
 
-            <Press onPress={() => navigation.navigate('Legal', { doc: 'terms' })}>
-              <View style={[styles.infoRow, styles.linkInfoRow, { borderTopColor: t.line }]}>
-                <Text style={[styles.infoLabel, { color: t.text }]}>用户协议</Text>
-                <Ionicons name="chevron-forward" size={16} color={t.faint} />
-              </View>
-            </Press>
-            <Press onPress={() => navigation.navigate('Legal', { doc: 'privacy' })}>
-              <View style={[styles.infoRow, styles.linkInfoRow, { borderTopColor: t.line }]}>
-                <Text style={[styles.infoLabel, { color: t.text }]}>隐私政策</Text>
-                <Ionicons name="chevron-forward" size={16} color={t.faint} />
-              </View>
-            </Press>
-            <Press onPress={() => navigation.navigate('Legal', { doc: 'about' })}>
-              <View style={[styles.infoRow, styles.linkInfoRow, { borderTopColor: t.line }]}>
-                <Text style={[styles.infoLabel, { color: t.text }]}>关于 Echox</Text>
-                <Ionicons name="chevron-forward" size={16} color={t.faint} />
-              </View>
-            </Press>
-            <Press onPress={() => navigation.navigate('ServiceSessions')}>
-              <View style={[styles.infoRow, styles.linkInfoRow, { borderTopColor: t.line }]}>
-                <View>
-                  <Text style={[styles.infoLabel, { color: t.text }]}>联系客服</Text>
-                  <Text style={[styles.infoSub, { color: t.faint }]}>选择自己的订单咨询发货与售后</Text>
-                </View>
-                <Ionicons name="chevron-forward" size={16} color={t.faint} />
-              </View>
-            </Press>
-            <View style={styles.linkRow}>
-              <Press onPress={() => navigation.navigate('Feedback')} style={{ flex: 1 }}>
-                <View style={[styles.linkBtn, { backgroundColor: t.accentSoft, borderRadius: t.radius.control }]}>
-                  <Ionicons name="chatbox-ellipses-outline" size={15} color={t.accent} />
-                  <Text style={[styles.linkText, { color: t.accent }]}>意见反馈</Text>
-                </View>
-              </Press>
-              <Press onPress={() => navigation.navigate('Chat')} style={{ flex: 1 }}>
-                <View style={[styles.linkBtn, { backgroundColor: t.accentSoft, borderRadius: t.radius.control }]}>
-                  <Ionicons name="chatbubbles-outline" size={15} color={t.accent} />
-                  <Text style={[styles.linkText, { color: t.accent }]}>加入群聊</Text>
-                </View>
-              </Press>
+        <FadeIn delay={170}>
+          <View style={[styles.card, styles.listCard, cardChrome, soft ? t.cardShadow : null]}>
+            <View style={styles.sectionHead}>
+              <Text style={[styles.sectionTitle, { color: t.muted }]}>关于与支持</Text>
             </View>
+            <Row icon="chatbox-ellipses-outline" label="意见反馈" onPress={() => navigation.navigate('Feedback')} />
+            <Row icon="chatbubbles-outline" label="加入群聊" onPress={() => navigation.navigate('Chat')} />
+            <Row icon="document-text-outline" label="用户协议" onPress={() => navigation.navigate('Legal', { doc: 'terms' })} />
+            <Row icon="shield-checkmark-outline" label="隐私政策" onPress={() => navigation.navigate('Legal', { doc: 'privacy' })} />
+            <Row icon="information-circle-outline" label="关于 Echox" onPress={() => navigation.navigate('Legal', { doc: 'about' })} />
+            <Row
+              icon="code-slash-outline"
+              label={devUnlocked ? '开发者选项' : '版本号'}
+              sub={devUnlocked ? '调试模式与请求日志' : `Echox 源码社区 v${currentVersionName()}`}
+              onPress={() => {
+                if (devUnlocked) navigation.navigate('Debug');
+                else tapVersion();
+              }}
+              last
+            />
           </View>
         </FadeIn>
 
         {user ? (
           <FadeIn delay={200}>
-            <Press
-              onPress={() =>
-                Alert.alert('退出登录', '确定要退出当前账号吗？', [
-                  { text: '取消', style: 'cancel' },
-                  {
-                    text: '退出',
-                    style: 'destructive',
-                    onPress: async () => {
-                      await logout();
-                      toast.show('已退出登录');
-                      navigation.goBack();
-                    },
-                  },
-                ])
-              }
-              style={{ marginTop: 8 }}
-            >
+            <Press onPress={confirmLogout} style={{ marginTop: 6 }}>
               <View
                 style={[
                   styles.logout,
@@ -370,70 +410,57 @@ export function SettingsScreen() {
 
 const styles = StyleSheet.create({
   root: { flex: 1, backgroundColor: colors.bg },
-  card: {
-    backgroundColor: 'rgba(255,255,255,0.95)',
-    borderRadius: radius.xl,
-    padding: 18,
-    marginBottom: 14,
+  card: { padding: 16, marginBottom: 12 },
+  listCard: { paddingBottom: 6 },
+
+  accountHead: { flexDirection: 'row', alignItems: 'center', gap: 12 },
+  avatarWrap: { width: 48, height: 48, borderRadius: 24, alignItems: 'center', justifyContent: 'center', overflow: 'hidden' },
+  avatar: { width: 48, height: 48 },
+  avatarText: { fontSize: 18, fontWeight: '800' },
+  nameRow: { flexDirection: 'row', alignItems: 'center', gap: 6, flexWrap: 'wrap' },
+  name: { fontSize: 16, fontWeight: '800', maxWidth: 130 },
+  username: { fontSize: 11, marginTop: 4 },
+  editBtn: { paddingHorizontal: 12, paddingVertical: 6, borderRadius: 99 },
+  editText: { fontSize: 11.5, fontWeight: '700' },
+
+  banBar: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+    backgroundColor: '#fef2f2',
     borderWidth: 1,
-    borderColor: 'rgba(255,255,255,0.9)',
-  },
-  head: { flexDirection: 'row', alignItems: 'center', gap: 8, marginBottom: 12 },
-  headIcon: {
-    width: 30,
-    height: 30,
+    borderColor: '#fecaca',
     borderRadius: 10,
-    backgroundColor: colors.softBlue,
-    alignItems: 'center',
-    justifyContent: 'center',
+    padding: 10,
+    marginTop: 12,
   },
-  headTitle: { fontSize: 14, fontWeight: '800', color: colors.ink },
-  desc: { fontSize: 11.5, color: colors.muted, lineHeight: 18, marginBottom: 12 },
-  themeRow: { flexDirection: 'row', gap: 12 },
-  themeTile: { padding: 10, gap: 8 },
-  themeMini: { height: 58, padding: 9, justifyContent: 'center', gap: 5 },
-  themeMiniDot: { width: 14, height: 14, borderRadius: 7 },
-  themeMiniLine: { height: 4, borderRadius: 2, opacity: 0.65 },
-  themeFoot: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', paddingHorizontal: 2 },
+  banText: { flex: 1, fontSize: 11, color: '#b91c1c', lineHeight: 16 },
+
+  group: { marginTop: 14, borderTopWidth: StyleSheet.hairlineWidth },
+  passwordBox: { paddingTop: 4, paddingBottom: 8 },
+  emptyText: { fontSize: 12.5, marginBottom: 12 },
+
+  sectionHead: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginBottom: 6 },
+  sectionTitle: { fontSize: 11.5, fontWeight: '700', letterSpacing: 0.4 },
+  sectionHint: { fontSize: 10.5 },
+
+  row: { flexDirection: 'row', alignItems: 'center', gap: 11, paddingVertical: 13 },
+  rowIcon: { width: 30, height: 30, borderRadius: 9, alignItems: 'center', justifyContent: 'center' },
+  rowLabel: { fontSize: 13.5, fontWeight: '600' },
+  rowSub: { fontSize: 10.5, marginTop: 2 },
+  rowValue: { fontSize: 11.5, maxWidth: 140 },
+
+  themeRow: { flexDirection: 'row', gap: 10, marginTop: 6 },
+  themeTile: { padding: 10 },
+  themeMini: { height: 54, padding: 9, gap: 5, justifyContent: 'center' },
+  themeMiniDot: { width: 16, height: 16, borderRadius: 8, marginBottom: 2 },
+  themeMiniLine: { height: 5, borderRadius: 3 },
+  themeFoot: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginTop: 8 },
   themeLabel: { fontSize: 12, fontWeight: '700' },
-  input: {
-    backgroundColor: '#f7faff',
-    borderRadius: radius.md,
-    borderWidth: 1,
-    borderColor: colors.line,
-    paddingHorizontal: 13,
-    paddingVertical: 11,
-    fontSize: 13,
-    color: colors.ink,
-  },
-  infoRow: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', paddingVertical: 9 },
-  linkInfoRow: { borderTopWidth: StyleSheet.hairlineWidth },
-  infoLabel: { fontSize: 12.5, color: colors.muted },
-  infoSub: { fontSize: 10.5, marginTop: 3 },
-  infoValue: { fontSize: 12.5, fontWeight: '600', color: colors.ink, maxWidth: '62%', textAlign: 'right' },
-  divider: { height: 1, backgroundColor: colors.line, marginVertical: 14 },
-  subLabel: { fontSize: 12.5, fontWeight: '700', color: colors.ink, marginBottom: 12 },
-  linkRow: { flexDirection: 'row', gap: 10, marginTop: 14 },
-  linkBtn: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'center',
-    gap: 6,
-    backgroundColor: colors.softBlue,
-    paddingVertical: 11,
-    borderRadius: radius.md,
-  },
-  linkText: { fontSize: 12, fontWeight: '700', color: colors.blueDark },
-  logout: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'center',
-    gap: 6,
-    backgroundColor: '#fff5f5',
-    borderRadius: radius.md,
-    paddingVertical: 14,
-    borderWidth: 1,
-    borderColor: '#fee2e2',
-  },
-  logoutText: { fontSize: 13.5, fontWeight: '700', color: colors.danger },
+
+  baseBox: { paddingBottom: 10, gap: 10 },
+  input: { height: 44, paddingHorizontal: 12, fontSize: 13 },
+
+  logout: { height: 46, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 6 },
+  logoutText: { fontSize: 13.5, fontWeight: '700' },
 });

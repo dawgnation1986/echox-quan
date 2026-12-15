@@ -11,6 +11,7 @@ import { useAuth } from '../auth';
 import { useKeyboardHeight } from '../keyboard';
 import { RootStackParamList } from '../navigation';
 import { colors, radius, shadow } from '../theme';
+import { UserBadges } from '../user-badge';
 import { Avatar, Backdrop, Empty, Loader, Press, TopBar, useToast } from '../ui';
 import { timeAgo } from '../utils';
 
@@ -144,6 +145,7 @@ export function ChatScreen() {
                   <View style={{ maxWidth: '76%', alignItems: mine ? 'flex-end' : 'flex-start' }}>
                     <View style={[styles.metaRow, mine && { flexDirection: 'row-reverse' }]}>
                       <Text style={styles.metaName}>{mine ? '我' : item.user.nickname}</Text>
+                      <UserBadges user={item.user} />
                       <Text style={styles.metaTime}>{timeAgo(item.created_at)}</Text>
                     </View>
                     <Pressable

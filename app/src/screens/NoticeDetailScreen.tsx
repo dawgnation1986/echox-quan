@@ -2,12 +2,13 @@ import { Ionicons } from '@expo/vector-icons';
 import { RouteProp, useNavigation, useRoute } from '@react-navigation/native';
 import { NativeStackNavigationProp } from '@react-navigation/native-stack';
 import React, { useCallback, useEffect, useState } from 'react';
-import { Image, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { ActivityIndicator, Image, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { Api, NoticeItem } from '../api';
 import { useAuth } from '../auth';
 import { RootStackParamList } from '../navigation';
+import { ImageViewer } from '../image-viewer';
 import { noticeMeta } from '../notice-meta';
 import { colors } from '../theme';
 import { useTheme } from '../theme-mode';
@@ -17,31 +18,18 @@ import { timeAgo } from '../utils';
 type Nav = NativeStackNavigationProp<RootStackParamList>;
 type Route = RouteProp<RootStackParamList, 'NoticeDetail'>;
 
-/** 详情页里的一张图：加载完按原始比例撑开，避免被裁掉 */
-function NoticeImage({ uri }: { uri: string }) {
+/** 固定的缩略图，点开由 ImageViewer 看大图 */
+function NoticeThumb({ uri, onPress }: { uri: string; onPress: () => void }) {
   const { t } = useTheme();
-  const [ratio, setRatio] = useState(16 / 9);
-
-  useEffect(() => {
-    let alive = true;
-    Image.getSize(
-      uri,
-      (w, h) => {
-        if (alive && w > 0 && h > 0) {
-          setRatio(Math.min(2.2, Math.max(0.6, w / h)));
-        }
-      },
-      () => undefined,
-    );
-    return () => {
-      alive = false;
-    };
-  }, [uri]);
-
   return (
-    <View style={[styles.imageWrap, { borderRadius: t.radius.card, backgroundColor: t.sunken }]}>
-      <Image source={{ uri }} style={[styles.image, { aspectRatio: ratio }]} resizeMode="cover" />
-    </View>
+    <Press onPress={onPress}>
+      <View style={[styles.thumb, { backgroundColor: t.sunken }]}>
+        <Image source={{ uri }} style={styles.thumbImage} resizeMode="cover" />
+        <View style={styles.thumbZoom}>
+          <Ionicons name="expand-outline" size={11} color="#fff" />
+        </View>
+      </View>
+    </Press>
   );
 }
 
@@ -57,6 +45,7 @@ export function NoticeDetailScreen() {
   const [item, setItem] = useState<NoticeItem | null>(route.params.item ?? null);
   const [loading, setLoading] = useState(!route.params.item);
   const [claiming, setClaiming] = useState(false);
+  const [preview, setPreview] = useState('');
 
   const load = useCallback(async () => {
     try {
@@ -165,7 +154,7 @@ export function NoticeDetailScreen() {
             {images.length > 0 ? (
               <View style={styles.images}>
                 {images.map((uri) => (
-                  <NoticeImage key={uri} uri={uri} />
+                  <NoticeThumb key={uri} uri={uri} onPress={() => setPreview(uri)} />
                 ))}
               </View>
             ) : null}
@@ -184,9 +173,23 @@ export function NoticeDetailScreen() {
                   <Text style={styles.attachValue}>{item.attach_label}</Text>
                 </View>
                 {item.claimed ? (
-                  <Text style={styles.attachDone}>已领取</Text>
+                  <View style={styles.claimedTag}>
+                    <Ionicons name="checkmark-circle" size={14} color="#94a3b8" />
+                    <Text style={styles.attachDone}>已领取</Text>
+                  </View>
                 ) : item.can_claim ? (
-                  <Btn label="领取" loading={claiming} onPress={claim} />
+                  <Press onPress={claim} disabled={claiming} style={styles.claimWrap}>
+                    <View style={styles.claimBtn}>
+                      {claiming ? (
+                        <ActivityIndicator size="small" color="#ffffff" />
+                      ) : (
+                        <>
+                          <Ionicons name="gift-outline" size={14} color="#ffffff" />
+                          <Text style={styles.claimText}>立即领取</Text>
+                        </>
+                      )}
+                    </View>
+                  </Press>
                 ) : null}
               </View>
             ) : null}
@@ -210,6 +213,8 @@ export function NoticeDetailScreen() {
           </View>
         </ScrollView>
       )}
+
+      <ImageViewer uri={preview} visible={!!preview} onClose={() => setPreview('')} />
     </View>
   );
 }
@@ -238,9 +243,20 @@ const styles = StyleSheet.create({
   title: { fontSize: 17, fontWeight: '800', lineHeight: 24, marginTop: 12 },
   body: { fontSize: 13.5, lineHeight: 22, marginTop: 10 },
 
-  images: { marginTop: 14, gap: 10 },
-  imageWrap: { overflow: 'hidden', width: '100%' },
-  image: { width: '100%' },
+  images: { marginTop: 14, flexDirection: 'row', flexWrap: 'wrap', gap: 8 },
+  thumb: { width: 96, height: 96, borderRadius: 10, overflow: 'hidden' },
+  thumbImage: { width: '100%', height: '100%' },
+  thumbZoom: {
+    position: 'absolute',
+    right: 5,
+    bottom: 5,
+    width: 20,
+    height: 20,
+    borderRadius: 10,
+    backgroundColor: 'rgba(15,23,42,0.55)',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
 
   attachCard: {
     flexDirection: 'row',
@@ -262,6 +278,19 @@ const styles = StyleSheet.create({
   attachLabel: { fontSize: 9.5, color: '#92400e' },
   attachValue: { fontSize: 12.5, fontWeight: '700', color: '#78350f', marginTop: 2 },
   attachDone: { fontSize: 11, color: colors.faint },
+  claimedTag: { flexDirection: 'row', alignItems: 'center', gap: 4 },
+  claimWrap: { flexShrink: 0 },
+  claimBtn: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 5,
+    height: 38,
+    paddingHorizontal: 16,
+    borderRadius: 19,
+    backgroundColor: '#d97706',
+  },
+  claimText: { color: '#ffffff', fontSize: 13, fontWeight: '700' },
 
   actions: { flexDirection: 'row', gap: 10, marginTop: 18 },
   backBtn: {

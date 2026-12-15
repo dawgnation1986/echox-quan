@@ -11,6 +11,7 @@ import { useAuth } from '../auth';
 import { useKeyboardHeight } from '../keyboard';
 import { RootStackParamList } from '../navigation';
 import { colors, radius, shadow } from '../theme';
+import { UserBadges } from '../user-badge';
 import { useTheme } from '../theme-mode';
 import { Avatar, Backdrop, Empty, Loader, Press, TopBar, useToast } from '../ui';
 import { timeAgo } from '../utils';
@@ -119,6 +120,7 @@ export function DMScreen() {
                       <Text style={[styles.metaName, { color: t.muted }]}>
                         {mine ? '我' : nickname}
                       </Text>
+                      <UserBadges user={mine ? user : other} />
                       <Text style={[styles.metaTime, { color: t.faint }]}>{timeAgo(item.created_at)}</Text>
                     </View>
                     <View

@@ -44,7 +44,7 @@ export function LoginScreen() {
         <ScrollView contentContainerStyle={styles.body} keyboardShouldPersistTaps="handled" showsVerticalScrollIndicator={false}>
           <FadeIn>
             <View style={styles.logo}>
-              <Text style={styles.logoText}>E</Text>
+              <Image source={require('../../assets/logo-mark.png')} style={styles.logoImage} contentFit="contain" />
             </View>
             <Text style={styles.title}>欢迎回到 Echox</Text>
             <Text style={styles.subtitle}>发现好源码，也把你的作品分享出去</Text>
@@ -117,8 +117,8 @@ export function RegisterScreen() {
         captcha_key: captcha.key,
         captcha_code: code.trim(),
       });
-      toast.show('注册成功，已赠送 100 回生点');
-      navigation.goBack();
+      toast.show('注册成功，已自动登录');
+      navigation.popToTop();
     } catch (error) {
       toast.show(error instanceof ApiError ? error.message : '注册失败');
       refreshCaptcha();
@@ -138,6 +138,9 @@ export function RegisterScreen() {
           showsVerticalScrollIndicator={false}
         >
           <FadeIn>
+            <View style={styles.logo}>
+              <Image source={require('../../assets/logo-mark.png')} style={styles.logoImage} contentFit="contain" />
+            </View>
             <Text style={styles.regTitle}>加入 Echox 源码社区</Text>
             <Text style={styles.subtitle}>注册即送 100 回生点，用于打赏与商城兑换</Text>
           </FadeIn>
@@ -193,15 +196,17 @@ const styles = StyleSheet.create({
   root: { flex: 1, backgroundColor: colors.bg },
   body: { paddingHorizontal: 20, paddingTop: 26, paddingBottom: 40 },
   logo: {
-    width: 52,
-    height: 52,
+    width: 64,
+    height: 64,
     borderRadius: 18,
     alignItems: 'center',
     justifyContent: 'center',
     marginBottom: 18,
+    backgroundColor: '#ffffff',
+    overflow: 'hidden',
     ...(shadow.float as object),
   },
-  logoText: { color: colors.white, fontSize: 26, fontWeight: '900' },
+  logoImage: { width: 64, height: 64 },
   title: { fontSize: 25, fontWeight: '800', color: colors.ink, letterSpacing: -0.4 },
   subtitle: { fontSize: 12, color: colors.muted, marginTop: 8 },
   card: {

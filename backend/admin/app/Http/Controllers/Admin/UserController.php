@@ -311,6 +311,35 @@ class UserController extends Controller
         return back()->with('ok', '用户「' . $username . '」已创建，可直接用该账号登录 APP');
     }
 
+    /** 选人弹层用：按昵称、用户名、ID 搜用户，最多给 30 条 */
+    public function picker(Request $request)
+    {
+        $keyword = trim((string)$request->query('keyword', ''));
+        $query = DB::table('users')->select('id', 'username', 'nickname', 'vip_level', 'role');
+        if ($keyword !== '') {
+            $like = '%' . str_replace(['%', '_'], ['\%', '\_'], $keyword) . '%';
+            $query->where(function ($sub) use ($like, $keyword) {
+                $sub->where('nickname', 'like', $like)
+                    ->orWhere('username', 'like', $like);
+                if (ctype_digit($keyword)) {
+                    $sub->orWhere('id', (int)$keyword);
+                }
+            });
+        }
+        $rows = $query->orderByDesc('id')->limit(30)->get();
+        $list = [];
+        foreach ($rows as $row) {
+            $list[] = [
+                'id' => (int)$row->id,
+                'username' => (string)$row->username,
+                'nickname' => (string)($row->nickname ?: $row->username),
+                'vip_level' => (int)$row->vip_level,
+                'role' => (string)($row->role ?: 'user'),
+            ];
+        }
+        return response()->json(['list' => $list]);
+    }
+
     /** 改身份：普通用户 / 管理员 / 超级管理员，只有超管能改 */
     public function role(Request $request, int $id)
     {

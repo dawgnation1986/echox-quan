@@ -15,6 +15,8 @@ type RegisterPayload = {
 type AuthContextValue = {
   ready: boolean;
   user: User | null;
+  /** 账号被封禁：保留登录态好让「我的」页面能显示封禁提示 */
+  banned: boolean;
   login: (account: string, password: string) => Promise<void>;
   register: (payload: RegisterPayload) => Promise<void>;
   logout: () => Promise<void>;
@@ -27,6 +29,7 @@ const AuthContext = createContext<AuthContextValue | null>(null);
 export function AuthProvider({ children }: { children: React.ReactNode }) {
   const [ready, setReady] = useState(false);
   const [user, setUser] = useState<User | null>(null);
+  const [banned, setBanned] = useState(false);
 
   useEffect(() => {
     let alive = true;
@@ -46,6 +49,9 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
             await setToken('');
             await cacheUser(null);
             if (alive) setUser(null);
+          } else if (error instanceof ApiError && error.code === 403) {
+            // 封禁的账号不清 token，留着让「我的」显示封禁提示
+            if (alive) setBanned(true);
           }
         }
       }
@@ -63,9 +69,15 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
 
   const login = useCallback(
     async (account: string, password: string) => {
-      const data = await Api.login(account, password);
-      await setToken(data.token);
-      applyUser(data.user);
+      try {
+        const data = await Api.login(account, password);
+        await setToken(data.token);
+        applyUser(data.user);
+        setBanned(false);
+      } catch (error) {
+        if (error instanceof ApiError && error.code === 403) setBanned(true);
+        throw error;
+      }
     },
     [applyUser],
   );
@@ -75,6 +87,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       const data = await Api.register(payload);
       await setToken(data.token);
       applyUser(data.user);
+      setBanned(false);
     },
     [applyUser],
   );
@@ -89,6 +102,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     await cacheUser(null);
     await AsyncStorage.removeItem('echox:user');
     setUser(null);
+    setBanned(false);
   }, []);
 
   const refresh = useCallback(async () => {
@@ -102,8 +116,8 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   }, [applyUser]);
 
   const value = useMemo(
-    () => ({ ready, user, login, register, logout, refresh, applyUser }),
-    [ready, user, login, register, logout, refresh, applyUser],
+    () => ({ ready, user, banned, login, register, logout, refresh, applyUser }),
+    [ready, user, banned, login, register, logout, refresh, applyUser],
   );
 
   return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>;

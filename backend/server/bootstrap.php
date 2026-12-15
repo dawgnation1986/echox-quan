@@ -133,12 +133,19 @@ function current_user(): ?array
         $cache = null;
         return null;
     }
+    // 这里不再按 status 过滤：封禁的账号单独标记出来，接口统一回「账号已被封禁」，
+    // 而不是让用户看到一条莫名其妙的「登录已失效」。
     $stmt = db()->prepare(
         'SELECT u.* FROM tokens t INNER JOIN users u ON u.id = t.user_id
-         WHERE t.token = ? AND t.expires_at > NOW() AND u.status = 1 LIMIT 1'
+         WHERE t.token = ? AND t.expires_at > NOW() LIMIT 1'
     );
     $stmt->execute([$token]);
     $user = $stmt->fetch();
+    if ($user && (int)$user['status'] !== 1) {
+        $GLOBALS['ECHOX_BANNED'] = true;
+        $cache = null;
+        return null;
+    }
     $cache = $user ?: null;
     return $cache;
 }
@@ -147,6 +154,9 @@ function require_user(): array
 {
     $user = current_user();
     if (!$user) {
+        if (!empty($GLOBALS['ECHOX_BANNED'])) {
+            json_fail('账号已被封禁，暂时无法使用', 403, 403);
+        }
         json_fail('登录已失效，请重新登录', 401, 401);
     }
     return $user;

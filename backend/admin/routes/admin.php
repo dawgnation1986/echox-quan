@@ -26,6 +26,7 @@ Route::prefix('admin')->middleware('admin.auth')->name('admin.')->group(function
 
     Route::get('/users', [UserController::class, 'index'])->name('users');
     Route::post('/users', [UserController::class, 'store'])->name('users.store');
+    Route::get('/users/picker', [UserController::class, 'picker'])->name('users.picker');
     Route::get('/users/{id}', [UserController::class, 'show'])->name('users.show')->whereNumber('id');
     Route::post('/users/{id}', [UserController::class, 'update'])->name('users.update')->whereNumber('id');
     Route::post('/users/{id}/coin', [UserController::class, 'coin'])->name('users.coin')->whereNumber('id');

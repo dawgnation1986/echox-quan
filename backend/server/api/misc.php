@@ -7,7 +7,7 @@ function api_message_list(): void
 {
     $afterId = int_input('after_id');
     $limit = max(1, min(50, int_input('limit', 30)));
-    $sql = 'SELECT m.*, u.username, u.nickname, u.avatar, u.vip_level, u.heat
+    $sql = 'SELECT m.*, u.username, u.nickname, u.avatar, u.vip_level, u.heat, u.role
             FROM messages m LEFT JOIN users u ON u.id = m.user_id
             WHERE m.id > ? ORDER BY m.id DESC LIMIT ' . $limit;
     $stmt = db()->prepare($sql);
@@ -61,6 +61,7 @@ function api_message_list(): void
                     'avatar' => $r['avatar'] ?? '',
                     'heat' => $r['heat'] ?? 0,
                     'vip_level' => $r['vip_level'] ?? 0,
+                    'role' => $r['role'] ?? 'user',
                 ]),
         ];
     }

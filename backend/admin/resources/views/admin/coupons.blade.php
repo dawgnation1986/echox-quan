@@ -127,14 +127,20 @@
                 </div>
                 <div class="field f-md">
                     <label>发放对象</label>
-                    <select name="target">
+                    <select name="target" data-target-select>
                         <option value="ids">指定用户</option>
                         <option value="all">全体用户</option>
                     </select>
                 </div>
                 <div class="field f-xl">
-                    <label>用户 ID（全体时忽略）</label>
-                    <input type="text" name="user_ids" placeholder="例如：8, 9, 15">
+                    <label>选择用户（可搜索、多选）</label>
+                    <div data-target-picker>
+                        <div class="user-picker" data-multi="1">
+                            <input type="hidden" name="user_ids" value="">
+                            <div class="picker-chips" data-chips></div>
+                            <button class="btn btn-light btn-sm" type="button" data-picker-open>选择用户</button>
+                        </div>
+                    </div>
                 </div>
             </div>
             <button class="btn" type="submit">发放</button>

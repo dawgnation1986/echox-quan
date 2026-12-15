@@ -158,6 +158,26 @@ async function checkGithubUpdate(repo = GITHUB_REPO): Promise<AppVersion | null>
  * 后台仍然可以强制更新、下发镜像线路与自定义仓库。
  */
 export async function checkAppUpdate(): Promise<UpdateResult> {
+  // 网页版没有安装包可换。app.json 里的版本号只在 CI 打包时才会被改写，
+  // 浏览器里拿它和 GitHub 最新版一比，永远显示「有新版本」，看着像 APP 出问题了。
+  if (Platform.OS === 'web') {
+    return {
+      info: {
+        enabled: false,
+        latest_code: 0,
+        latest_name: currentVersionName(),
+        notes: '',
+        apk_url: '',
+        force: false,
+        has_update: false,
+        mirror_enabled: false,
+        mirrors: [],
+        server_time: new Date().toISOString(),
+      },
+      hasUpdate: false,
+    };
+  }
+
   let info: AppVersion | null = null;
   try {
     info = await Api.appVersion(currentVersionCode());

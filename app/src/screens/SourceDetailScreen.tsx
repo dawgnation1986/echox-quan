@@ -25,6 +25,7 @@ import { CouponPicker } from '../coupons';
 import { useAuth } from '../auth';
 import { RootStackParamList } from '../navigation';
 import { colors, radius, shadow } from '../theme';
+import { UserBadges } from '../user-badge';
 import { Avatar, Backdrop, Empty, FadeIn, Glass, Loader, Press, TopBar, useToast } from '../ui';
 import { formatCount, formatSize, timeAgo } from '../utils';
 
@@ -437,7 +438,7 @@ export function SourceDetailScreen() {
                 <View style={{ flex: 1 }}>
                   <View style={styles.commentMeta}>
                     <Text style={styles.commentName}>{item.user.nickname}</Text>
-                    {item.user.vip_level > 0 ? <Text style={styles.commentVip}>VIP{item.user.vip_level}</Text> : null}
+                    <UserBadges user={item.user} />
                     <Text style={styles.commentTime}>{timeAgo(item.created_at)}</Text>
                   </View>
                   <Text style={styles.commentContent}>{item.content}</Text>

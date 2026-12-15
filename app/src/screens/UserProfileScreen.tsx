@@ -10,6 +10,7 @@ import { Api, ApiError, Site, SourceItem, User } from '../api';
 import { useAuth } from '../auth';
 import { RootStackParamList } from '../navigation';
 import { colors, radius, shadow } from '../theme';
+import { UserBadges } from '../user-badge';
 import { Avatar, Backdrop, Empty, FadeIn, Loader, Press, SourceCard, useToast } from '../ui';
 import { formatCount } from '../utils';
 
@@ -130,11 +131,7 @@ export function UserProfileScreen({ route }: Props) {
                   <Text style={styles.nickname} numberOfLines={1}>
                     {profile.nickname}
                   </Text>
-                  {profile.vip_level > 0 ? (
-                    <View style={styles.vipChip}>
-                      <Text style={styles.vipText}>{profile.vip_label}</Text>
-                    </View>
-                  ) : null}
+                  <UserBadges user={profile} size="md" />
                 </View>
                 <Text style={styles.uid} numberOfLines={1}>
                   ID {profile.id} · @{profile.username}

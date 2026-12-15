@@ -53,7 +53,7 @@ export function ProfileScreen() {
   const insets = useSafeAreaInsets();
   const navigation = useNavigation<Nav>();
   const toast = useToast();
-  const { user, logout, applyUser } = useAuth();
+  const { user, logout, applyUser, banned } = useAuth();
   const { t } = useTheme();
   const soft = t.mode === 'soft';
   const cardChrome = {
@@ -191,6 +191,15 @@ export function ProfileScreen() {
             <Ionicons name="settings-outline" size={20} color={t.text} />
           </Press>
         </View>
+
+        {banned ? (
+          <View style={styles.banBar}>
+            <Ionicons name="ban-outline" size={16} color="#b91c1c" />
+            <Text style={styles.banText}>
+              账号已被封禁，暂时无法发布、评论与交易。有疑问可在「意见反馈」里联系我们。
+            </Text>
+          </View>
+        ) : null}
 
         <FadeIn>
           <Press
@@ -469,7 +478,19 @@ const styles = StyleSheet.create({
     borderColor: colors.line,
   },
   profileTop: { flexDirection: 'row', alignItems: 'center', gap: 12 },
-  nameRow: { flexDirection: 'row', alignItems: 'center', gap: 6 },
+  nameRow: { flexDirection: 'row', alignItems: 'center', gap: 6, flexWrap: 'wrap' },
+  banBar: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+    backgroundColor: '#fef2f2',
+    borderWidth: 1,
+    borderColor: '#fecaca',
+    borderRadius: 12,
+    padding: 12,
+    marginBottom: 12,
+  },
+  banText: { flex: 1, fontSize: 11.5, color: '#b91c1c', lineHeight: 17 },
   nickname: { fontSize: 17, fontWeight: '700', color: colors.ink, maxWidth: 150 },
   vipChip: { backgroundColor: '#fef3c7', paddingHorizontal: 6, paddingVertical: 2, borderRadius: 3 },
   vipText: { fontSize: 9.5, fontWeight: '600', color: '#b45309' },

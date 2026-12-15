@@ -8,7 +8,7 @@ function api_comment_list(int $sourceId): void
     $page = max(1, int_input('page', 1));
     $per = max(1, min(30, int_input('per', 20)));
     $offset = ($page - 1) * $per;
-    $sql = 'SELECT c.*, u.username, u.nickname, u.avatar, u.vip_level, u.heat,
+    $sql = 'SELECT c.*, u.username, u.nickname, u.avatar, u.vip_level, u.heat, u.role,
                    p.nickname AS parent_nickname, p.username AS parent_username
             FROM comments c
             LEFT JOIN users u ON u.id = c.user_id
@@ -38,6 +38,7 @@ function api_comment_list(int $sourceId): void
                 'avatar' => $r['avatar'] ?? '',
                 'heat' => $r['heat'] ?? 0,
                 'vip_level' => $r['vip_level'] ?? 0,
+                'role' => $r['role'] ?? 'user',
             ]),
         ];
     }
