@@ -20,6 +20,8 @@ require __DIR__ . '/api/coupon.php';
 require __DIR__ . '/api/recharge.php';
 require __DIR__ . '/api/notify.php';
 require __DIR__ . '/api/vip.php';
+require __DIR__ . '/api/admin.php';
+require __DIR__ . '/api/activity.php';
 
 header('Access-Control-Allow-Origin: *');
 header('Access-Control-Allow-Headers: Content-Type, Authorization, X-Requested-With');
@@ -82,6 +84,13 @@ $routes = [
     ['GET', '/vip', 'api_vip_info'],
     ['GET', '/wallet', 'api_wallet'],
     ['POST', '/wallet/exchange', 'api_wallet_exchange'],
+
+    ['GET', '/activities', 'api_activity_list'],
+    ['GET', '/activities/{id}', 'api_activity_detail'],
+    ['POST', '/activities/{id}/draw', 'api_activity_draw'],
+
+    ['GET', '/admin/entry', 'api_admin_entry'],
+    ['POST', '/admin/sso', 'api_admin_sso'],
 
     ['GET', '/coupons', 'api_coupon_list'],
     ['POST', '/coupons/buy', 'api_coupon_buy'],

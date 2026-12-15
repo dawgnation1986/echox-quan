@@ -8,7 +8,9 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Api, ApiError, Coupon } from '../api';
 import { useAuth } from '../auth';
 import { RootStackParamList } from '../navigation';
-import { colors, radius } from '../theme';
+import { CouponDetail } from '../coupon-detail';
+import { CouponTicket } from '../coupon-card';
+import { colors } from '../theme';
 import { useTheme } from '../theme-mode';
 import { Backdrop, Btn, Empty, FadeIn, Loader, Press, TopBar, useToast } from '../ui';
 
@@ -34,6 +36,7 @@ export function CouponScreen() {
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
   const [buying, setBuying] = useState(0);
+  const [detail, setDetail] = useState<Coupon | null>(null);
 
   const load = useCallback(async () => {
     if (!user) {
@@ -162,61 +165,18 @@ export function CouponScreen() {
                 </Text>
               </View>
             ) : (
-              <View style={{ marginTop: 10, gap: 10 }}>
-                {list.map((item, index) => {
-                  const disabled = tab === 'mine' && item.status !== 0;
-                  return (
-                    <FadeIn key={`${tab}-${item.id}-${item.coupon_id}`} delay={40 + index * 20}>
-                      <View style={[styles.coupon, cardChrome, disabled && { opacity: 0.55 }]}>
-                        <View style={[styles.couponLeft, { borderColor: t.line }]}>
-                          <Text style={[styles.value, { color: t.accent }]}>{item.value_text}</Text>
-                          <Text style={[styles.minText, { color: t.faint }]}>{item.min_text}</Text>
-                        </View>
-                        <View style={styles.couponBody}>
-                          <Text style={[styles.couponTitle, { color: t.text }]} numberOfLines={1}>
-                            {item.title}
-                          </Text>
-                          <View style={styles.tags}>
-                            <View style={[styles.tag, { backgroundColor: item.currency === 'balance' ? '#f5f3ff' : '#eef4ff' }]}>
-                              <Text style={[styles.tagText, { color: item.currency === 'balance' ? '#7c3aed' : '#1d4ed8' }]}>
-                                {item.currency_text}
-                              </Text>
-                            </View>
-                            <View style={[styles.tag, { backgroundColor: t.sunken }]}>
-                              <Text style={[styles.tagText, { color: t.muted }]}>{item.scope_text}</Text>
-                            </View>
-                          </View>
-                          <Text style={[styles.expire, { color: t.faint }]}>
-                            {tab === 'mine'
-                              ? item.status === 1
-                                ? '已使用'
-                                : item.status === 2
-                                  ? '已过期'
-                                  : item.expire_at
-                                    ? `${String(item.expire_at).slice(0, 10)} 到期`
-                                    : '长期有效'
-                              : `${item.price} ${item.buy_currency === 'balance' ? '元' : '点'}`}
-                          </Text>
-                        </View>
-                        {tab === 'shop' ? (
-                          <Btn
-                            label={buying === item.coupon_id ? '购买中' : '购买'}
-                            variant="soft"
-                            loading={buying === item.coupon_id}
-                            onPress={() => buy(item)}
-                            style={styles.buyBtn}
-                          />
-                        ) : (
-                          <Ionicons
-                            name={item.status === 0 ? 'chevron-forward' : 'checkmark'}
-                            size={16}
-                            color={t.faint}
-                          />
-                        )}
-                      </View>
-                    </FadeIn>
-                  );
-                })}
+              <View style={{ marginTop: 12, gap: 12 }}>
+                {list.map((item, index) => (
+                  <FadeIn key={`${tab}-${item.id}-${item.coupon_id}`} delay={40 + index * 20}>
+                    <CouponTicket
+                      item={item}
+                      mode={tab}
+                      buying={buying === item.coupon_id}
+                      onPress={() => setDetail(item)}
+                      onBuy={() => buy(item)}
+                    />
+                  </FadeIn>
+                ))}
               </View>
             )}
 
@@ -226,6 +186,13 @@ export function CouponScreen() {
           </>
         )}
       </ScrollView>
+
+      <CouponDetail
+        item={detail}
+        buying={buying === (detail?.coupon_id ?? 0)}
+        onClose={() => setDetail(null)}
+        onBuy={tab === 'shop' ? (item) => buy(item) : undefined}
+      />
     </View>
   );
 }
@@ -243,23 +210,6 @@ const styles = StyleSheet.create({
   tabItem: { alignItems: 'center', paddingBottom: 8 },
   tabText: { fontSize: 12.5, fontWeight: '700' },
   tabLine: { width: 22, height: 3, borderRadius: 2, marginTop: 6 },
-
-  coupon: { flexDirection: 'row', alignItems: 'center', padding: 14, gap: 12 },
-  couponLeft: {
-    width: 92,
-    alignItems: 'center',
-    borderRightWidth: StyleSheet.hairlineWidth,
-    paddingRight: 10,
-  },
-  value: { fontSize: 18, fontWeight: '800', letterSpacing: -0.4 },
-  minText: { fontSize: 9.5, marginTop: 4, textAlign: 'center' },
-  couponBody: { flex: 1 },
-  couponTitle: { fontSize: 13, fontWeight: '700' },
-  tags: { flexDirection: 'row', gap: 6, marginTop: 6 },
-  tag: { paddingHorizontal: 6, paddingVertical: 2, borderRadius: 4 },
-  tagText: { fontSize: 9, fontWeight: '700' },
-  expire: { fontSize: 10, marginTop: 6 },
-  buyBtn: { minWidth: 64 },
 
   emptyCard: { padding: 28, alignItems: 'center', marginTop: 12 },
   emptyTitle: { fontSize: 13, fontWeight: '600' },

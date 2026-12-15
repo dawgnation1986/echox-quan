@@ -1,13 +1,14 @@
 import { Ionicons } from '@expo/vector-icons';
-import { useNavigation } from '@react-navigation/native';
+import { useFocusEffect, useNavigation } from '@react-navigation/native';
 import { NativeStackNavigationProp } from '@react-navigation/native-stack';
 import React, { useCallback, useEffect, useState } from 'react';
-import { Alert, Animated, Modal, RefreshControl, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { Alert, Animated, Image, RefreshControl, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { Api, NoticeItem } from '../api';
 import { useAuth } from '../auth';
 import { RootStackParamList } from '../navigation';
+import { noticeMeta as meta } from '../notice-meta';
 import { colors } from '../theme';
 import { useTheme } from '../theme-mode';
 import { Backdrop, Btn, Empty, Loader, Press, TopBar, useToast } from '../ui';
@@ -15,26 +16,13 @@ import { timeAgo } from '../utils';
 
 type Nav = NativeStackNavigationProp<RootStackParamList>;
 
-const meta: Record<string, { icon: keyof typeof Ionicons.glyphMap; label: string; tint: string; soft: string }> = {
-  comment: { icon: 'chatbubble-ellipses-outline', label: '评论', tint: '#2563eb', soft: '#eef4ff' },
-  reply: { icon: 'return-down-forward-outline', label: '回复', tint: '#0f766e', soft: '#e8f7f4' },
-  like: { icon: 'heart-outline', label: '点赞', tint: '#e11d48', soft: '#fdeef1' },
-  favorite: { icon: 'bookmark-outline', label: '收藏', tint: '#7c3aed', soft: '#f2edfd' },
-  reward: { icon: 'cash-outline', label: '打赏', tint: '#b45309', soft: '#fdf3e6' },
-  order: { icon: 'receipt-outline', label: '订单', tint: '#1d4ed8', soft: '#eef2ff' },
-  audit: { icon: 'shield-checkmark-outline', label: '审核', tint: '#047857', soft: '#e9f7f1' },
-  coin: { icon: 'wallet-outline', label: '回生点', tint: '#1d4ed8', soft: '#eef2ff' },
-  service: { icon: 'headset-outline', label: '客服', tint: '#1d4ed8', soft: '#eef4ff' },
-  message: { icon: 'mail-outline', label: '私信', tint: '#0f766e', soft: '#e8f7f4' },
-  system: { icon: 'notifications-outline', label: '系统', tint: '#475569', soft: '#f1f5f9' },
-};
-
 function NoticeRow({ item, onPress }: { item: NoticeItem; onPress: () => void }) {
   const { t } = useTheme();
   const soft = t.mode === 'soft';
   const conf = meta[item.type] || meta.system;
   const opacity = React.useRef(new Animated.Value(0)).current;
   const shift = React.useRef(new Animated.Value(10)).current;
+  const images = item.images ?? [];
 
   useEffect(() => {
     Animated.parallel([
@@ -76,6 +64,18 @@ function NoticeRow({ item, onPress }: { item: NoticeItem; onPress: () => void })
               <Text style={[styles.desc, { color: t.muted }]} numberOfLines={2}>
                 {item.content}
               </Text>
+            ) : null}
+            {images.length > 0 ? (
+              <View style={styles.thumbRow}>
+                {images.slice(0, 3).map((uri) => (
+                  <Image key={uri} source={{ uri }} style={[styles.thumb, { backgroundColor: t.sunken }]} />
+                ))}
+                {images.length > 3 ? (
+                  <View style={[styles.thumbMore, { backgroundColor: t.sunken }]}>
+                    <Text style={[styles.thumbMoreText, { color: t.muted }]}>+{images.length - 3}</Text>
+                  </View>
+                ) : null}
+              </View>
             ) : null}
             {item.attach_label ? (
               <View style={[styles.attachRow, { backgroundColor: '#fffbeb' }]}>
@@ -154,12 +154,13 @@ export function NotificationsScreen() {
     [applyUser, user],
   );
 
-  useEffect(() => {
-    load(1);
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [user?.id]);
+  // 进了详情页点过已读、领过附件，回来这里要重新拉一遍
+  useFocusEffect(
+    useCallback(() => {
+      load(1);
+    }, [load]),
+  );
 
-  const [detail, setDetail] = useState<NoticeItem | null>(null);
   const claimable = list.filter((item) => item.can_claim).length;
 
   const readAll = async () => {
@@ -186,7 +187,6 @@ export function NotificationsScreen() {
       toast.show(parts.length ? `领取成功：${parts.join('，')}` : '没有可领取的内容');
       await load(1);
       await refresh();
-      setDetail((prev) => (prev ? { ...prev, claimed: true, can_claim: false } : prev));
     } catch (error: any) {
       toast.show(error?.message || '领取失败');
     }
@@ -213,41 +213,14 @@ export function NotificationsScreen() {
     ]);
   };
 
-  const goRelated = (item: NoticeItem) => {
-    setDetail(null);
-    if (item.type === 'service') {
-      navigation.navigate('CustomerService', item.order_id > 0 ? { orderId: item.order_id } : undefined);
-      return;
-    }
-    if (item.type === 'message' && item.actor?.id) {
-      navigation.navigate('DM', {
-        id: item.actor.id,
-        nickname: item.actor.nickname || item.actor.username,
-      });
-      return;
-    }
-    if (item.order_id > 0) {
-      navigation.navigate('OrderDetail', { id: item.order_id });
-    } else if (item.source_id > 0) {
-      navigation.navigate('SourceDetail', { id: item.source_id });
-    } else if (item.type === 'order') {
-      navigation.navigate('Orders');
-    }
-  };
-
-  const open = async (item: NoticeItem) => {
+  // 列表页只负责跳转，详情内容和领取都在 NoticeDetailScreen 里处理
+  const open = (item: NoticeItem) => {
     if (!item.is_read) {
       setList((prev) => prev.map((row) => (row.id === item.id ? { ...row, is_read: true } : row)));
       setUnread((prev) => Math.max(0, prev - 1));
       Api.readNotifications(item.id).catch(() => undefined);
     }
-    setDetail(item);
-    try {
-      const data = await Api.notificationDetail(item.id);
-      setDetail(data.notice);
-    } catch {
-      // 详情拉不到就用手上的列表数据
-    }
+    navigation.navigate('NoticeDetail', { id: item.id, item });
   };
 
   const onRefresh = async () => {
@@ -325,66 +298,6 @@ export function NotificationsScreen() {
           </View>
         )}
       </ScrollView>
-
-      <Modal visible={!!detail} transparent animationType="fade" onRequestClose={() => setDetail(null)}>
-        <View style={styles.mask}>
-          <View style={[styles.sheet, { backgroundColor: t.card }]}>
-            <View style={styles.sheetHead}>
-              <Text style={[styles.sheetTitle, { color: t.text }]} numberOfLines={2}>
-                {detail?.title}
-              </Text>
-              <Press onPress={() => setDetail(null)} hitSlop={8}>
-                <Ionicons name="close" size={18} color={t.faint} />
-              </Press>
-            </View>
-            <Text style={[styles.sheetTime, { color: t.faint }]}>
-              {detail ? timeAgo(detail.created_at) : ''} · {detail ? (meta[detail.type] || meta.system).label : ''}
-            </Text>
-            {detail?.content ? (
-              <Text style={[styles.sheetBody, { color: t.body }]}>{detail.content}</Text>
-            ) : null}
-
-            {detail?.attach_label ? (
-              <View style={styles.attachCard}>
-                <View style={styles.attachIcon}>
-                  <Ionicons
-                    name={detail.attach_type === 'coupon' ? 'ticket-outline' : 'gift-outline'}
-                    size={18}
-                    color="#b45309"
-                  />
-                </View>
-                <View style={{ flex: 1 }}>
-                  <Text style={styles.attachLabel}>附件</Text>
-                  <Text style={styles.attachValue}>{detail.attach_label}</Text>
-                </View>
-                {detail.claimed ? (
-                  <Text style={styles.attachDone}>已领取</Text>
-                ) : detail.can_claim ? (
-                  <Btn label="领取" onPress={() => claim(detail)} />
-                ) : null}
-              </View>
-            ) : null}
-
-            <View style={styles.sheetActions}>
-              {detail && (detail.order_id > 0 || detail.source_id > 0 || detail.type === 'service' || detail.type === 'message' || detail.type === 'order') ? (
-                <Btn
-                  label="查看关联内容"
-                  icon="arrow-forward-outline"
-                  variant="soft"
-                  onPress={() => detail && goRelated(detail)}
-                  style={{ flex: 1 }}
-                />
-              ) : null}
-              <Btn
-                label="关闭"
-                variant="ghost"
-                onPress={() => setDetail(null)}
-                style={{ flex: 1 }}
-              />
-            </View>
-          </View>
-        </View>
-      </Modal>
     </View>
   );
 }
@@ -423,6 +336,11 @@ const styles = StyleSheet.create({
   topActions: { flexDirection: 'row', alignItems: 'center', gap: 12 },
   clearText: { textAlign: 'center', fontSize: 11.5, fontWeight: '600', marginTop: 14, paddingVertical: 6 },
 
+  thumbRow: { flexDirection: 'row', gap: 6, marginTop: 8 },
+  thumb: { width: 56, height: 56, borderRadius: 8 },
+  thumbMore: { width: 56, height: 56, borderRadius: 8, alignItems: 'center', justifyContent: 'center' },
+  thumbMoreText: { fontSize: 11, fontWeight: '700' },
+
   attachRow: {
     flexDirection: 'row',
     alignItems: 'center',
@@ -434,25 +352,4 @@ const styles = StyleSheet.create({
   },
   attachText: { flex: 1, fontSize: 10.5, color: '#b45309', fontWeight: '600' },
   attachState: { fontSize: 10, fontWeight: '700' },
-
-  mask: { flex: 1, backgroundColor: 'rgba(15,23,42,0.45)', alignItems: 'center', justifyContent: 'center', padding: 22 },
-  sheet: { width: '100%', maxWidth: 380, borderRadius: 18, padding: 18 },
-  sheetHead: { flexDirection: 'row', alignItems: 'flex-start', gap: 10 },
-  sheetTitle: { flex: 1, fontSize: 15.5, fontWeight: '800' },
-  sheetTime: { fontSize: 10.5, marginTop: 6 },
-  sheetBody: { fontSize: 13, lineHeight: 20, marginTop: 12 },
-  attachCard: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 11,
-    padding: 12,
-    borderRadius: 12,
-    backgroundColor: '#fffbeb',
-    marginTop: 14,
-  },
-  attachIcon: { width: 36, height: 36, borderRadius: 11, backgroundColor: '#fef3c7', alignItems: 'center', justifyContent: 'center' },
-  attachLabel: { fontSize: 9.5, color: '#92400e' },
-  attachValue: { fontSize: 12.5, fontWeight: '700', color: '#78350f', marginTop: 2 },
-  attachDone: { fontSize: 11, color: colors.faint },
-  sheetActions: { flexDirection: 'row', gap: 10, marginTop: 18 },
 });

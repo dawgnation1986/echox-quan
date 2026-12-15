@@ -19,32 +19,45 @@ function balance_log(int $userId, string $type, string $title, float $amount, fl
     }
 }
 
-/** 余额变动（正数入账，负数扣减），返回变动后的余额；扣减不足返回 null */
+/**
+ * 余额变动（正数入账，负数扣减），返回变动后的余额；扣减不足返回 null。
+ * 外面已经开了事务就直接跟着走，不再自己 begin —— 嵌套事务会直接抛异常，
+ * 活动抽奖里就是这么把余额奖品吞掉的。
+ */
 function balance_change(int $userId, float $delta, string $type, string $title): ?float
 {
     $delta = round($delta, 2);
     if ($userId <= 0 || abs($delta) < 0.001) {
         return null;
     }
+    $own = !db()->inTransaction();
     try {
-        db()->beginTransaction();
+        if ($own) {
+            db()->beginTransaction();
+        }
         $stmt = db()->prepare('SELECT balance FROM users WHERE id = ? FOR UPDATE');
         $stmt->execute([$userId]);
         $row = $stmt->fetch();
         if (!$row) {
-            db()->rollBack();
+            if ($own) {
+                db()->rollBack();
+            }
             return null;
         }
         $current = (float)$row['balance'];
         $next = round($current + $delta, 2);
         if ($next < 0) {
-            db()->rollBack();
+            if ($own) {
+                db()->rollBack();
+            }
             return null;
         }
         db()->prepare('UPDATE users SET balance = ? WHERE id = ?')->execute([$next, $userId]);
-        db()->commit();
+        if ($own) {
+            db()->commit();
+        }
     } catch (Throwable $ex) {
-        if (db()->inTransaction()) {
+        if ($own && db()->inTransaction()) {
             db()->rollBack();
         }
         log_line('balance_change fail: ' . $ex->getMessage());

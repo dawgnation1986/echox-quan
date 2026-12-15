@@ -130,6 +130,7 @@
                     <th>回生点</th>
                     <th>人气</th>
                     <th>VIP</th>
+                    <th>身份</th>
                     <th>源码</th>
                     <th>状态</th>
                     <th>注册时间</th>
@@ -151,11 +152,25 @@
                             @if (in_array((int)$row->id, $serviceIds, true))
                                 <span class="kf-badge">{{ (int)$row->id === (int)$currentServiceId ? '客服·当前' : '客服' }}</span>
                             @endif
+                            @if (($row->role ?? 'user') === 'super')
+                                <span class="role-badge super">超级管理员</span>
+                            @elseif (($row->role ?? 'user') === 'admin')
+                                <span class="role-badge admin">管理员</span>
+                            @endif
                             <div class="cell-sub">ID {{ $row->id }} · {{ $row->username }}</div>
                         </td>
                         <td>{{ $row->coin }}</td>
                         <td>{{ $row->heat }}</td>
                         <td>{{ (int)$row->vip_level > 0 ? 'VIP' . $row->vip_level : '—' }}</td>
+                        <td>
+                            @if (($row->role ?? 'user') === 'super')
+                                <span class="role-badge super">超级管理员</span>
+                            @elseif (($row->role ?? 'user') === 'admin')
+                                <span class="role-badge admin">管理员</span>
+                            @else
+                                <span class="cell-sub">普通用户</span>
+                            @endif
+                        </td>
                         <td>{{ $sourceCounts[$row->id] ?? 0 }}</td>
                         <td>
                             @if ((int)$row->status === 1)

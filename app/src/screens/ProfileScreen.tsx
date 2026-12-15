@@ -70,9 +70,19 @@ export function ProfileScreen() {
   const [couponCount, setCouponCount] = useState(0);
 
   const groups = useMemo(() => {
+    const staff = !!user && (user.role === 'admin' || user.role === 'super');
+    const base = staff
+      ? [
+          {
+            title: '管理',
+            items: [{ key: 'AdminPanel', label: '管理后台', icon: 'shield-checkmark-outline' as IconName }],
+          },
+          ...menuGroups,
+        ]
+      : menuGroups;
     const keyword = query.trim().toLowerCase();
-    if (!keyword) return menuGroups;
-    return menuGroups
+    if (!keyword) return base;
+    return base
       .map((group) => ({
         ...group,
         items: group.items.filter(
@@ -80,7 +90,7 @@ export function ProfileScreen() {
         ),
       }))
       .filter((group) => group.items.length > 0);
-  }, [query]);
+  }, [query, user]);
 
   useFocusEffect(
     useCallback(() => {
@@ -197,6 +207,11 @@ export function ProfileScreen() {
                   {user && user.vip_level > 0 ? (
                     <View style={styles.vipChip}>
                       <Text style={styles.vipText}>{user.vip_label}</Text>
+                    </View>
+                  ) : null}
+                  {user && user.role && user.role !== 'user' ? (
+                    <View style={[styles.roleChip, user.role === 'super' ? styles.roleSuper : styles.roleAdmin]}>
+                      <Text style={styles.roleText}>{user.role === 'super' ? '超级管理员' : '管理员'}</Text>
                     </View>
                   ) : null}
                 </View>
@@ -458,6 +473,10 @@ const styles = StyleSheet.create({
   nickname: { fontSize: 17, fontWeight: '700', color: colors.ink, maxWidth: 150 },
   vipChip: { backgroundColor: '#fef3c7', paddingHorizontal: 6, paddingVertical: 2, borderRadius: 3 },
   vipText: { fontSize: 9.5, fontWeight: '600', color: '#b45309' },
+  roleChip: { paddingHorizontal: 6, paddingVertical: 2, borderRadius: 3 },
+  roleAdmin: { backgroundColor: '#f2b01e' },
+  roleSuper: { backgroundColor: '#e02a1b' },
+  roleText: { fontSize: 9.5, fontWeight: '700', color: '#ffffff' },
   uid: { fontSize: 11, color: colors.faint, marginTop: 4 },
   bio: { fontSize: 11.5, color: colors.muted, marginTop: 5, lineHeight: 16 },
   statRow: {

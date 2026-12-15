@@ -6,7 +6,7 @@ import React, { useEffect, useRef } from 'react';
 import { Animated, StyleSheet, Text, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
-import { Goods } from './api';
+import { Goods, NoticeItem } from './api';
 import { AddressEditScreen } from './screens/AddressEditScreen';
 import { AddressesScreen } from './screens/AddressesScreen';
 import { ChatScreen } from './screens/ChatScreen';
@@ -27,6 +27,10 @@ import { HomeScreen } from './screens/HomeScreen';
 import { LegalScreen } from './screens/LegalScreen';
 import { LoginScreen, RegisterScreen } from './screens/AuthScreens';
 import { MySourcesScreen } from './screens/MySourcesScreen';
+import { ActivityDetailScreen } from './screens/ActivityDetailScreen';
+import { ActivityScreen } from './screens/ActivityScreen';
+import { AdminPanelScreen } from './screens/AdminPanelScreen';
+import { NoticeDetailScreen } from './screens/NoticeDetailScreen';
 import { NotificationsScreen } from './screens/NotificationsScreen';
 import { OrderDetailScreen } from './screens/OrderDetailScreen';
 import { OrdersScreen } from './screens/OrdersScreen';
@@ -74,6 +78,10 @@ export type RootStackParamList = {
   Purchases: undefined;
   Settings: undefined;
   Notifications: undefined;
+  NoticeDetail: { id: number; item?: NoticeItem };
+  AdminPanel: undefined;
+  Activities: undefined;
+  ActivityDetail: { id: number };
   EditProfile: undefined;
   UserProfile: { id: number };
   Vip: undefined;
@@ -263,6 +271,10 @@ export function AppNavigator() {
         <Stack.Screen name="Purchases" component={PurchasesScreen} />
         <Stack.Screen name="Settings" component={SettingsScreen} />
         <Stack.Screen name="Notifications" component={NotificationsScreen} options={{ animation: 'fade_from_bottom' }} />
+        <Stack.Screen name="NoticeDetail" component={NoticeDetailScreen} />
+        <Stack.Screen name="AdminPanel" component={AdminPanelScreen} />
+        <Stack.Screen name="Activities" component={ActivityScreen} />
+        <Stack.Screen name="ActivityDetail" component={ActivityDetailScreen} />
         <Stack.Screen name="EditProfile" component={EditProfileScreen} />
         <Stack.Screen name="UserProfile" component={UserProfileScreen} />
         <Stack.Screen name="Vip" component={VipScreen} />

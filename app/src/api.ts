@@ -356,6 +356,8 @@ export type User = {
   heat: number;
   vip_level: number;
   vip_label: string;
+  role?: 'user' | 'admin' | 'super';
+  role_label?: string;
   email?: string;
   created_at?: string;
   sign_streak?: number;
@@ -608,6 +610,7 @@ export type NoticeItem = {
   type: string;
   title: string;
   content: string;
+  images?: string[];
   source_id: number;
   comment_id: number;
   order_id: number;
@@ -622,6 +625,44 @@ export type NoticeItem = {
   can_claim: boolean;
   claim_at: string | null;
   actor: User;
+};
+
+export type ActivityPrize = {
+  id: number;
+  index: number;
+  name: string;
+  kind: string;
+  value: string;
+  value_text: string;
+  left: number;
+};
+
+export type Activity = {
+  id: number;
+  title: string;
+  subtitle: string;
+  cover: string;
+  kind: 'post' | 'wheel' | 'egg' | 'lotto';
+  kind_label: string;
+  content: string;
+  images: string[];
+  cost_coin: number;
+  per_day: number;
+  start_at: string | null;
+  end_at: string | null;
+  status: number;
+  is_live: boolean;
+  prize_count?: number;
+  prizes?: ActivityPrize[];
+  left_today?: number;
+  my_coin?: number;
+  winners?: { name: string; avatar: string; prize: string; at: string }[];
+};
+
+export type DrawResult = {
+  prize: { id: number; index: number; name: string; kind: string; value: string; text: string };
+  left_today: number;
+  coin: number;
 };
 
 export type ServiceSession = {
@@ -1034,6 +1075,20 @@ export const Api = {
     request<{ unread: number }>('/notifications/read', { method: 'POST', body: { id } }),
 
   notificationDetail: (id: number) => request<{ notice: NoticeItem }>(`/notifications/${id}`),
+
+  activities: () => request<{ list: Activity[] }>('/activities'),
+
+  activityDetail: (id: number) => request<{ activity: Activity }>(`/activities/${id}`),
+
+  activityDraw: (id: number) => request<DrawResult>(`/activities/${id}/draw`, { method: 'POST' }),
+
+  adminEntry: () =>
+    request<{ admin_url: string; role: string; role_label: string; is_super: boolean; denied: string[] }>(
+      '/admin/entry',
+    ),
+
+  adminSso: () =>
+    request<{ url: string; expires_in: number; role: string; role_label: string }>('/admin/sso', { method: 'POST' }),
 
   claimNotification: (id?: number) =>
     request<{

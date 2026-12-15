@@ -5,6 +5,7 @@ use App\Http\Controllers\Admin\BroadcastController;
 use App\Http\Controllers\Admin\CategoryController;
 use App\Http\Controllers\Admin\CommentController;
 use App\Http\Controllers\Admin\ContentController;
+use App\Http\Controllers\Admin\ActivityController;
 use App\Http\Controllers\Admin\CouponController;
 use App\Http\Controllers\Admin\DashboardController;
 use App\Http\Controllers\Admin\PayController;
@@ -33,6 +34,7 @@ Route::prefix('admin')->middleware('admin.auth')->name('admin.')->group(function
     Route::post('/users/{id}/password', [UserController::class, 'resetPassword'])->name('users.password')->whereNumber('id');
     Route::post('/users/{id}/avatar', [UserController::class, 'resetAvatar'])->name('users.avatar')->whereNumber('id');
     Route::post('/users/{id}/notify', [UserController::class, 'notify'])->name('users.notify')->whereNumber('id');
+    Route::post('/users/{id}/role', [UserController::class, 'role'])->name('users.role')->whereNumber('id');
     Route::post('/users/{id}/delete', [UserController::class, 'destroy'])->name('users.delete')->whereNumber('id');
     Route::post('/users/{id}/service', [ServiceController::class, 'accountAttach'])->name('users.service')->whereNumber('id');
     Route::post('/users/{id}/service/remove', [ServiceController::class, 'accountDetach'])->name('users.service.remove')->whereNumber('id');
@@ -91,6 +93,13 @@ Route::prefix('admin')->middleware('admin.auth')->name('admin.')->group(function
     Route::get('/pay', [PayController::class, 'index'])->name('pay');
     Route::post('/pay', [PayController::class, 'save'])->name('pay.save');
     Route::post('/pay/probe', [PayController::class, 'probe'])->name('pay.probe');
+
+    Route::get('/activities', [ActivityController::class, 'index'])->name('activities');
+    Route::post('/activities', [ActivityController::class, 'store'])->name('activities.store');
+    Route::post('/activities/prize/{id}/delete', [ActivityController::class, 'prizeDelete'])->name('activities.prize.delete')->whereNumber('id');
+    Route::post('/activities/{id}/prizes', [ActivityController::class, 'prizeStore'])->name('activities.prizes')->whereNumber('id');
+    Route::post('/activities/{id}', [ActivityController::class, 'update'])->name('activities.update')->whereNumber('id');
+    Route::post('/activities/{id}/delete', [ActivityController::class, 'destroy'])->name('activities.delete')->whereNumber('id');
 
     Route::get('/coupons', [CouponController::class, 'index'])->name('coupons');
     Route::post('/coupons', [CouponController::class, 'store'])->name('coupons.store');

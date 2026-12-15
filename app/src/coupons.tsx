@@ -3,7 +3,8 @@ import React, { useCallback, useEffect, useState } from 'react';
 import { ActivityIndicator, Modal, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 
 import { Api, Coupon, couponDiscount } from './api';
-import { colors, radius } from './theme';
+import { CouponTicket } from './coupon-card';
+import { radius } from './theme';
 import { useTheme } from './theme-mode';
 import { Press, useToast } from './ui';
 
@@ -79,7 +80,7 @@ export function CouponPicker({ visible, currency, scope, amount, selectedId, onS
                   <View style={[styles.radio, { borderColor: !selectedId ? t.accent : t.line }]}>
                     {!selectedId ? <View style={[styles.dot, { backgroundColor: t.accent }]} /> : null}
                   </View>
-                  <Text style={[styles.rowTitle, { color: t.text }]}>不使用优惠券</Text>
+                  <Text style={[styles.noneText, { color: t.text }]}>不使用优惠券</Text>
                 </View>
               </Press>
 
@@ -99,21 +100,17 @@ export function CouponPicker({ visible, currency, scope, amount, selectedId, onS
                         onClose();
                       }}
                     >
-                      <View style={[styles.row, { borderColor: t.line }]}>
-                        <View style={[styles.radio, { borderColor: on ? t.accent : t.line }]}>
-                          {on ? <View style={[styles.dot, { backgroundColor: t.accent }]} /> : null}
-                        </View>
-                        <View style={{ flex: 1 }}>
-                          <Text style={[styles.rowTitle, { color: t.text }]} numberOfLines={1}>
-                            {item.title}
+                      <View style={styles.ticketWrap}>
+                        <CouponTicket item={item} mode="mine" />
+                        <View style={styles.ticketFoot}>
+                          <View style={[styles.radio, { borderColor: on ? t.accent : t.line }]}>
+                            {on ? <View style={[styles.dot, { backgroundColor: t.accent }]} /> : null}
+                          </View>
+                          <Text style={[styles.footText, { color: t.faint }]}>本单可抵</Text>
+                          <Text style={[styles.off, { color: t.danger }]}>
+                            {currency === 'balance' ? `-￥${discount.toFixed(2)}` : `-${Math.round(discount)} 点`}
                           </Text>
-                          <Text style={[styles.rowMeta, { color: t.faint }]}>
-                            {item.min_text} · {item.scope_text}
-                          </Text>
                         </View>
-                        <Text style={[styles.off, { color: t.danger }]}>
-                          -{currency === 'balance' ? `￥${discount.toFixed(2)}` : `${Math.round(discount)}点`}
-                        </Text>
                       </View>
                     </Press>
                   );
@@ -146,6 +143,8 @@ const styles = StyleSheet.create({
     paddingVertical: 13,
     borderBottomWidth: StyleSheet.hairlineWidth,
   },
+  ticketWrap: { paddingTop: 12 },
+  ticketFoot: { flexDirection: 'row', alignItems: 'center', gap: 8, paddingTop: 8, paddingBottom: 6 },
   radio: {
     width: 18,
     height: 18,
@@ -155,8 +154,8 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
   },
   dot: { width: 9, height: 9, borderRadius: 5 },
-  rowTitle: { fontSize: 13, fontWeight: '600' },
-  rowMeta: { fontSize: 10, marginTop: 3 },
+  footText: { flex: 1, fontSize: 10.5 },
+  noneText: { fontSize: 13, fontWeight: '600' },
   off: { fontSize: 13, fontWeight: '800' },
   empty: { paddingVertical: 36, alignItems: 'center' },
 });

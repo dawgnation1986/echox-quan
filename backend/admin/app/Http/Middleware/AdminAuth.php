@@ -23,6 +23,7 @@ class AdminAuth
         'orders' => 'orders',
         'recharge' => 'recharge',
         'pay' => 'pay',
+        'activities' => 'activities',
         'coupons' => 'coupons',
         'broadcast' => 'broadcast',
         'releases' => 'releases',
@@ -31,6 +32,9 @@ class AdminAuth
         'roles' => 'admins',
         'logs' => 'logs',
     ];
+
+    /** 只留给超级管理员的模块：钱、系统、账号，运营管理员连菜单都看不到 */
+    public const SUPER_ONLY = ['pay', 'settings', 'admins', 'logs', 'releases'];
 
     public function handle(Request $request, Closure $next): Response
     {
@@ -67,10 +71,44 @@ class AdminAuth
             abort(403, '当前权限组没有「' . $this->label($need) . '」的访问权限');
         }
 
+        // 超级管理员看权限组是不是 *；藏菜单不够，直接敲地址也得挡
+        $isSuper = $permissions === '*';
+        if (!$isSuper && in_array($need, self::SUPER_ONLY, true)) {
+            abort(403, '「' . $this->label($need) . '」只有超级管理员能进');
+        }
+
+        $this->rememberSelfUrl($request);
+
         view()->share('adminUser', $admin);
         view()->share('adminRoleName', $roleName);
         view()->share('adminPermissions', $permissions);
+        view()->share('adminIsSuper', $isSuper);
+        view()->share('adminSuperOnly', self::SUPER_ONLY);
         return $next($request);
+    }
+
+    /**
+     * 记住后台自己的公网地址。APP 内置 WebView 要用它打开后台，
+     * 少一次手填就少一个配错的地方；在「更新与镜像」里也能改。
+     */
+    private function rememberSelfUrl(Request $request): void
+    {
+        try {
+            $saved = DB::table('app_config')->where('k', 'admin_url')->value('v');
+            if (trim((string)$saved) !== '') {
+                return;
+            }
+            $url = $request->getSchemeAndHttpHost();
+            if ($url === '' || str_contains($url, '127.0.0.1') || str_contains($url, 'localhost')) {
+                return;
+            }
+            DB::table('app_config')->updateOrInsert(
+                ['k' => 'admin_url'],
+                ['v' => $url, 'updated_at' => date('Y-m-d H:i:s')]
+            );
+        } catch (\Throwable $e) {
+            // 配置写不进去不影响访问
+        }
     }
 
     private function label(string $key): string
@@ -89,6 +127,7 @@ class AdminAuth
             'orders' => '订单管理',
             'recharge' => '充值',
             'pay' => '支付设置',
+            'activities' => '活动中心',
             'coupons' => '优惠券',
             'broadcast' => '通知群发',
             'releases' => '版本发布',

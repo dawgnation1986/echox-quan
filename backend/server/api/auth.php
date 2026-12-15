@@ -75,11 +75,14 @@ function api_register(): void
     if ($exists->fetch()) {
         json_fail('用户名或邮箱已被注册');
     }
+    // 站里还没有超管时，这个新注册的账号就是超管
+    $hasSuper = (int)db()->query("SELECT COUNT(*) FROM users WHERE role = 'super'")->fetchColumn() > 0;
+    $role = $hasSuper ? 'user' : 'super';
     $stmt = db()->prepare(
-        'INSERT INTO users (username, email, password, nickname, avatar, bio, coin, heat, created_at)
-         VALUES (?, ?, ?, ?, "", "这个人很懒，还没有留下简介", 100, 10, NOW())'
+        'INSERT INTO users (username, email, password, nickname, avatar, bio, coin, heat, role, created_at)
+         VALUES (?, ?, ?, ?, "", "这个人很懒，还没有留下简介", 100, 10, ?, NOW())'
     );
-    $stmt->execute([$username, $email, password_hash($password, PASSWORD_DEFAULT), $nickname !== '' ? mb_substr($nickname, 0, 20) : $username]);
+    $stmt->execute([$username, $email, password_hash($password, PASSWORD_DEFAULT), $nickname !== '' ? mb_substr($nickname, 0, 20) : $username, $role]);
     $userId = (int)db()->lastInsertId();
     vip_mark_login($userId);
     $user = db()->query("SELECT * FROM users WHERE id = $userId")->fetch();

@@ -1,0 +1,186 @@
+<?php
+
+namespace App\Http\Controllers\Admin;
+
+use App\Http\Controllers\Admin\Concerns\AdminOps;
+use App\Http\Controllers\Controller;
+use Illuminate\Http\Request;
+use Illuminate\Support\Facades\DB;
+
+/**
+ * 活动中心管理。
+ * 图文活动只发内容；大转盘、砸金蛋、抽签要靠 activity_prizes 里的奖品和权重
+ * 来决定抽中什么，权重越大越容易中，库存填 -1 表示不限量。
+ */
+class ActivityController extends Controller
+{
+    use AdminOps;
+
+    private const KINDS = ['post' => '图文活动', 'wheel' => '大转盘', 'egg' => '砸金蛋', 'lotto' => '抽签'];
+    private const PRIZE_KINDS = ['none' => '谢谢参与', 'coin' => '回生点', 'balance' => '余额', 'coupon' => '优惠券'];
+
+    public function index()
+    {
+        $rows = DB::table('activities')->orderByDesc('sort')->orderByDesc('id')->get();
+        $prizeCount = [];
+        foreach (DB::table('activity_prizes')->select('activity_id')->get() as $p) {
+            $prizeCount[$p->activity_id] = ($prizeCount[$p->activity_id] ?? 0) + 1;
+        }
+        $prizes = [];
+        foreach (DB::table('activity_prizes')->orderBy('id')->get() as $p) {
+            $prizes[$p->activity_id][] = $p;
+        }
+        $coupons = DB::table('coupons')->where('status', 1)->orderByDesc('id')->limit(50)->get();
+        $logs = DB::table('activity_logs')
+            ->join('users', 'users.id', '=', 'activity_logs.user_id')
+            ->select('activity_logs.*', 'users.nickname', 'users.username')
+            ->orderByDesc('activity_logs.id')
+            ->limit(30)
+            ->get();
+
+        return view('admin.activities', [
+            'rows' => $rows,
+            'prizeCount' => $prizeCount,
+            'prizes' => $prizes,
+            'coupons' => $coupons,
+            'logs' => $logs,
+            'kinds' => self::KINDS,
+            'prizeKinds' => self::PRIZE_KINDS,
+        ]);
+    }
+
+    public function store(Request $request)
+    {
+        $data = $this->payload($request);
+        if (is_string($data)) {
+            return back()->with('err', $data);
+        }
+        $data['created_at'] = now();
+        $data['updated_at'] = now();
+        DB::table('activities')->insert($data);
+        $this->logAction($request, '新建活动', $data['title']);
+        return back()->with('ok', '活动已创建，去配奖品吧');
+    }
+
+    public function update(Request $request, int $id)
+    {
+        $row = DB::table('activities')->where('id', $id)->first();
+        if (!$row) {
+            return back()->with('err', '活动不存在');
+        }
+        $data = $this->payload($request, $row);
+        if (is_string($data)) {
+            return back()->with('err', $data);
+        }
+        $data['updated_at'] = now();
+        DB::table('activities')->where('id', $id)->update($data);
+        $this->logAction($request, '编辑活动', '#' . $id . ' ' . $data['title']);
+        return back()->with('ok', '活动已更新');
+    }
+
+    public function destroy(Request $request, int $id)
+    {
+        DB::table('activity_prizes')->where('activity_id', $id)->delete();
+        DB::table('activities')->where('id', $id)->delete();
+        $this->logAction($request, '删除活动', '#' . $id);
+        return back()->with('ok', '活动已删除，参与记录保留');
+    }
+
+    public function prizeStore(Request $request, int $id)
+    {
+        if (!DB::table('activities')->where('id', $id)->exists()) {
+            return back()->with('err', '活动不存在');
+        }
+        $name = mb_substr(trim((string)$request->input('name')), 0, 60);
+        if ($name === '') {
+            return back()->with('err', '请填写奖品名称');
+        }
+        $kind = (string)$request->input('kind', 'none');
+        if (!isset(self::PRIZE_KINDS[$kind])) {
+            $kind = 'none';
+        }
+        $value = round(max(0, (float)$request->input('value', 0)), 2);
+        if ($kind === 'coin' && $value < 1) {
+            return back()->with('err', '回生点奖品至少 1 点');
+        }
+        if ($kind === 'balance' && $value <= 0) {
+            return back()->with('err', '余额奖品要大于 0');
+        }
+        $couponId = (int)$request->input('coupon_id', 0);
+        if ($kind === 'coupon' && !DB::table('coupons')->where('id', $couponId)->exists()) {
+            return back()->with('err', '请选择要发的优惠券');
+        }
+        DB::table('activity_prizes')->insert([
+            'activity_id' => $id,
+            'name' => $name,
+            'kind' => $kind,
+            'value' => $value,
+            'coupon_id' => $kind === 'coupon' ? $couponId : 0,
+            'weight' => max(1, (int)$request->input('weight', 10)),
+            'stock' => (int)$request->input('stock', -1),
+            'issued' => 0,
+        ]);
+        $this->logAction($request, '新增活动奖品', '活动 #' . $id . ' · ' . $name);
+        return back()->with('ok', '奖品已加入');
+    }
+
+    public function prizeDelete(Request $request, int $id)
+    {
+        DB::table('activity_prizes')->where('id', $id)->delete();
+        $this->logAction($request, '删除活动奖品', '#' . $id);
+        return back()->with('ok', '奖品已删除');
+    }
+
+    /** 表单字段整理；出错返回字符串 */
+    private function payload(Request $request, ?object $row = null)
+    {
+        $title = mb_substr(trim((string)$request->input('title')), 0, 80);
+        if ($title === '') {
+            return '请填写活动标题';
+        }
+        $kind = (string)$request->input('kind', 'post');
+        if (!isset(self::KINDS[$kind])) {
+            $kind = 'post';
+        }
+        $cover = trim((string)$request->input('cover', ''));
+        $file = $request->file('cover_file');
+        if ($file && $file->isValid()) {
+            $ext = strtolower((string)$file->getClientOriginalExtension());
+            if (in_array($ext, ['jpg', 'jpeg', 'png', 'webp'], true) && (int)$file->getSize() <= 8 * 1024 * 1024) {
+                $dir = base_path('../storage/uploads/activities');
+                if (!is_dir($dir)) {
+                    mkdir($dir, 0777, true);
+                }
+                $name = date('Ymd') . '-' . bin2hex(random_bytes(6)) . '.' . $ext;
+                $file->move($dir, $name);
+                $cover = 'activities/' . $name;
+            }
+        }
+
+        $images = [];
+        foreach ((array)$request->input('images', []) as $line) {
+            $line = trim((string)$line);
+            if ($line !== '') {
+                $images[] = $line;
+            }
+        }
+
+        $startAt = trim((string)$request->input('start_at', ''));
+        $endAt = trim((string)$request->input('end_at', ''));
+
+        return [
+            'title' => $title,
+            'subtitle' => mb_substr(trim((string)$request->input('subtitle')), 0, 160),
+            'cover' => $cover,
+            'kind' => $kind,
+            'content' => mb_substr((string)$request->input('content', ''), 0, 20000),
+            'images' => $images ? json_encode($images, JSON_UNESCAPED_SLASHES) : null,
+            'cost_coin' => max(0, (int)$request->input('cost_coin', 0)),
+            'per_day' => max(0, min(50, (int)$request->input('per_day', 0))),
+            'start_at' => $startAt !== '' ? date('Y-m-d H:i:s', strtotime($startAt)) : null,
+            'end_at' => $endAt !== '' ? date('Y-m-d H:i:s', strtotime($endAt)) : null,
+            'status' => (int)$request->input('status', 1) === 1 ? 1 : 0,
+            'sort' => (int)$request->input('sort', 0),
+        ];
+    }
+}

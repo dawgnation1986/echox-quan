@@ -348,3 +348,57 @@ mysql -h127.0.0.1 -P3307 -uechox -p echox < backend/database/upgrade_20261214_wa
 | web 单文件 | 8.55 MB，gzip 3.66 MB |
 
 `pay/submit`、`pay/notify`、`submit.php`、`pay/status`、`pay/return` 在产物里各 0 处。
+
+## 14. 角色、活动中心与图文通知（2026-12-15）
+
+### 账户身份
+
+`users.role`：`user` / `admin` / `super`。站里第一个注册的账号写成 `super`，之后只有超管能改别人的身份。
+`admin_users.user_id` 把后台账号绑回 APP 账户，这样管理员不用再记一套后台密码。
+
+后台侧：
+- 权限组 permissions 为 `*` 的算超管。支付设置、更新与镜像、管理员与权限组、版本发布、操作日志
+  这五个模块只对超管开放 —— 菜单不显示，直接敲 URL 也会 403（`AdminAuth::SUPER_ONLY`）。
+- 普通管理员动不了超管账户：改资料、加减回生点/余额、封禁、重置密码都被拦；超管账号不能删。
+- APP 里 VIP 旁边多一枚身份徽标：管理员金色、超管红色。
+
+### APP 内置后台
+
+个人页对管理员/超管显示「管理后台」，用 `react-native-webview` 打开，不再跳外部浏览器。
+进之前先调 `POST /api/admin/sso` 拿一张 5 分钟、一次性的票据，
+后台 `GET /admin/sso?token=` 兑换成会话；票据在事务外抢行 `used=0 → 1`，重放无效。
+后台地址存在 `app_config.admin_url`，首次访问后台时会自动记下当前域名，也能在「更新与镜像」里改。
+
+### 活动中心
+
+首页快捷入口的「下载记录」换成了「活动」。活动四种形态：
+
+| kind | 形态 | 说明 |
+| --- | --- | --- |
+| post | 图文活动 | 正文 + 配图，跟帖子一样看 |
+| wheel | 大转盘 | 奖品围成一圈，停在中奖的那格 |
+| egg | 砸金蛋 | 九宫格，砸中哪个都一样，结果由服务端定 |
+| lotto | 抽签 | 签筒，本质同抽奖 |
+
+后三种共用 `activity_prizes`（权重 + 库存）和 `POST /api/activities/{id}/draw`：
+抽奖在事务里判次数、扣回生点、选奖品、发奖，权重越大越容易中，库存 -1 不限。
+前端传什么 index 都不参与判定，服务端返回中奖位置让动画停过去。
+后台「活动中心」可以建活动、配奖品、看最近中奖记录。
+
+### 通知支持图片
+
+`notifications.images` 存 JSON 数组，图片落在 `storage/uploads/notices/`，跟 APP 上传同一个目录。
+后台群发表单多了配图上传（最多 6 张）；APP 列表显示缩略图，详情页按原图比例铺开。
+
+### 这轮踩到的坑
+
+- `balance_change()` 内部自己 `beginTransaction()`，在抽奖事务里调用会抛「已有活动事务」，
+  异常被 catch 吞掉，奖品直接没入账。改成外层有事务就跟着走，不再嵌套 begin。
+- `php artisan serve` 在重启后的机器上起不来（`Failed to listen`），改用
+  `cd public && php -S 127.0.0.1:8091 ../vendor/.../server.php`，注意必须在 public 目录下跑，
+  否则内置服务器的工作目录不对，路由脚本找不到 `index.php`。
+- 走隧道时 Laravel 只看到 http，登录后 302 会跳回 http。`AppServiceProvider` 里按
+  `X-Forwarded-Proto` / `CF-Visitor` 强制 https。
+- 通知详情原来是弹窗，异步拉详情回来时如果你已经点了「查看关联内容」，
+  `setDetail` 又把弹窗顶出来。现在详情是独立页 `NoticeDetail`，请求不再回写列表页状态。
+

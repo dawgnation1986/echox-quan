@@ -152,6 +152,29 @@ function require_user(): array
     return $user;
 }
 
+/**
+ * 后台相关接口的闸门。super 能进所有，admin 只能进运营类，
+ * 支付设置、系统设置这种只留给超管 —— 页面上藏按钮不算数，接口这里也要挡。
+ */
+function require_staff(): array
+{
+    $user = require_user();
+    $role = user_role($user['role'] ?? 'user');
+    if ($role === 'user') {
+        json_fail('当前账号没有后台权限', 403, 403);
+    }
+    return $user;
+}
+
+function require_super(): array
+{
+    $user = require_user();
+    if (user_role($user['role'] ?? 'user') !== 'super') {
+        json_fail('只有超级管理员可以操作', 403, 403);
+    }
+    return $user;
+}
+
 function issue_token(int $userId): string
 {
     $token = bin2hex(random_bytes(32));
@@ -232,6 +255,20 @@ function page_meta(): array
     return [$page, $per, ($page - 1) * $per];
 }
 
+/**
+ * 账户角色：user 普通用户 / admin 管理员 / super 超级管理员
+ * 第一个注册的账户写成 super，之后改角色只有超管有权限。
+ */
+function user_role(?string $role): string
+{
+    return in_array($role, ['super', 'admin'], true) ? $role : 'user';
+}
+
+function role_label(?string $role): string
+{
+    return ['super' => '超级管理员', 'admin' => '管理员'][user_role($role)] ?? '普通用户';
+}
+
 /** 用户公开信息 */
 function user_brief(?array $row): array
 {
@@ -239,6 +276,7 @@ function user_brief(?array $row): array
         return [
             'id' => 0, 'username' => '', 'nickname' => '匿名用户', 'avatar' => '',
             'bio' => '', 'coin' => 0, 'heat' => 0, 'vip_level' => 0, 'vip_label' => '普通用户',
+            'role' => 'user', 'role_label' => '普通用户',
         ];
     }
     $vip = (int)($row['vip_level'] ?? 0);
@@ -255,6 +293,8 @@ function user_brief(?array $row): array
         'heat' => (int)($row['heat'] ?? 0),
         'vip_level' => $vip,
         'vip_label' => $vip > 0 ? 'VIP' . $vip : '普通用户',
+        'role' => user_role($row['role'] ?? 'user'),
+        'role_label' => role_label($row['role'] ?? 'user'),
     ];
 }
 

@@ -36,7 +36,7 @@ const baseFilters = [
 const shortcuts: { key: string; label: string; icon: keyof typeof Ionicons.glyphMap }[] = [
   { key: 'rank', label: '排行榜', icon: 'trophy-outline' },
   { key: 'shop', label: '回生点商城', icon: 'gift-outline' },
-  { key: 'downloads', label: '下载记录', icon: 'cloud-download-outline' },
+  { key: 'activities', label: '活动', icon: 'sparkles-outline' },
   { key: 'websites', label: '我的网站', icon: 'globe-outline' },
   { key: 'chat', label: '加入群聊', icon: 'chatbubbles-outline' },
 ];
@@ -221,10 +221,7 @@ export function HomeScreen() {
       if (!user) return navigation.navigate('Login');
       return navigation.navigate('Websites');
     }
-    if (key === 'downloads') {
-      if (!user) return navigation.navigate('Login');
-      return navigation.navigate('Downloads');
-    }
+    if (key === 'activities') return navigation.navigate('Activities');
     return navigation.navigate('Chat');
   };
 

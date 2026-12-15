@@ -262,6 +262,9 @@ class SystemController extends Controller
         if ((int)$request->session()->get('admin_id') === $id) {
             return back()->with('err', '不能修改自己当前登录账号的权限组');
         }
+        if ($this->isSuperAccount($id)) {
+            return back()->with('err', '超级管理员的权限组不能改');
+        }
         DB::table('admin_users')->where('id', $id)->update(['role' => $code]);
         $this->logAction($request, '调整管理员权限组', "#{$id} → {$code}");
         return back()->with('ok', '权限组已调整，对方下次刷新后台即生效');
@@ -277,9 +280,13 @@ class SystemController extends Controller
         if (DB::table('admin_users')->where('username', $username)->exists()) {
             return back()->with('err', '该账号已存在');
         }
-        $role = (string)$request->input('role', 'admin');
+        $role = (string)$request->input('role', 'ops');
         if (!DB::table('admin_roles')->where('code', $role)->exists()) {
-            $role = 'admin';
+            $role = 'ops';
+        }
+        // 只有超管能造出新的超管
+        if ($this->roleIsSuper($role) && !$this->actorIsSuper($request)) {
+            return back()->with('err', '只有超级管理员可以新增超级管理员');
         }
         DB::table('admin_users')->insert([
             'username' => $username,
@@ -299,6 +306,10 @@ class SystemController extends Controller
         if (mb_strlen($password) < 6) {
             return back()->with('err', '密码至少 6 位');
         }
+        // 超管密码只能本人改，别的管理员碰不到
+        if ($this->isSuperAccount($id) && (int)$request->session()->get('admin_id') !== $id) {
+            return back()->with('err', '超级管理员的密码只能本人修改');
+        }
         DB::table('admin_users')->where('id', $id)->update(['password' => password_hash($password, PASSWORD_DEFAULT)]);
         $this->logAction($request, '修改管理员密码', "#{$id}");
         return back()->with('ok', '密码已更新');
@@ -309,12 +320,37 @@ class SystemController extends Controller
         if ((int)$request->session()->get('admin_id') === $id) {
             return back()->with('err', '不能删除当前登录的账号');
         }
+        if ($this->isSuperAccount($id)) {
+            return back()->with('err', '超级管理员账户不能删除');
+        }
+        if (!$this->actorIsSuper($request)) {
+            return back()->with('err', '只有超级管理员可以删除后台账号');
+        }
         if (DB::table('admin_users')->count() <= 1) {
             return back()->with('err', '至少需要保留一个管理员');
         }
         DB::table('admin_users')->where('id', $id)->delete();
         $this->logAction($request, '删除管理员', "#{$id}");
         return back()->with('ok', '管理员已删除');
+    }
+
+    /** 这个后台账号是不是超管（权限组为 *） */
+    private function isSuperAccount(int $id): bool
+    {
+        $row = DB::table('admin_users')->where('id', $id)->first();
+        return $row ? $this->roleIsSuper((string)$row->role) : false;
+    }
+
+    private function roleIsSuper(string $code): bool
+    {
+        $role = DB::table('admin_roles')->where('code', $code)->first();
+        return $role ? trim((string)$role->permissions) === '*' : $code === 'admin';
+    }
+
+    /** 当前登录的人是不是超管 */
+    private function actorIsSuper(Request $request): bool
+    {
+        return $this->isSuperAccount((int)$request->session()->get('admin_id', 0));
     }
 
     public function logs(Request $request)

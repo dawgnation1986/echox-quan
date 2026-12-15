@@ -118,6 +118,9 @@ class UserController extends Controller
     {
         $user = DB::table('users')->where('id', $id)->first();
         abort_if(!$user, 404);
+        if ($this->blockedBySuper($request, $id)) {
+            return back()->with('err', '超级管理员账户只有超级管理员能操作');
+        }
 
         $coin = (int)$request->input('coin');
         $heat = (int)$request->input('heat');
@@ -148,6 +151,9 @@ class UserController extends Controller
 
     public function coin(Request $request, int $id)
     {
+        if ($this->blockedBySuper($request, $id)) {
+            return back()->with('err', '超级管理员账户只有超级管理员能操作');
+        }
         $user = DB::table('users')->where('id', $id)->first();
         abort_if(!$user, 404);
 
@@ -175,6 +181,9 @@ class UserController extends Controller
     /** 余额调整（元）：正数充值，负数扣减，最低到 0 */
     public function balance(Request $request, int $id)
     {
+        if ($this->blockedBySuper($request, $id)) {
+            return back()->with('err', '超级管理员账户只有超级管理员能操作');
+        }
         $user = DB::table('users')->where('id', $id)->first();
         abort_if(!$user, 404);
 
@@ -216,6 +225,9 @@ class UserController extends Controller
 
     public function ban(Request $request, int $id)
     {
+        if ($this->blockedBySuper($request, $id)) {
+            return back()->with('err', '超级管理员账户不能被封禁');
+        }
         $user = DB::table('users')->where('id', $id)->first();
         abort_if(!$user, 404);
 
@@ -233,6 +245,9 @@ class UserController extends Controller
 
     public function resetPassword(Request $request, int $id)
     {
+        if ($this->blockedBySuper($request, $id)) {
+            return back()->with('err', '超级管理员账户只有超级管理员能操作');
+        }
         $user = DB::table('users')->where('id', $id)->first();
         abort_if(!$user, 404);
 
@@ -296,8 +311,63 @@ class UserController extends Controller
         return back()->with('ok', '用户「' . $username . '」已创建，可直接用该账号登录 APP');
     }
 
+    /** 改身份：普通用户 / 管理员 / 超级管理员，只有超管能改 */
+    public function role(Request $request, int $id)
+    {
+        if (!$this->actorIsSuper($request)) {
+            return back()->with('err', '只有超级管理员可以调整身份');
+        }
+        $role = (string)$request->input('role', 'user');
+        if (!in_array($role, ['user', 'admin', 'super'], true)) {
+            return back()->with('err', '身份只能是普通用户、管理员或超级管理员');
+        }
+        $user = DB::table('users')->where('id', $id)->first();
+        abort_if(!$user, 404);
+        if ((string)$user->role === 'super' && $role !== 'super') {
+            $others = DB::table('users')->where('role', 'super')->where('id', '<>', $id)->count();
+            if ($others === 0) {
+                return back()->with('err', '站里至少要留一个超级管理员');
+            }
+        }
+        DB::table('users')->where('id', $id)->update(['role' => $role]);
+        $this->logAction($request, '调整用户身份', "用户 #{$id} " . $user->username . ' → ' . $role);
+        $label = ['super' => '超级管理员', 'admin' => '管理员'][$role] ?? '普通用户';
+        $this->pushNotify($id, 'system', '身份变更', '你的账户身份已调整为「' . $label . '」');
+        return back()->with('ok', '身份已调整为' . $label);
+    }
+
+    /** 目标是不是超管账户 */
+    private function isSuperUser(int $id): bool
+    {
+        return (string)DB::table('users')->where('id', $id)->value('role') === 'super';
+    }
+
+    /** 当前登录的人是不是超管 */
+    private function actorIsSuper(Request $request): bool
+    {
+        $adminId = (int)$request->session()->get('admin_id', 0);
+        $admin = DB::table('admin_users')->where('id', $adminId)->first();
+        if (!$admin) {
+            return false;
+        }
+        $role = DB::table('admin_roles')->where('code', (string)$admin->role)->first();
+        return $role && trim((string)$role->permissions) === '*';
+    }
+
+    /** 普通管理员动超管账户时挡一下 */
+    private function blockedBySuper(Request $request, int $id): bool
+    {
+        return $this->isSuperUser($id) && !$this->actorIsSuper($request);
+    }
+
     public function destroy(Request $request, int $id)
     {
+        if ($this->isSuperUser($id)) {
+            return back()->with('err', '超级管理员账户不能删除');
+        }
+        if ($this->blockedBySuper($request, $id)) {
+            return back()->with('err', '超级管理员账户只有超级管理员能操作');
+        }
         $user = DB::table('users')->where('id', $id)->first();
         abort_if(!$user, 404);
 

@@ -21,7 +21,11 @@
 
         @php
             $navPerms = $adminPermissions ?? '*';
-            $canSee = function (string $perm) use ($navPerms) {
+            $superOnly = (array)($adminSuperOnly ?? []);
+            $canSee = function (string $perm) use ($navPerms, $superOnly) {
+                if ($navPerms !== '*' && in_array($perm, $superOnly, true)) {
+                    return false;
+                }
                 return $navPerms === '*' || in_array($perm, (array)$navPerms, true);
             };
         @endphp
@@ -107,6 +111,11 @@
             @if ($canSee('coupons'))
             <a class="nav-item {{ request()->is('admin/coupons*') ? 'active' : '' }}" href="/admin/coupons">
                 <span class="nav-dot"></span>优惠券
+            </a>
+            @endif
+            @if ($canSee('activities'))
+            <a class="nav-item {{ request()->is('admin/activities*') ? 'active' : '' }}" href="/admin/activities">
+                <span class="nav-dot"></span>活动中心
             </a>
             @endif
             @if ($canSee('broadcast'))

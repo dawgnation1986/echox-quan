@@ -1,7 +1,7 @@
 @extends('admin.layout')
 
 @section('title', '通知群发')
-@section('subtitle', '全体或多选用户，可带回生点、余额、优惠券附件，用户在通知页领取')
+@section('subtitle', '全体或多选用户，可带配图与回生点、余额、优惠券附件，用户在通知页领取')
 
 @section('content')
     <div class="card">
@@ -27,7 +27,7 @@
 
     <div class="card">
         <div class="card-head"><h2>写一条通知</h2><span class="hint">带附件的通知在 APP 里显示「领取」按钮</span></div>
-        <form method="post" action="/admin/broadcast">
+        <form method="post" action="/admin/broadcast" enctype="multipart/form-data">
             @csrf
             <div class="form-row">
                 <div class="field f-md">
@@ -79,6 +79,10 @@
                 <label>正文</label>
                 <textarea name="content" rows="3" placeholder="写给用户的内容，可留空"></textarea>
             </div>
+            <div class="field">
+                <label>配图（可选，最多 6 张，jpg / png / webp，单张 8MB 内）</label>
+                <input type="file" name="images[]" accept="image/*" multiple>
+            </div>
             <button class="btn" type="submit">发送通知</button>
         </form>
         <ul class="pay-hint-list">
@@ -86,6 +90,7 @@
             <li>优惠券附件受券的发行上限约束：发完了领取会提示「已发完」，不会凭空多发。</li>
             <li>「全体用户」按当前状态正常的账号逐个写入，单次上限 5000 人。</li>
             <li>用户端支持单条领取、一键领取，也可以一键清空全部通知。</li>
+            <li>配图会跟着通知正文一起展示，点开通知详情能看大图。</li>
         </ul>
     </div>
 @endsection

@@ -21,11 +21,24 @@ function notification_public(array $r): array
     } elseif ($attachType === 'text') {
         $label = (string)($r['attach_text'] ?? '');
     }
+    // 图文通知：images 存的是 uploads 下的相对路径，出去一律转成完整地址
+    $images = [];
+    $rawImages = $r['images'] ?? '';
+    if (is_string($rawImages) && $rawImages !== '') {
+        foreach ((array)json_decode($rawImages, true) as $one) {
+            $one = trim((string)$one);
+            if ($one !== '') {
+                $images[] = upload_url($one);
+            }
+        }
+    }
+
     return [
         'id' => (int)$r['id'],
         'type' => $r['type'],
         'title' => $r['title'],
         'content' => $r['content'],
+        'images' => $images,
         'source_id' => (int)$r['source_id'],
         'comment_id' => (int)$r['comment_id'],
         'order_id' => (int)($r['order_id'] ?? 0),
