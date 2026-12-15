@@ -27,8 +27,8 @@ function admin_denied_modules(string $role): array
         return [];
     }
     if ($role === 'service') {
-        // 客服只开放 数据概览 / 客服 / 订单 / 用户
-        return ['sources', 'categories', 'comments', 'announcements', 'messages', 'feedbacks',
+        // 客服只开放 客服工作台 / 订单，用户管理和数据概览都不给
+        return ['dashboard', 'users', 'sources', 'categories', 'comments', 'announcements', 'messages', 'feedbacks',
             'goods', 'recharge', 'pay', 'coupons', 'activities', 'broadcast', 'settings', 'admins', 'logs', 'releases'];
     }
     return ['pay', 'settings', 'admins', 'releases', 'logs'];

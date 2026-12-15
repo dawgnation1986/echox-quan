@@ -30,15 +30,16 @@
             };
         @endphp
 
+        @if ($canSee('dashboard'))
         <div class="nav-group">
             <div class="nav-title">总览</div>
-            @if ($canSee('dashboard'))
             <a class="nav-item {{ request()->is('admin') ? 'active' : '' }}" href="/admin">
                 <span class="nav-dot"></span>数据概览
             </a>
-            @endif
         </div>
+        @endif
 
+        @if ($canSee('users') || $canSee('sources') || $canSee('categories') || $canSee('comments'))
         <div class="nav-group">
             <div class="nav-title">内容</div>
             @if ($canSee('users'))
@@ -62,6 +63,7 @@
             </a>
             @endif
         </div>
+        @endif
 
         <div class="nav-group">
             <div class="nav-title">运营</div>
@@ -84,9 +86,11 @@
             <a class="nav-item {{ request()->is('admin/service') ? 'active' : '' }}" href="/admin/service">
                 <span class="nav-dot"></span>客服工作台
             </a>
+            @if ($canSee('users'))
             <a class="nav-item {{ request()->is('admin/service/accounts*') ? 'active' : '' }}" href="/admin/service/accounts">
                 <span class="nav-dot"></span>客服列表
             </a>
+            @endif
             @endif
             @if ($canSee('goods'))
             <a class="nav-item {{ request()->is('admin/goods*') ? 'active' : '' }}" href="/admin/goods">

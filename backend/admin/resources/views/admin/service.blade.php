@@ -4,6 +4,7 @@
 @section('subtitle', '按订单隔离会话 · 客服账号在「客服列表」里管理，可以直接登录后台')
 
 @section('content')
+    @php $canUsers = ($adminPermissions ?? '*') === '*' || in_array('users', (array)$adminPermissions, true); @endphp
     <style>
         .svc-shell{
             display:grid;grid-template-columns:292px minmax(0,1fr) 318px;
@@ -415,7 +416,9 @@
                         <div class="svc-kv"><b>账号</b><span>{{ $chatUser->username }}</span></div>
                         <div class="svc-kv"><b>回生点</b><span>{{ (int)$chatUser->coin }}</span></div>
                         <div class="svc-kv"><b>注册</b><span>{{ $chatUser->created_at }}</span></div>
+                        @if ($canUsers)
                         <a class="svc-link-btn" href="/admin/users/{{ $chatUser->id }}">查看用户资料 →</a>
+                        @endif
                     </div>
                 @endif
 
@@ -439,7 +442,7 @@
                                     <button class="svc-mini" type="submit">{{ $chatSession ? '接待本会话' : '设为默认' }}</button>
                                 </form>
                             @endif
-                            @if (count($accounts) > 1)
+                            @if ($canUsers && count($accounts) > 1)
                                 <form method="post" action="/admin/service/accounts/{{ $acc->id }}/delete"
                                       class="{{ (int)$acc->id === $curAgentId ? 'svc-mini' : '' }}"
                                       onsubmit="return confirm('把该账号移出客服列表？用户仍会保留。');"
@@ -452,7 +455,9 @@
                     @empty
                         <div class="svc-empty-block">还没有客服账号，去「客服列表」新增一个。</div>
                     @endforelse
+                    @if ($canUsers)
                     <a class="svc-link-btn" href="/admin/service/accounts">+ 管理客服账号 / 客服列表</a>
+                    @endif
                     <div class="svc-side-note">打开某条会话时，「接待本会话」只改这一条会话的接待客服并给这位用户发一条交接提示；在会话列表页切换时改的是默认接待，只对之后新进来的会话生效。被切换到的客服会一直留在列表里，随时能切回。</div>
                 </div>
             </div>

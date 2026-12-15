@@ -14,4 +14,4 @@ CREATE TABLE IF NOT EXISTS `admin_roles` (
 INSERT IGNORE INTO `admin_roles` (`name`, `code`, `permissions`, `status`) VALUES
 ('超级管理员', 'admin', '*', 1),
 ('运营', 'ops', 'dashboard,users,comments,announcements,messages,feedbacks,goods,orders,recharge', 1),
-('客服', 'service', 'dashboard,service,orders,users', 1);
+('客服', 'service', 'service,orders', 1);

@@ -67,7 +67,16 @@ class AdminAuth
         $segments = explode('/', trim($request->path(), '/'));
         $segment = $segments[1] ?? '';
         $need = $segment === '' ? 'dashboard' : (self::PERMISSION_MAP[$segment] ?? '');
+        // 客服列表（新增/移除客服账号）按用户管理权限走，普通客服只能接待，不能管账号
+        $path = trim($request->path(), '/');
+        if ($path === 'admin/service/accounts' || str_starts_with($path, 'admin/service/accounts/')) {
+            $need = 'users';
+        }
         if ($permissions !== '*' && $need !== '' && !in_array($need, $permissions, true)) {
+            // 客服这类没有数据概览权限的账号，访问 /admin 直接送回客服工作台
+            if ($need === 'dashboard' && in_array('service', $permissions, true)) {
+                return redirect('/admin/service');
+            }
             abort(403, '当前权限组没有「' . $this->label($need) . '」的访问权限');
         }
 
