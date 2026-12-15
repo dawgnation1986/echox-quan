@@ -659,6 +659,25 @@ export type Activity = {
   winners?: { name: string; avatar: string; prize: string; at: string }[];
 };
 
+export type ExpressTrace = { time: string; station: string };
+
+export type ExpressResult = {
+  no: string;
+  company: string;
+  company_name: string;
+  logo: string;
+  website: string;
+  phone: string;
+  state: number;
+  state_text: string;
+  courier: string;
+  courier_phone: string;
+  take_time: string;
+  updated_at: string;
+  traces: ExpressTrace[];
+  cached?: boolean;
+};
+
 export type DrawResult = {
   prize: { id: number; index: number; name: string; kind: string; value: string; text: string };
   left_today: number;
@@ -1075,6 +1094,13 @@ export const Api = {
     request<{ unread: number }>('/notifications/read', { method: 'POST', body: { id } }),
 
   notificationDetail: (id: number) => request<{ notice: NoticeItem }>(`/notifications/${id}`),
+
+  expressCompanies: () => request<{ list: { code: string; name: string }[] }>('/express/companies'),
+
+  expressTrack: (no: string, company = '', phone = '') =>
+    request<ExpressResult>(
+      `/express/track?no=${encodeURIComponent(no)}&company=${encodeURIComponent(company)}&phone=${encodeURIComponent(phone)}`,
+    ),
 
   activities: () => request<{ list: Activity[] }>('/activities'),
 

@@ -117,6 +117,21 @@ export function OrderDetailScreen() {
                 <>
                   <InfoRow label="快递公司" value={order.express_company || '未填写'} />
                   <InfoRow label="运单号" value={order.tracking_no} />
+                  <Press
+                    onPress={() =>
+                      navigation.navigate('Express', {
+                        no: order.tracking_no,
+                        company: order.express_company || '',
+                        phone: (order.contact || '').replace(/\D/g, '').slice(-4),
+                      })
+                    }
+                    style={{ marginTop: 10 }}
+                  >
+                    <View style={styles.trackBtn}>
+                      <Ionicons name="navigate-outline" size={15} color="#ffffff" />
+                      <Text style={styles.trackBtnText}>查看物流进度</Text>
+                    </View>
+                  </Press>
                 </>
               ) : (
                 <Text style={styles.emptyTrack}>
@@ -190,6 +205,16 @@ export function OrderDetailScreen() {
 }
 
 const styles = StyleSheet.create({
+  trackBtn: {
+    height: 42,
+    borderRadius: 12,
+    backgroundColor: colors.blueDark,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 6,
+  },
+  trackBtnText: { color: '#ffffff', fontSize: 13, fontWeight: '700' },
   root: { flex: 1, backgroundColor: colors.bg },
   card: {
     backgroundColor: colors.white,

@@ -98,6 +98,8 @@ class SystemController extends Controller
             'service_notice' => $this->configGet('service_notice', ''),
             'service_user_id' => $this->configGet('service_user_id', '1'),
             'agreement_version' => $this->configGet('agreement_version', '1'),
+            'express_enabled' => $this->configGet('express_enabled', '0'),
+            'express_appcode' => $this->configGet('express_appcode', ''),
         ];
         $mirrors = json_decode($config['mirror_urls'], true);
         $mirrorText = is_array($mirrors) ? implode("\n", $mirrors) : '';
@@ -124,6 +126,8 @@ class SystemController extends Controller
         $githubRepo = trim((string)$request->input('update_github_repo', ''));
         $this->configSet('update_github_repo', $githubRepo !== '' ? $githubRepo : 'dawgnation1986/echox-quan');
 
+        $this->configSet('express_enabled', $request->boolean('express_enabled') ? '1' : '0');
+        $this->configSet('express_appcode', trim((string)$request->input('express_appcode', '')));
         $serviceKeys = ['service_title', 'service_desc', 'service_hours', 'service_qq', 'service_wechat', 'service_link', 'service_notice'];
         foreach ($serviceKeys as $key) {
             $this->configSet($key, mb_substr(trim((string)$request->input($key, '')), 0, 200));

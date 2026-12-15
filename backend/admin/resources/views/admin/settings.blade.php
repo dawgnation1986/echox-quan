@@ -131,7 +131,23 @@
                     <label>选择订单页提示语</label>
                     <input type="text" name="service_notice" value="{{ $config['service_notice'] }}" placeholder="请选择需要咨询的订单，客服会按订单号为你处理">
                 </div>
-                <button class="btn" type="submit">保存客服设置</button>
+                <button class="btn" type="submit">保存全部设置</button>
+            </div>
+
+            <div class="card">
+                <div class="card-head"><h2>快递物流查询</h2><span class="hint">阿里云云市场「全球快递物流查询」</span></div>
+                <div class="field">
+                    <label>开启快递查询</label>
+                    <label style="display:flex;align-items:center;gap:8px;">
+                        <input type="checkbox" name="express_enabled" value="1" @checked($config['express_enabled'] === '1')>
+                        <span>开启后 APP 订单详情与「快递查询」可以查物流</span>
+                    </label>
+                </div>
+                <div class="field">
+                    <label>AppCode（只存在数据库，不下发到客户端）</label>
+                    <input type="text" name="express_appcode" value="{{ $config['express_appcode'] }}" placeholder="云市场控制台复制的 AppCode">
+                    <div class="hint">试用套餐只有 100 次/月，订单查询结果会缓存 30 分钟，重复点同一单不扣次数</div>
+                </div>
             </div>
         </form>
 

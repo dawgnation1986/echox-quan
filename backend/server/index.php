@@ -22,6 +22,7 @@ require __DIR__ . '/api/notify.php';
 require __DIR__ . '/api/vip.php';
 require __DIR__ . '/api/admin.php';
 require __DIR__ . '/api/activity.php';
+require __DIR__ . '/api/express.php';
 
 header('Access-Control-Allow-Origin: *');
 header('Access-Control-Allow-Headers: Content-Type, Authorization, X-Requested-With');
@@ -84,6 +85,9 @@ $routes = [
     ['GET', '/vip', 'api_vip_info'],
     ['GET', '/wallet', 'api_wallet'],
     ['POST', '/wallet/exchange', 'api_wallet_exchange'],
+
+    ['GET', '/express/companies', 'api_express_companies'],
+    ['GET', '/express/track', 'api_express_track'],
 
     ['GET', '/activities', 'api_activity_list'],
     ['GET', '/activities/{id}', 'api_activity_detail'],

@@ -79,6 +79,7 @@ Route::prefix('admin')->middleware('admin.auth')->name('admin.')->group(function
     Route::post('/goods/{id}/delete', [ShopController::class, 'goodsDelete'])->name('goods.delete')->whereNumber('id');
 
     Route::get('/orders', [ShopController::class, 'orders'])->name('orders');
+    Route::get('/orders/{id}/express', [ShopController::class, 'orderExpress'])->name('orders.express')->whereNumber('id');
     Route::post('/orders/{id}/status', [ShopController::class, 'orderStatus'])->name('orders.status')->whereNumber('id');
 
     Route::get('/recharge', [RechargeController::class, 'packages'])->name('recharge');

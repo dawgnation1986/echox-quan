@@ -55,6 +55,10 @@
                             <div class="cell-sub">{{ $row->address ?: '—' }}</div>
                             @if (!empty($row->tracking_no))
                                 <div class="cell-sub">物流：{{ $row->express_company }} {{ $row->tracking_no }}</div>
+                                <div class="express-box" data-express="{{ $row->id }}">
+                                    <button class="btn btn-light btn-sm" type="button" data-express-open>查看物流</button>
+                                    <div class="express-body"></div>
+                                </div>
                             @endif
                         </td>
                         <td>

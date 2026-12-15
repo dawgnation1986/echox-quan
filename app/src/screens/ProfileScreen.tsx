@@ -42,6 +42,7 @@ const menuGroups: { title: string; items: { key: string; label: string; icon: Ic
       { key: 'Orders', label: '账单', icon: 'receipt-outline' },
       { key: 'ServiceSessions', label: '客服消息', icon: 'headset-outline' },
       { key: 'Conversations', label: '私信', icon: 'mail-outline' },
+      { key: 'Express', label: '快递查询', icon: 'cube-outline' },
       { key: 'Chat', label: '加入群聊', icon: 'chatbubbles-outline' },
       { key: 'Feedback', label: '意见反馈', icon: 'chatbox-ellipses-outline' },
       { key: 'Settings', label: '设置', icon: 'settings-outline' },
