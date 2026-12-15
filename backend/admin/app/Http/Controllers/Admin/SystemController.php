@@ -102,6 +102,8 @@ class SystemController extends Controller
             'express_appcode' => $this->configGet('express_appcode', ''),
             'express_from' => $this->configGet('express_from', ''),
             'express_prefer' => $this->configGet('express_prefer', 'auto'),
+            'source_commission_enabled' => $this->configGet('source_commission_enabled', '0'),
+            'source_commission_percent' => $this->configGet('source_commission_percent', '0'),
         ];
         $mirrors = json_decode($config['mirror_urls'], true);
         $mirrorText = is_array($mirrors) ? implode("\n", $mirrors) : '';
@@ -144,6 +146,8 @@ class SystemController extends Controller
 
         $this->configSet('express_enabled', $request->boolean('express_enabled') ? '1' : '0');
         $this->configSet('express_appcode', trim((string)$request->input('express_appcode', '')));
+        $this->configSet('source_commission_enabled', $request->boolean('source_commission_enabled') ? '1' : '0');
+        $this->configSet('source_commission_percent', (string)max(0, min(100, (int)$request->input('source_commission_percent', 0))));
         $this->configSet('express_from', mb_substr(trim((string)$request->input('express_from', '')), 0, 80));
         $prefer = (string)$request->input('express_prefer', 'auto');
         $this->configSet('express_prefer', in_array($prefer, ['auto', 'map', 'alt'], true) ? $prefer : 'auto');

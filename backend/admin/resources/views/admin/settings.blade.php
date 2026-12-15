@@ -135,6 +135,22 @@
             </div>
 
             <div class="card">
+                <div class="card-head"><h2>源码交易抽成</h2><span class="hint">不开启则买家付多少、作者到账多少</span></div>
+                <div class="field">
+                    <label>平台抽成</label>
+                    <label style="display:flex;align-items:center;gap:8px;">
+                        <input type="checkbox" name="source_commission_enabled" value="1" @checked($config['source_commission_enabled'] === '1')>
+                        <span>开启后每笔源码交易按比例抽成，抽成部分进平台，不进任何用户余额</span>
+                    </label>
+                </div>
+                <div class="field">
+                    <label>抽成比例（%）</label>
+                    <input type="number" name="source_commission_percent" value="{{ $config['source_commission_percent'] }}" min="0" max="100" style="width:120px;">
+                    <div class="hint">例如 10 表示成交 100 回生点，作者到账 90、平台留 10；填 0 或关闭开关都不抽</div>
+                </div>
+            </div>
+
+            <div class="card">
                 <div class="card-head"><h2>快递物流查询</h2><span class="hint">阿里云云市场「全球快递物流查询」</span></div>
                 <div class="field">
                     <label>开启快递查询</label>

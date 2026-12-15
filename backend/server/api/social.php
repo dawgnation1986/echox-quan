@@ -348,6 +348,19 @@ function api_source_buy(int $id): void
             : max(0, round($price - $couponDiscount, 2));
     }
 
+    // 平台抽成：后台开启才抽，比例 0~100；抽成后的金额才是作者到账
+    $commissionRate = app_config('source_commission_enabled', '0') === '1'
+        ? max(0, min(100, (float)app_config('source_commission_percent', '0')))
+        : 0;
+    $sellerId = (int)$source['user_id'];
+    $sellerCoin = 0;
+    $sellerBalance = 0.0;
+    if ($currency === 'coin') {
+        $sellerGot = (int)floor($price * (100 - $commissionRate) / 100);
+    } else {
+        $sellerGot = round($price * (100 - $commissionRate) / 100, 2);
+    }
+
     $orderId = 0;
     $newCoin = 0;
     $newBalance = 0.0;
@@ -394,6 +407,22 @@ function api_source_buy(int $id): void
             $newCoin = $coin;
             $newBalance = round($balance - $price, 2);
         }
+
+        // 作者到账（同一事务里，买家扣款成功才给卖家加）
+        $sl = db()->prepare('SELECT coin, balance FROM users WHERE id = ? FOR UPDATE');
+        $sl->execute([$sellerId]);
+        $srow = $sl->fetch() ?: ['coin' => 0, 'balance' => 0];
+        if ($currency === 'coin') {
+            $sellerCoin = (int)$srow['coin'] + $sellerGot;
+            if ($sellerGot > 0) {
+                db()->prepare('UPDATE users SET coin = ? WHERE id = ?')->execute([$sellerCoin, $sellerId]);
+            }
+        } else {
+            $sellerBalance = round((float)$srow['balance'] + $sellerGot, 2);
+            if ($sellerGot > 0) {
+                db()->prepare('UPDATE users SET balance = ? WHERE id = ?')->execute([$sellerGot > 0 ? $sellerBalance : (float)$srow['balance'], $sellerId]);
+            }
+        }
         db()->commit();
     } catch (Throwable $ex) {
         if (db()->inTransaction()) {
@@ -404,11 +433,15 @@ function api_source_buy(int $id): void
     }
 
     $paidText = $currency === 'coin' ? $price . ' 回生点' : '￥' . number_format($price, 2);
+    $incomeText = $currency === 'coin' ? $sellerGot . ' 回生点' : '￥' . number_format($sellerGot, 2);
+    $commissionNote = $commissionRate > 0
+        ? '（售价 ' . $paidText . '，平台抽成 ' . rtrim(rtrim(number_format($commissionRate, 2, '.', ''), '0'), '.') . '%）'
+        : '';
     notify(
         (int)$source['user_id'],
         'order',
         '有用户购买了你的源码',
-        '《' . body_preview((string)$source['title'], 30) . '》 +' . $paidText,
+        '《' . body_preview((string)$source['title'], 30) . '》 你到账 +' . $incomeText . $commissionNote,
         $id,
         0,
         $uid
@@ -417,6 +450,15 @@ function api_source_buy(int $id): void
         coin_log($uid, 'source_buy', '购买源码《' . body_preview((string)$source['title'], 24) . '》', -$price, $newCoin);
     } else {
         balance_log($uid, 'source_buy', '购买源码《' . body_preview((string)$source['title'], 24) . '》 ￥' . number_format($price, 2), -$price, $newBalance);
+    }
+    // 卖家流水：区分到账类型，带上抽成说明
+    if ($sellerGot > 0) {
+        $sellTitle = '源码售出《' . body_preview((string)$source['title'], 24) . '》' . $commissionNote;
+        if ($currency === 'coin') {
+            coin_log($sellerId, 'source_sell', $sellTitle, $sellerGot, $sellerCoin);
+        } else {
+            balance_log($sellerId, 'source_sell', $sellTitle, $sellerGot, $sellerBalance);
+        }
     }
 
     $couponText = $currency === 'coin'
