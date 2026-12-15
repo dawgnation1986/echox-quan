@@ -66,7 +66,8 @@ function express_query(string $no, string $company, string $phone4): array
         return ['error' => '物流查询还没配置 AppCode，请到后台「更新与镜像」里填写'];
     }
     $n = $no;
-    if ($phone4 !== '' && preg_match('/^\d{4}$/', $phone4)) {
+    // 只有顺丰、中通、丰网需要「单号:后四位」；其它快递拼上去反而查不到
+    if ($phone4 !== '' && preg_match('/^\d{4}$/', $phone4) && ($company === '' || express_needs_phone($company))) {
         $n .= ':' . $phone4;
     }
     $url = 'https://wdexpress.market.alicloudapi.com/gxali?n=' . rawurlencode($n);
@@ -380,8 +381,12 @@ function api_express_track(): void
         $res = $alt;
     }
     if (isset($res['error'])) {
-        express_cache_put($no, $cacheKeyCompany, false, ['error' => $res['error']]);
-        json_fail((string)$res['error']);
+        // 只缓存「单号/快递公司」这类业务错误；网络抖动、额度 403 不缓存，免得修好了还被旧错误挡着
+        $msg = (string)$res['error'];
+        if (strpos($msg, '单号') !== false || strpos($msg, '快递公司') !== false) {
+            express_cache_put($no, $cacheKeyCompany, false, ['error' => $msg]);
+        }
+        json_fail($msg);
     }
     express_bump_used(($res['ok']['channel'] ?? 'main') === 'alt' ? 'alt' : 'main');
     $payload = $res['ok'];
