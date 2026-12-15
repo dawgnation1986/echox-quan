@@ -576,6 +576,17 @@ function api_express_map(): void
     $phone4 = strlen($phone) >= 4 ? substr($phone, -4) : $phone;
     $from = trim((string)input('from'));
     $to = trim((string)input('to'));
+    // 独立查询页拿不到收货地址：用当前用户最近一笔带地址的订单补上
+    if ($to === '') {
+        $me = current_user();
+        if ($me) {
+            $addrStmt = db()->prepare(
+                'SELECT address FROM orders WHERE user_id = ? AND address <> "" ORDER BY id DESC LIMIT 1'
+            );
+            $addrStmt->execute([(int)$me['id']]);
+            $to = trim((string)($addrStmt->fetchColumn() ?: ''));
+        }
+    }
     if ($no === '' || !preg_match('/^[A-Za-z0-9-]{6,32}$/', $no)) {
         json_fail('请输入正确的运单号');
     }

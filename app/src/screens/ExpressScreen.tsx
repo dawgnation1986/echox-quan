@@ -59,6 +59,10 @@ export function ExpressScreen() {
       try {
         const data = await Api.expressTrack(clean, code, tail);
         setResult(data);
+        // 文字物流出来后顺手拉地图轨迹（出发地走后台发货地，收货地后台用最近订单地址兜底）
+        Api.expressMap(clean, code, tail, '', '')
+          .then((mapData) => setMap(mapData))
+          .catch(() => undefined);
       } catch (e) {
         setResult(null);
         setError(e instanceof ApiError ? e.message : '查询失败，请稍后再试');
