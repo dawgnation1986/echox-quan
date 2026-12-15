@@ -5,7 +5,7 @@
     <meta name="viewport" content="width=device-width, initial-scale=1">
     <meta name="csrf-token" content="{{ csrf_token() }}">
     <title>@yield('title', '控制台') · Echox 管理后台</title>
-    <link rel="stylesheet" href="/assets/admin.css">
+    <link rel="stylesheet" href="/assets/admin.css?v={{ filemtime(public_path('assets/admin.css')) ?: time() }}">
     <script>document.documentElement.className = document.documentElement.className.replace('no-js', 'js');</script>
 </head>
 <body>
@@ -229,7 +229,7 @@
     })();
 </script>
 @stack('scripts')
-<script src="/assets/admin.js"></script>
-<script src="/assets/admin-express.js"></script>
+<script src="/assets/admin.js?v={{ filemtime(public_path('assets/admin.js')) ?: time() }}"></script>
+<script src="/assets/admin-express.js?v={{ filemtime(public_path('assets/admin-express.js')) ?: time() }}"></script>
 </body>
 </html>

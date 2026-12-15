@@ -78,7 +78,7 @@
                                 </div>
                                 <div class="sa-info">
                                     <div class="sa-name">{{ $acc->nickname }}</div>
-                                    <div class="sa-sub">@{{ $acc->username }} · ID {{ $acc->id }}</div>
+                                    <div class="sa-sub">&#64;{{ $acc->username }} · ID {{ $acc->id }}</div>
                                 </div>
                             </div>
                         </td>

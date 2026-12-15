@@ -4,7 +4,7 @@
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1">
     <title>登录 · Echox 管理后台</title>
-    <link rel="stylesheet" href="/assets/admin.css">
+    <link rel="stylesheet" href="/assets/admin.css?v={{ filemtime(public_path('assets/admin.css')) ?: time() }}">
 </head>
 <body>
 <div class="login-page">
