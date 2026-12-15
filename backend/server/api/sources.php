@@ -90,6 +90,11 @@ function api_source_detail(int $id): void
     $item = source_public($rows[0], true);
     $item['is_owner'] = $isOwner;
     $item['purchased'] = $isOwner || source_paid_by($viewerId, $id);
+    // 平台抽成比例：后台开启才返回；为 0 / 未开启时 APP 不展示
+    $commissionRate = app_config('source_commission_enabled', '0') === '1'
+        ? max(0, min(100, (float)app_config('source_commission_percent', '0')))
+        : 0;
+    $item['commission_percent'] = $commissionRate > 0 ? $commissionRate : 0;
     $vipDiscount = vip_discount_percent((int)($viewer['vip_level'] ?? 0));
     if ($item['price_currency'] === 'balance') {
         // 余额是现金，不参与 VIP 折扣

@@ -535,6 +535,14 @@ export function SourceDetailScreen() {
                   </Text>
                 </Press>
               </View>
+              {Number(source.commission_percent ?? 0) > 0 ? (
+                <View style={styles.buyRow}>
+                  <Text style={styles.buyRowLabel}>平台抽成</Text>
+                  <Text style={[styles.buyRowValue, { color: '#b45309' }]}>
+                    成交价的 {Number(source.commission_percent)}%（由作者承担，不影响你的实付）
+                  </Text>
+                </View>
+              ) : null}
               <View style={styles.buyRow}>
                 <Text style={styles.buyRowLabel}>当前{isBalance ? '余额' : '回生点'}</Text>
                 <Text style={styles.buyRowValue}>

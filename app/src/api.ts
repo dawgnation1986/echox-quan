@@ -399,6 +399,7 @@ export type SourceItem = {
   price_currency?: 'coin' | 'balance';
   price_balance?: string;
   vip_price?: number;
+  commission_percent?: number;
   vip_discount?: number;
   created_at: string;
   author: User;
