@@ -5,7 +5,8 @@ import React, { useCallback, useEffect, useState } from 'react';
 import { ActivityIndicator, Image, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
-import { Api, ApiError, ExpressResult } from '../api';
+import { Api, ApiError, ExpressMapResult, ExpressResult } from '../api';
+import { RouteMap } from '../route-map';
 import { RootStackParamList } from '../navigation';
 import { colors } from '../theme';
 import { useTheme } from '../theme-mode';
@@ -35,6 +36,8 @@ export function ExpressScreen() {
   const [phone, setPhone] = useState(params.phone ?? '');
   const [companies, setCompanies] = useState<{ code: string; name: string }[]>([]);
   const [result, setResult] = useState<ExpressResult | null>(null);
+  const [map, setMap] = useState<ExpressMapResult | null>(null);
+  const [mapOpen, setMapOpen] = useState(false);
   const [error, setError] = useState('');
   const [loading, setLoading] = useState(false);
 
@@ -69,6 +72,11 @@ export function ExpressScreen() {
   useEffect(() => {
     if (params.no) {
       query(params.no, (params.company ?? '').toUpperCase(), params.phone ?? '');
+    }
+    if (params.no && params.from && params.to) {
+      Api.expressMap(params.no, (params.company ?? '').toUpperCase(), params.phone ?? '', params.from, params.to)
+        .then((data) => setMap(data))
+        .catch(() => undefined);
     }
     // 只在进入页面时按带来的单号查一次
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -161,6 +169,38 @@ export function ExpressScreen() {
 
           <Btn label={loading ? '查询中' : '查询物流'} loading={loading} onPress={() => query()} style={{ marginTop: 14 }} />
         </View>
+
+        {map ? (
+          <View style={[styles.resultCard, { backgroundColor: t.card, borderColor: t.line }]}>
+            <View style={styles.resultHead}>
+              <View style={{ flex: 1 }}>
+                <Text style={[styles.companyName, { color: t.text }]}>地图轨迹</Text>
+                <Text style={[styles.noText, { color: t.faint }]}>
+                  {map.route?.from || '发货地'} → {map.route?.to || '收货地'}
+                  {map.route?.cur ? ` · 当前 ${map.route.cur}` : ''}
+                </Text>
+              </View>
+              {map.remain_time ? (
+                <View style={[styles.statePill, { backgroundColor: '#eef4ff' }]}>
+                  <Text style={[styles.stateText, { color: '#1d4ed8' }]}>还需 {map.remain_time}</Text>
+                </View>
+              ) : null}
+            </View>
+            <View style={[styles.metaRow, { borderTopColor: t.line }]}>
+              <Text style={[styles.meta, { color: t.muted }]}>共 {map.points?.length ?? 0} 个定位节点</Text>
+              {map.arrival_time ? <Text style={[styles.meta, { color: t.muted }]}>预计 {map.arrival_time} 送达</Text> : null}
+            </View>
+            {map.trail_url ? (
+              <Press onPress={() => setMapOpen(true)} style={{ marginTop: 12 }}>
+                <View style={styles.mapBtn}>
+                  <Ionicons name="map-outline" size={16} color="#ffffff" />
+                  <Text style={styles.mapBtnText}>打开地图轨迹</Text>
+                </View>
+              </Press>
+            ) : null}
+            <RouteMap uri={map.trail_url} visible={mapOpen} onClose={() => setMapOpen(false)} />
+          </View>
+        ) : null}
 
         {error ? (
           <View style={[styles.errorCard, { backgroundColor: '#fef2f2', borderColor: '#fecaca' }]}>
@@ -322,4 +362,14 @@ const styles = StyleSheet.create({
   traceTime: { fontSize: 10.5, marginTop: 3 },
   foot: { fontSize: 10, marginTop: 6 },
   loadingBox: { paddingVertical: 30, alignItems: 'center' },
+  mapBtn: {
+    height: 42,
+    borderRadius: 12,
+    backgroundColor: '#1d4ed8',
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 6,
+  },
+  mapBtnText: { color: '#ffffff', fontSize: 13, fontWeight: '700' },
 });

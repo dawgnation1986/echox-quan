@@ -83,7 +83,7 @@ export type RootStackParamList = {
   AdminPanel: undefined;
   Activities: undefined;
   ActivityDetail: { id: number };
-  Express: { no?: string; company?: string; phone?: string } | undefined;
+  Express: { no?: string; company?: string; phone?: string; from?: string; to?: string } | undefined;
   EditProfile: undefined;
   UserProfile: { id: number };
   Vip: undefined;

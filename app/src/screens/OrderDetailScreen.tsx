@@ -132,6 +132,25 @@ export function OrderDetailScreen() {
                       <Text style={styles.trackBtnText}>查看物流进度</Text>
                     </View>
                   </Press>
+                  {order.address ? (
+                    <Press
+                      onPress={() =>
+                        navigation.navigate('Express', {
+                          no: order.tracking_no,
+                          company: order.express_company || '',
+                          phone: (order.contact || '').replace(/\D/g, '').slice(-4),
+                          from: '',
+                          to: order.address || '',
+                        })
+                      }
+                      style={{ marginTop: 8 }}
+                    >
+                      <View style={styles.mapTrackBtn}>
+                        <Ionicons name="map-outline" size={15} color={colors.blueDark} />
+                        <Text style={styles.mapTrackText}>查看地图轨迹</Text>
+                      </View>
+                    </Press>
+                  ) : null}
                 </>
               ) : (
                 <Text style={styles.emptyTrack}>
@@ -215,6 +234,16 @@ const styles = StyleSheet.create({
     gap: 6,
   },
   trackBtnText: { color: '#ffffff', fontSize: 13, fontWeight: '700' },
+  mapTrackBtn: {
+    height: 42,
+    borderRadius: 12,
+    backgroundColor: colors.softBlue,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 6,
+  },
+  mapTrackText: { color: colors.blueDark, fontSize: 13, fontWeight: '700' },
   root: { flex: 1, backgroundColor: colors.bg },
   card: {
     backgroundColor: colors.white,

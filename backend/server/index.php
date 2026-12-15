@@ -88,6 +88,7 @@ $routes = [
 
     ['GET', '/express/companies', 'api_express_companies'],
     ['GET', '/express/track', 'api_express_track'],
+    ['GET', '/express/map', 'api_express_map'],
 
     ['GET', '/activities', 'api_activity_list'],
     ['GET', '/activities/{id}', 'api_activity_detail'],

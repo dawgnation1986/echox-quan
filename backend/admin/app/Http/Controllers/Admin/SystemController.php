@@ -100,11 +100,27 @@ class SystemController extends Controller
             'agreement_version' => $this->configGet('agreement_version', '1'),
             'express_enabled' => $this->configGet('express_enabled', '0'),
             'express_appcode' => $this->configGet('express_appcode', ''),
+            'express_from' => $this->configGet('express_from', ''),
+            'express_prefer' => $this->configGet('express_prefer', 'auto'),
         ];
         $mirrors = json_decode($config['mirror_urls'], true);
         $mirrorText = is_array($mirrors) ? implode("\n", $mirrors) : '';
 
-        return view('admin.settings', compact('config', 'mirrorText'));
+        // 三个物流通道：主查询 / 备用查询 / 地图轨迹，额度是各套餐的总次数，已用是本项目真实调用计数
+        $expressServices = [];
+        foreach ([
+            'main' => '全球快递物流查询（主）',
+            'alt' => '全国快递物流查询（备用）',
+            'map' => '快递查询地图轨迹（快递100）',
+        ] as $key => $name) {
+            $expressServices[] = [
+                'key' => $key,
+                'name' => $name,
+                'used' => (int)$this->configGet('express_used_' . $key, '0'),
+                'quota' => (int)$this->configGet('express_quota_' . $key, '100'),
+            ];
+        }
+        return view('admin.settings', compact('config', 'mirrorText', 'expressServices'));
     }
 
     public function settingsSave(Request $request)
@@ -128,6 +144,12 @@ class SystemController extends Controller
 
         $this->configSet('express_enabled', $request->boolean('express_enabled') ? '1' : '0');
         $this->configSet('express_appcode', trim((string)$request->input('express_appcode', '')));
+        $this->configSet('express_from', mb_substr(trim((string)$request->input('express_from', '')), 0, 80));
+        $prefer = (string)$request->input('express_prefer', 'auto');
+        $this->configSet('express_prefer', in_array($prefer, ['auto', 'map', 'alt'], true) ? $prefer : 'auto');
+        foreach (['main', 'alt', 'map'] as $key) {
+            $this->configSet('express_quota_' . $key, (string)max(0, (int)$request->input('express_quota_' . $key, 100)));
+        }
         $serviceKeys = ['service_title', 'service_desc', 'service_hours', 'service_qq', 'service_wechat', 'service_link', 'service_notice'];
         foreach ($serviceKeys as $key) {
             $this->configSet($key, mb_substr(trim((string)$request->input($key, '')), 0, 200));

@@ -148,6 +148,35 @@
                     <input type="text" name="express_appcode" value="{{ $config['express_appcode'] }}" placeholder="云市场控制台复制的 AppCode">
                     <div class="hint">试用套餐只有 100 次/月，订单查询结果会缓存 30 分钟，重复点同一单不扣次数</div>
                 </div>
+                <div class="form-row">
+                    <div class="field f-xl">
+                        <label>默认发货地（地图轨迹的出发地，省市区）</label>
+                        <input type="text" name="express_from" value="{{ $config['express_from'] }}" placeholder="例如 浙江省金华市义乌市">
+                    </div>
+                    <div class="field f-md">
+                        <label>默认物流服务</label>
+                        <select name="express_prefer">
+                            <option value="auto" @selected($config['express_prefer'] === 'auto')>自动（先文字查询，地图另点）</option>
+                            <option value="map" @selected($config['express_prefer'] === 'map')>优先地图轨迹</option>
+                            <option value="alt" @selected($config['express_prefer'] === 'alt')>优先备用查询</option>
+                        </select>
+                    </div>
+                </div>
+                <div class="form-block-title" style="margin-top:6px;">已开通的物流服务与额度</div>
+                <table>
+                    <thead><tr><th>服务</th><th>已用</th><th>总额度</th><th>剩余</th></tr></thead>
+                    <tbody>
+                    @foreach ($expressServices as $svc)
+                        <tr>
+                            <td>{{ $svc['name'] }}</td>
+                            <td>{{ $svc['used'] }}</td>
+                            <td><input type="number" name="express_quota_{{ $svc['key'] }}" value="{{ $svc['quota'] }}" min="0" style="width:96px;"></td>
+                            <td>{{ max(0, $svc['quota'] - $svc['used']) }}</td>
+                        </tr>
+                    @endforeach
+                    </tbody>
+                </table>
+                <div class="hint">已用次数是本项目实际调用上游的次数（缓存命中不计数），方便对照云市场控制台的剩余用量</div>
             </div>
         </form>
 

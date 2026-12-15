@@ -678,6 +678,28 @@ export type ExpressResult = {
   cached?: boolean;
 };
 
+export type ExpressMapPoint = {
+  time: string;
+  context: string;
+  area: string;
+  status_text: string;
+  lng: number;
+  lat: number;
+};
+
+export type ExpressMapResult = {
+  no: string;
+  company_name: string;
+  state: number;
+  state_text: string;
+  trail_url: string;
+  arrival_time: string;
+  remain_time: string;
+  route: { from: string; cur: string; to: string };
+  points: ExpressMapPoint[];
+  cached?: boolean;
+};
+
 export type DrawResult = {
   prize: { id: number; index: number; name: string; kind: string; value: string; text: string };
   left_today: number;
@@ -1096,6 +1118,11 @@ export const Api = {
   notificationDetail: (id: number) => request<{ notice: NoticeItem }>(`/notifications/${id}`),
 
   expressCompanies: () => request<{ list: { code: string; name: string }[] }>('/express/companies'),
+
+  expressMap: (no: string, company = '', phone = '', from = '', to = '') =>
+    request<ExpressMapResult>(
+      `/express/map?no=${encodeURIComponent(no)}&company=${encodeURIComponent(company)}&phone=${encodeURIComponent(phone)}&from=${encodeURIComponent(from)}&to=${encodeURIComponent(to)}`,
+    ),
 
   expressTrack: (no: string, company = '', phone = '') =>
     request<ExpressResult>(

@@ -383,8 +383,216 @@ function api_express_track(): void
         express_cache_put($no, $cacheKeyCompany, false, ['error' => $res['error']]);
         json_fail((string)$res['error']);
     }
+    express_bump_used(($res['ok']['channel'] ?? 'main') === 'alt' ? 'alt' : 'main');
     $payload = $res['ok'];
     express_cache_put($no, $cacheKeyCompany, true, $payload);
+    $payload['cached'] = false;
+    json_ok($payload);
+}
+
+/**
+ * 地图轨迹通道：阿里云市场 cmapi00072196（快递100 地图轨迹）
+ * POST https://kd100api.kuaidi100.com/maptrack/query
+ * body: {com, num, phone?, from, to, resultv2:"5", show:"0"}
+ * 返回带经纬度的节点（areaCenter "lng,lat"）以及现成的地图页面 trailUrl。
+ */
+
+/** 主通道编码 → 快递100 编码（小写） */
+function express_kd100_code(string $code): string
+{
+    $map = [
+        'SF' => 'shunfeng', 'ZTO' => 'zhongtong', 'YTO' => 'yuantong', 'STO' => 'shentong',
+        'YD' => 'yunda', 'HTKY' => 'huitongkuaidi', 'JITU' => 'jtexpress', 'EMS' => 'ems',
+        'YZPY' => 'youzhengguonei', 'JD' => 'jd', 'DBL' => 'debangwuliu', 'FWSY' => 'fengwang',
+        'UC' => 'yousu', 'TTKDEX' => 'tiantian', 'ZJS' => 'zhaijisong',
+    ];
+    $c = strtoupper(trim($code));
+    if ($c === '') {
+        return '';
+    }
+    return $map[$c] ?? strtolower($code);
+}
+
+/** 快递100 状态（0在途 1揽收 2疑难 3签收 4退签 5派件 8清关 14拒签）→ 本项目 1..6 */
+function express_state_from_kd100(int $state): int
+{
+    $map = [1 => 1, 0 => 2, 5 => 2, 8 => 2, 3 => 3, 2 => 5, 4 => 6, 14 => 6];
+    return $map[$state] ?? 0;
+}
+
+function express_map_query(string $no, string $com, string $phone, string $from, string $to): array
+{
+    $appcode = trim(app_config('express_appcode', ''));
+    if ($appcode === '') {
+        return ['error' => '物流查询还没配置 AppCode'];
+    }
+    $kdCom = express_kd100_code($com);
+    if ($kdCom === '') {
+        return ['error' => '地图轨迹需要先知道是哪家快递，请选择快递公司'];
+    }
+    $from = trim($from) !== '' ? trim($from) : trim(app_config('express_from', ''));
+    $to = trim($to);
+    if ($from === '' || $to === '') {
+        return ['error' => '地图轨迹需要出发地和目的地（可在后台「更新与镜像」里设置默认发货地）'];
+    }
+    $body = ['com' => $kdCom, 'num' => $no, 'from' => $from, 'to' => $to, 'resultv2' => '5', 'show' => '0', 'order' => 'desc'];
+    if ($phone !== '') {
+        $body['phone'] = $phone;
+    }
+
+    $ch = curl_init('https://kd100api.kuaidi100.com/maptrack/query');
+    curl_setopt_array($ch, [
+        CURLOPT_RETURNTRANSFER => true,
+        CURLOPT_TIMEOUT => 15,
+        CURLOPT_POST => true,
+        CURLOPT_POSTFIELDS => json_encode($body, JSON_UNESCAPED_UNICODE),
+        CURLOPT_HTTPHEADER => ['Content-Type: application/json', 'Authorization: APPCODE ' . $appcode],
+        CURLOPT_SSL_VERIFYPEER => false,
+        CURLOPT_SSL_VERIFYHOST => 0,
+        CURLOPT_USERAGENT => 'Echox/1.0',
+    ]);
+    $raw = curl_exec($ch);
+    $status = (int)curl_getinfo($ch, CURLINFO_HTTP_CODE);
+    curl_close($ch);
+    if ($raw === false) {
+        return ['error' => '地图轨迹接口连不上，稍后再试'];
+    }
+    if ($status !== 200) {
+        $hint = $status === 403 ? '（地图套餐用量可能用完了）' : '';
+        return ['error' => '地图轨迹接口返回 ' . $status . $hint];
+    }
+    $json = json_decode((string)$raw, true);
+    if (!is_array($json)) {
+        return ['error' => '地图轨迹接口返回的内容看不懂'];
+    }
+    if ((string)($json['status'] ?? '') !== '200' || (string)($json['message'] ?? '') !== 'ok') {
+        return ['error' => '地图轨迹查询失败：' . (string)($json['message'] ?? '未知原因')];
+    }
+
+    $points = [];
+    foreach ((array)($json['data'] ?? []) as $one) {
+        $center = trim((string)($one['areaCenter'] ?? ''));
+        $lng = 0.0;
+        $lat = 0.0;
+        if (preg_match('/^(-?[\d.]+),(-?[\d.]+)$/', $center, $m)) {
+            $lng = (float)$m[1];
+            $lat = (float)$m[2];
+        }
+        $points[] = [
+            'time' => (string)($one['ftime'] ?? $one['time'] ?? ''),
+            'context' => (string)($one['context'] ?? ''),
+            'area' => (string)($one['areaName'] ?? $one['location'] ?? ''),
+            'status_text' => (string)($one['status'] ?? ''),
+            'lng' => $lng,
+            'lat' => $lat,
+        ];
+    }
+    // resultv2=5 时 state 可能是 300+ 的高级状态码，基础状态靠 ischeck 兜底
+    $ischeck = (string)($json['ischeck'] ?? '0');
+    $rawState = (int)($json['state'] ?? 0);
+    $state = $rawState >= 100 ? 0 : express_state_from_kd100($rawState);
+    if ($ischeck === '1') {
+        $state = 3;
+    } elseif ($state === 0) {
+        $state = $rawState === 1 ? 1 : 2;
+    }
+    $firstStatus = trim((string)($json['data'][0]['status'] ?? ''));
+    $stateText = $firstStatus !== '' ? $firstStatus : express_state_text($state);
+    $route = (array)($json['routeInfo'] ?? []);
+    return ['ok' => [
+        'no' => (string)($json['nu'] ?? $no),
+        'company' => $com,
+        'company_name' => express_company_name($com),
+        'logo' => '',
+        'website' => '',
+        'phone' => '',
+        'state' => $state,
+        'state_text' => $stateText,
+        'courier' => '',
+        'courier_phone' => '',
+        'take_time' => (string)($json['totalTime'] ?? ''),
+        'updated_at' => $points[0]['time'] ?? '',
+        'traces' => array_map(fn($p) => ['time' => $p['time'], 'station' => $p['context']], $points),
+        'trail_url' => (string)($json['trailUrl'] ?? ''),
+        'arrival_time' => (string)($json['arrivalTime'] ?? ''),
+        'remain_time' => (string)($json['remainTime'] ?? ''),
+        'route' => [
+            'from' => (string)($route['from']['name'] ?? ''),
+            'cur' => (string)($route['cur']['name'] ?? ''),
+            'to' => (string)($route['to']['name'] ?? ''),
+        ],
+        'points' => $points,
+        'channel' => 'map',
+    ]];
+}
+
+/** 已知编码对应的中文名，给地图接口兜底用 */
+function express_company_name(string $code): string
+{
+    foreach (express_companies() as $one) {
+        if ($one['code'] === strtoupper($code)) {
+            return $one['name'];
+        }
+    }
+    return strtoupper($code);
+}
+
+/** 本地统计各通道的真实调用次数（缓存命中不计数），给后台看额度用 */
+function express_bump_used(string $channel): void
+{
+    static $done = [];
+    if (isset($done[$channel])) {
+        return;
+    }
+    $done[$channel] = true;
+    $key = 'express_used_' . $channel;
+    try {
+        $cur = (int)app_config($key, '0');
+        db()->prepare('INSERT INTO app_config (k, v, updated_at) VALUES (?, ?, NOW())
+            ON DUPLICATE KEY UPDATE v = VALUES(v), updated_at = NOW()')->execute([$key, (string)($cur + 1)]);
+    } catch (Throwable $e) {
+        // 统计失败不影响查询
+    }
+}
+
+/**
+ * 地图轨迹查询：GET /api/express/map?no=&company=&phone=&from=&to=
+ * from/to 是省市区文本；from 不传时用后台配置的发货地。
+ */
+function api_express_map(): void
+{
+    express_allow();
+    if (app_config('express_enabled', '0') !== '1') {
+        json_fail('物流查询暂未开启');
+    }
+    $no = preg_replace('/\s+/', '', (string)input('no'));
+    $company = express_code((string)input('company'));
+    $phone = preg_replace('/\D+/', '', (string)input('phone'));
+    $phone4 = strlen($phone) >= 4 ? substr($phone, -4) : $phone;
+    $from = trim((string)input('from'));
+    $to = trim((string)input('to'));
+    if ($no === '' || !preg_match('/^[A-Za-z0-9-]{6,32}$/', $no)) {
+        json_fail('请输入正确的运单号');
+    }
+
+    $cacheKey = 'map' . ($company !== '' ? (':' . $company) : '');
+    $cached = express_cache_get($no, $cacheKey);
+    if ($cached !== null) {
+        if (isset($cached['error'])) {
+            json_fail((string)$cached['error']);
+        }
+        $cached['cached'] = true;
+        json_ok($cached);
+    }
+
+    $res = express_map_query($no, $company, $phone4, $from, $to);
+    if (isset($res['error'])) {
+        express_cache_put($no, $cacheKey, false, ['error' => $res['error']]);
+        json_fail((string)$res['error']);
+    }
+    express_bump_used('map');
+    $payload = $res['ok'];
+    express_cache_put($no, $cacheKey, true, $payload);
     $payload['cached'] = false;
     json_ok($payload);
 }
