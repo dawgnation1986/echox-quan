@@ -28,6 +28,8 @@ import { LegalScreen } from './screens/LegalScreen';
 import { LoginScreen, RegisterScreen } from './screens/AuthScreens';
 import { MySourcesScreen } from './screens/MySourcesScreen';
 import { ActivityDetailScreen } from './screens/ActivityDetailScreen';
+import { ActivityRecordsScreen } from './screens/ActivityRecordsScreen';
+import { InviteScreen } from './screens/InviteScreen';
 import { ExpressScreen } from './screens/ExpressScreen';
 import { ActivityScreen } from './screens/ActivityScreen';
 import { AdminPanelScreen } from './screens/AdminPanelScreen';
@@ -83,6 +85,8 @@ export type RootStackParamList = {
   AdminPanel: undefined;
   Activities: undefined;
   ActivityDetail: { id: number };
+  ActivityRecords: undefined;
+  Invite: undefined;
   Express: { no?: string; company?: string; phone?: string; from?: string; to?: string } | undefined;
   EditProfile: undefined;
   UserProfile: { id: number };
@@ -277,6 +281,8 @@ export function AppNavigator() {
         <Stack.Screen name="AdminPanel" component={AdminPanelScreen} />
         <Stack.Screen name="Activities" component={ActivityScreen} />
         <Stack.Screen name="ActivityDetail" component={ActivityDetailScreen} />
+        <Stack.Screen name="ActivityRecords" component={ActivityRecordsScreen} />
+        <Stack.Screen name="Invite" component={InviteScreen} />
         <Stack.Screen name="Express" component={ExpressScreen} />
         <Stack.Screen name="EditProfile" component={EditProfileScreen} />
         <Stack.Screen name="UserProfile" component={UserProfileScreen} />

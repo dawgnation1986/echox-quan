@@ -37,6 +37,74 @@ class DashboardController extends Controller
             ->get();
         $recentLogs = DB::table('admin_logs')->orderByDesc('id')->limit(8)->get();
 
-        return view('admin.dashboard', compact('stats', 'recentUsers', 'recentSources', 'recentLogs'));
+        // 近 7 日趋势：新增用户、充值金额
+        $labels = [];
+        $start = date('Y-m-d', strtotime('-6 days'));
+        for ($i = 6; $i >= 0; $i--) {
+            $day = date('Y-m-d', strtotime("-{$i} days"));
+            $labels[$day] = date('m/d', strtotime($day));
+        }
+        $userMap = DB::table('users')
+            ->where('created_at', '>=', $start . ' 00:00:00')
+            ->selectRaw('DATE(created_at) AS d, COUNT(*) AS c')
+            ->groupBy('d')
+            ->pluck('c', 'd')
+            ->all();
+        $rechargeMap = DB::table('recharge_orders')
+            ->where('status', 1)
+            ->whereRaw('COALESCE(paid_at, created_at) >= ?', [$start . ' 00:00:00'])
+            ->selectRaw('DATE(COALESCE(paid_at, created_at)) AS d, COALESCE(SUM(amount),0) AS s')
+            ->groupBy('d')
+            ->pluck('s', 'd')
+            ->all();
+
+        $trendUsers = [];
+        $trendRecharge = [];
+        $maxUsers = 0;
+        $maxRecharge = 0.0;
+        foreach ($labels as $day => $label) {
+            $uc = (int)($userMap[$day] ?? 0);
+            $rs = (float)($rechargeMap[$day] ?? 0);
+            $maxUsers = max($maxUsers, $uc);
+            $maxRecharge = max($maxRecharge, $rs);
+            $trendUsers[] = ['label' => $label, 'count' => $uc, 'bucket' => 0];
+            $trendRecharge[] = ['label' => $label, 'amount' => $rs, 'bucket' => 0];
+        }
+        foreach ($trendUsers as &$row) {
+            $row['bucket'] = $maxUsers > 0 ? (int)(round($row['count'] / $maxUsers * 20) * 5) : 0;
+        }
+        unset($row);
+        foreach ($trendRecharge as &$row) {
+            $row['bucket'] = $maxRecharge > 0 ? (int)(round($row['amount'] / $maxRecharge * 20) * 5) : 0;
+            $row['text'] = rtrim(rtrim(number_format($row['amount'], 2, '.', ''), '0'), '.');
+        }
+        unset($row);
+        $sumUsers = array_sum(array_column($trendUsers, 'count'));
+        $sumRecharge = array_sum(array_column($trendRecharge, 'amount'));
+
+        // 热门源码排行：按下载量，其次浏览量
+        $hotSources = DB::table('sources')
+            ->where('status', 1)
+            ->orderByDesc('download_count')
+            ->orderByDesc('view_count')
+            ->limit(5)
+            ->get(['id', 'title', 'download_count', 'view_count']);
+        $hotMax = 0;
+        foreach ($hotSources as $row) {
+            $hotMax = max($hotMax, (int)$row->download_count);
+        }
+
+        return view('admin.dashboard', compact(
+            'stats',
+            'recentUsers',
+            'recentSources',
+            'recentLogs',
+            'trendUsers',
+            'trendRecharge',
+            'sumUsers',
+            'sumRecharge',
+            'hotSources',
+            'hotMax'
+        ));
     }
 }

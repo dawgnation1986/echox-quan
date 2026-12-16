@@ -81,6 +81,7 @@ export function RegisterScreen() {
   const [nickname, setNickname] = useState('');
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
+  const [invite, setInvite] = useState('');
   const [code, setCode] = useState('');
   const [captcha, setCaptcha] = useState<{ key: string; image: string } | null>(null);
   const [loading, setLoading] = useState(false);
@@ -99,6 +100,18 @@ export function RegisterScreen() {
     refreshCaptcha();
   }, [refreshCaptcha]);
 
+  // 网页版邀请链接带 ?invite=CODE，打开注册页时自动填进邀请码
+  useEffect(() => {
+    if (Platform.OS !== 'web') return;
+    try {
+      const search = (globalThis as any).location?.search || '';
+      const codeParam = new URLSearchParams(search).get('invite');
+      if (codeParam) setInvite(codeParam.trim().toUpperCase());
+    } catch {
+      // 取不到链接参数就手填
+    }
+  }, []);
+
   const submit = async () => {
     if (!/^[a-zA-Z][a-zA-Z0-9_]{2,15}$/.test(username.trim())) {
       return toast.show('用户名需 3-16 位，字母开头');
@@ -114,6 +127,7 @@ export function RegisterScreen() {
         password,
         email: email.trim(),
         nickname: nickname.trim(),
+        invite_code: invite.trim().toUpperCase(),
         captcha_key: captcha.key,
         captcha_code: code.trim(),
       });
@@ -157,6 +171,13 @@ export function RegisterScreen() {
                 keyboardType="email-address"
               />
               <Field label="密码" value={password} onChangeText={setPassword} placeholder="至少 6 位" secure />
+              <Field
+                label="邀请码（选填）"
+                value={invite}
+                onChangeText={setInvite}
+                placeholder="填好友邀请码，双方都得回生点"
+                maxLength={12}
+              />
               <Field
                 label="图形验证码"
                 value={code}

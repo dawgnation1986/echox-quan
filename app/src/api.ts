@@ -662,6 +662,29 @@ export type Activity = {
   winners?: { name: string; avatar: string; prize: string; at: string }[];
 };
 
+export type ActivityRecord = {
+  id: number;
+  activity_id: number;
+  activity_title: string;
+  activity_kind: string;
+  prize_name: string;
+  kind: string;
+  value: number;
+  value_text: string;
+  is_win: boolean;
+  created_at: string;
+};
+
+export type InviteInfo = {
+  enabled: boolean;
+  code: string;
+  link: string;
+  reward_inviter: number;
+  reward_invitee: number;
+  invited_count: number;
+  earned: number;
+};
+
 export type ExpressTrace = { time: string; station: string };
 
 export type ExpressResult = {
@@ -866,6 +889,7 @@ export const Api = {
     password: string;
     email?: string;
     nickname?: string;
+    invite_code?: string;
     captcha_key: string;
     captcha_code: string;
   }) => request<{ token: string; user: User }>('/auth/register', { method: 'POST', body: payload }),
@@ -875,7 +899,9 @@ export const Api = {
 
   logout: () => request('/auth/logout', { method: 'POST' }),
 
-  me: () => request<{ user: User; stats: Stats }>('/me'),
+  me: () => request<{ user: User; stats: Stats; signin_week_bonus?: number }>('/me'),
+
+  inviteInfo: () => request<InviteInfo>('/invite/info'),
 
   updateMe: (payload: { nickname?: string; bio?: string }) =>
     request<{ user: User }>('/me/update', { method: 'POST', body: payload }),
@@ -887,7 +913,9 @@ export const Api = {
     request('/me/password', { method: 'POST', body: { old_password, new_password } }),
 
   signin: () =>
-    request<{ coin: number; vip_bonus: number; streak: number; user: User }>('/me/signin', { method: 'POST' }),
+    request<{ coin: number; vip_bonus: number; week_bonus?: number; streak: number; user: User }>('/me/signin', {
+      method: 'POST',
+    }),
 
   vip: () => request<VipInfo>('/vip'),
 
@@ -1143,6 +1171,8 @@ export const Api = {
   activities: () => request<{ list: Activity[] }>('/activities'),
 
   activityDetail: (id: number) => request<{ activity: Activity }>(`/activities/${id}`),
+
+  activityRecords: () => request<{ list: ActivityRecord[]; total: number }>('/activities/records'),
 
   activityDraw: (id: number) => request<DrawResult>(`/activities/${id}/draw`, { method: 'POST' }),
 

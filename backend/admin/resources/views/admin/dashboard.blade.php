@@ -37,6 +37,62 @@
         </div>
     </div>
 
+    <div class="dash-charts">
+        <div class="card dash-chart">
+            <div class="card-head">
+                <h2>近 7 日新增用户</h2>
+                <span class="hint">共 {{ $sumUsers }} 人</span>
+            </div>
+            <div class="dash-bars">
+                @foreach ($trendUsers as $d)
+                    <div class="dash-col">
+                        <div class="dash-num">{{ $d['count'] }}</div>
+                        <div class="dash-track">
+                            <div class="dash-fill dash-h{{ $d['bucket'] }}"></div>
+                        </div>
+                        <div class="dash-day">{{ $d['label'] }}</div>
+                    </div>
+                @endforeach
+            </div>
+        </div>
+
+        <div class="card dash-chart">
+            <div class="card-head">
+                <h2>近 7 日充值金额</h2>
+                <span class="hint">共 ￥{{ rtrim(rtrim(number_format($sumRecharge, 2, '.', ''), '0'), '.') }}</span>
+            </div>
+            <div class="dash-bars recharge">
+                @foreach ($trendRecharge as $d)
+                    <div class="dash-col">
+                        <div class="dash-num">{{ $d['text'] }}</div>
+                        <div class="dash-track">
+                            <div class="dash-fill dash-h{{ $d['bucket'] }}"></div>
+                        </div>
+                        <div class="dash-day">{{ $d['label'] }}</div>
+                    </div>
+                @endforeach
+            </div>
+        </div>
+
+        <div class="card dash-chart">
+            <div class="card-head">
+                <h2>热门源码排行</h2>
+                <span class="hint">按下载量</span>
+            </div>
+            <div class="dash-hot">
+                @forelse ($hotSources as $index => $row)
+                    <a class="dash-hot-row" href="/admin/sources?q={{ $row->id }}">
+                        <span class="dash-rank {{ $index < 3 ? 'top' : '' }}">{{ $index + 1 }}</span>
+                        <span class="dash-hot-name">{{ $row->title }}</span>
+                        <span class="dash-hot-meta">{{ (int)$row->download_count }} 下载 · {{ (int)$row->view_count }} 浏览</span>
+                    </a>
+                @empty
+                    <div class="empty">还没有上架源码</div>
+                @endforelse
+            </div>
+        </div>
+    </div>
+
     <div class="detail-grid">
         <div>
             <div class="card">

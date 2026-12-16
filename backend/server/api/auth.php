@@ -57,6 +57,7 @@ function api_register(): void
     $email = (string)input('email');
     $password = (string)input('password');
     $nickname = (string)input('nickname');
+    $inviteInput = strtoupper(trim((string)input('invite_code')));
 
     if (!preg_match('/^[a-zA-Z][a-zA-Z0-9_]{2,15}$/', $username)) {
         json_fail('用户名需 3-16 位，字母开头，仅含字母数字下划线');
@@ -75,21 +76,72 @@ function api_register(): void
     if ($exists->fetch()) {
         json_fail('用户名或邮箱已被注册');
     }
+    // 填了邀请码就必须是有效账号的码，避免用户填错了还以为绑上了
+    $inviter = null;
+    if ($inviteInput !== '') {
+        $iq = db()->prepare('SELECT * FROM users WHERE invite_code = ? AND status = 1 LIMIT 1');
+        $iq->execute([$inviteInput]);
+        $inviter = $iq->fetch() ?: null;
+        if (!$inviter) {
+            json_fail('邀请码不正确，请检查后重试');
+        }
+    }
     // 站里还没有超管时，这个新注册的账号就是超管
     $hasSuper = (int)db()->query("SELECT COUNT(*) FROM users WHERE role = 'super'")->fetchColumn() > 0;
     $role = $hasSuper ? 'user' : 'super';
+    $inviteCode = invite_generate_code();
     $stmt = db()->prepare(
-        'INSERT INTO users (username, email, password, nickname, avatar, bio, coin, heat, role, created_at)
-         VALUES (?, ?, ?, ?, "", "这个人很懒，还没有留下简介", 100, 10, ?, NOW())'
+        'INSERT INTO users (username, email, password, nickname, avatar, bio, coin, heat, role, invite_code, invited_by, created_at)
+         VALUES (?, ?, ?, ?, "", "这个人很懒，还没有留下简介", 100, 10, ?, ?, ?, NOW())'
     );
-    $stmt->execute([$username, $email, password_hash($password, PASSWORD_DEFAULT), $nickname !== '' ? mb_substr($nickname, 0, 20) : $username, $role]);
+    $stmt->execute([
+        $username,
+        $email,
+        password_hash($password, PASSWORD_DEFAULT),
+        $nickname !== '' ? mb_substr($nickname, 0, 20) : $username,
+        $role,
+        $inviteCode,
+        $inviter ? (int)$inviter['id'] : 0,
+    ]);
     $userId = (int)db()->lastInsertId();
+
+    // 邀请奖励：拉新和被邀请的双方都加回生点，各记一条流水
+    $inviteeReward = 0;
+    if ($inviter && app_config('invite_enabled', '1') === '1') {
+        $inviterReward = max(0, (int)app_config('invite_reward_inviter', '20'));
+        $inviteeReward = max(0, (int)app_config('invite_reward_invitee', '20'));
+        if ($inviterReward > 0) {
+            db()->prepare('UPDATE users SET coin = coin + ? WHERE id = ?')->execute([$inviterReward, (int)$inviter['id']]);
+            coin_log(
+                (int)$inviter['id'],
+                'invite',
+                '邀请好友奖励 · ' . $username,
+                $inviterReward,
+                (int)$inviter['coin'] + $inviterReward
+            );
+        }
+        if ($inviteeReward > 0) {
+            db()->prepare('UPDATE users SET coin = coin + ? WHERE id = ?')->execute([$inviteeReward, $userId]);
+            coin_log(
+                $userId,
+                'invite',
+                '接受邀请奖励 · 来自 ' . ($inviter['nickname'] ?: $inviter['username']),
+                $inviteeReward,
+                100 + $inviteeReward
+            );
+        }
+    }
+
     vip_mark_login($userId);
     $user = db()->query("SELECT * FROM users WHERE id = $userId")->fetch();
+    $msg = '注册成功，已赠送 100 回生点';
+    if ($inviter && $inviteeReward > 0) {
+        $msg .= '，邀请奖励再 +' . $inviteeReward . ' 回生点';
+    }
     json_ok([
         'token' => issue_token($userId),
         'user' => user_self($user),
-    ], '注册成功，已赠送 100 回生点');
+    ], $msg);
 }
 
 function api_login(): void

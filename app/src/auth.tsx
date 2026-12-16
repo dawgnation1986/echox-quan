@@ -8,6 +8,7 @@ type RegisterPayload = {
   password: string;
   email?: string;
   nickname?: string;
+  invite_code?: string;
   captcha_key: string;
   captcha_code: string;
 };

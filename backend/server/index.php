@@ -79,6 +79,7 @@ $routes = [
 
     ['GET', '/me', 'api_me'],
     ['PUT', '/me', 'api_me_update'],
+    ['GET', '/invite/info', 'api_invite_info'],
     ['POST', '/me/update', 'api_me_update'],
     ['POST', '/me/avatar', 'api_me_avatar'],
     ['POST', '/me/password', 'api_me_password'],
@@ -92,6 +93,7 @@ $routes = [
     ['GET', '/express/map', 'api_express_map'],
 
     ['GET', '/activities', 'api_activity_list'],
+    ['GET', '/activities/records', 'api_activity_records'],
     ['GET', '/activities/{id}', 'api_activity_detail'],
     ['POST', '/activities/{id}/draw', 'api_activity_draw'],
 

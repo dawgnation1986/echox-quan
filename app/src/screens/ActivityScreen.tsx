@@ -72,6 +72,30 @@ export function ActivityScreen() {
           />
         }
       >
+        <Press onPress={() => navigation.navigate('ActivityRecords')}>
+          <View
+            style={[
+              styles.recordEntry,
+              {
+                backgroundColor: t.card,
+                borderColor: t.line,
+                borderRadius: t.radius.card,
+                borderWidth: soft ? 0 : StyleSheet.hairlineWidth,
+              },
+              soft ? t.cardShadow : null,
+            ]}
+          >
+            <View style={[styles.iconWrap, { backgroundColor: '#fef3c7' }]}>
+              <Ionicons name="gift-outline" size={20} color="#b45309" />
+            </View>
+            <View style={{ flex: 1 }}>
+              <Text style={[styles.title, { color: t.text }]}>我的奖品 / 抽奖记录</Text>
+              <Text style={[styles.sub, { color: t.muted }]}>看看中过什么，参与过的抽奖都在里面</Text>
+            </View>
+            <Ionicons name="chevron-forward" size={16} color={t.faint} />
+          </View>
+        </Press>
+
         {loading ? (
           <Loader text="加载活动" />
         ) : list.length === 0 ? (
@@ -141,6 +165,7 @@ export function ActivityScreen() {
 
 const styles = StyleSheet.create({
   root: { flex: 1, backgroundColor: colors.bg },
+  recordEntry: { flexDirection: 'row', alignItems: 'center', gap: 12, padding: 14, marginBottom: 14 },
   card: { flexDirection: 'row', alignItems: 'center', gap: 12, padding: 14 },
   iconWrap: { width: 42, height: 42, borderRadius: 13, alignItems: 'center', justifyContent: 'center' },
   titleRow: { flexDirection: 'row', alignItems: 'center', gap: 6 },

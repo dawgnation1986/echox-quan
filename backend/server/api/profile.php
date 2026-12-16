@@ -3,6 +3,69 @@
  * 个人中心
  */
 
+/** 连续签到每满 7 天的额外奖励回生点 */
+function signin_week_bonus(): int
+{
+    return max(0, (int)app_config('signin_week_bonus', '50'));
+}
+
+function invite_generate_code(): string
+{
+    $chars = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
+    for ($try = 0; $try < 20; $try++) {
+        $code = '';
+        for ($i = 0; $i < 6; $i++) {
+            $code .= $chars[random_int(0, strlen($chars) - 1)];
+        }
+        $stmt = db()->prepare('SELECT id FROM users WHERE invite_code = ? LIMIT 1');
+        $stmt->execute([$code]);
+        if (!$stmt->fetch()) {
+            return $code;
+        }
+    }
+    return strtoupper(substr(bin2hex(random_bytes(4)), 0, 8));
+}
+
+/** 取用户的邀请码，旧账号首次用到时补一个 */
+function invite_ensure_code(array $user): string
+{
+    $code = strtoupper(trim((string)($user['invite_code'] ?? '')));
+    if ($code !== '') {
+        return $code;
+    }
+    $code = invite_generate_code();
+    db()->prepare('UPDATE users SET invite_code = ? WHERE id = ? AND invite_code = ""')
+        ->execute([$code, (int)$user['id']]);
+    return $code;
+}
+
+function api_invite_info(): void
+{
+    $user = require_user();
+    $uid = (int)$user['id'];
+    $code = invite_ensure_code($user);
+    $stmt = db()->prepare('SELECT COUNT(*) AS c FROM users WHERE invited_by = ?');
+    $stmt->execute([$uid]);
+    $invited = (int)($stmt->fetch()['c'] ?? 0);
+    $earned = 0;
+    try {
+        $stmt = db()->prepare('SELECT COALESCE(SUM(amount),0) AS s FROM coin_logs WHERE user_id = ? AND type = "invite"');
+        $stmt->execute([$uid]);
+        $earned = (int)($stmt->fetch()['s'] ?? 0);
+    } catch (Throwable $ex) {
+        $earned = 0;
+    }
+    json_ok([
+        'enabled' => app_config('invite_enabled', '1') === '1',
+        'code' => $code,
+        'link' => rtrim(base_url(), '/') . '/web.html?invite=' . $code,
+        'reward_inviter' => max(0, (int)app_config('invite_reward_inviter', '20')),
+        'reward_invitee' => max(0, (int)app_config('invite_reward_invitee', '20')),
+        'invited_count' => $invited,
+        'earned' => $earned,
+    ]);
+}
+
 function api_me(): void
 {
     $user = require_user();
@@ -33,6 +96,7 @@ function api_me(): void
             'following' => $stat('SELECT COUNT(*) AS c FROM follows WHERE user_id = ?'),
             'fans' => $stat('SELECT COUNT(*) AS c FROM follows WHERE target_id = ?'),
         ],
+        'signin_week_bonus' => signin_week_bonus(),
     ]);
 }
 
@@ -131,24 +195,35 @@ function api_me_signin(): void
     $yesterday = date('Y-m-d', strtotime('-1 day'));
     $streak = ($user['last_signin'] ?? '') === $yesterday ? ((int)$user['sign_streak'] + 1) : 1;
     $vipBonus = vip_signin_bonus((int)($user['vip_level'] ?? 0));
-    $coin = 5 + min($streak, 10) + $vipBonus;
+    $weekBonus = ($streak % 7 === 0) ? signin_week_bonus() : 0;
+    $coin = 5 + min($streak, 10) + $vipBonus + $weekBonus;
     db()->prepare('UPDATE users SET last_signin = ?, sign_streak = ?, coin = coin + ?, heat = heat + 2 WHERE id = ?')
         ->execute([$today, $streak, $coin, (int)$user['id']]);
     coin_log(
         (int)$user['id'],
         'signin',
-        '每日签到 · 连续 ' . $streak . ' 天' . ($vipBonus > 0 ? ' · VIP 加成 +' . $vipBonus : ''),
+        '每日签到 · 连续 ' . $streak . ' 天'
+            . ($vipBonus > 0 ? ' · VIP 加成 +' . $vipBonus : '')
+            . ($weekBonus > 0 ? ' · 连签 7 天奖励 +' . $weekBonus : ''),
         $coin,
         (int)$user['coin'] + $coin
     );
     $stmt = db()->prepare('SELECT * FROM users WHERE id = ?');
     $stmt->execute([(int)$user['id']]);
+    $parts = [];
+    if ($vipBonus > 0) {
+        $parts[] = 'VIP 加成 +' . $vipBonus;
+    }
+    if ($weekBonus > 0) {
+        $parts[] = '连签 7 天额外 +' . $weekBonus;
+    }
     json_ok([
         'coin' => $coin,
         'vip_bonus' => $vipBonus,
+        'week_bonus' => $weekBonus,
         'streak' => $streak,
         'user' => user_self($stmt->fetch()),
-    ], '签到成功，获得 ' . $coin . ' 回生点' . ($vipBonus > 0 ? '（VIP 加成 +' . $vipBonus . '）' : ''));
+    ], '签到成功，获得 ' . $coin . ' 回生点' . ($parts ? '（' . implode('，', $parts) . '）' : ''));
 }
 
 function api_me_sources(): void

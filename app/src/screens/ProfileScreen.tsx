@@ -23,6 +23,7 @@ const menuGroups: { title: string; items: { key: string; label: string; icon: Ic
     items: [
       { key: 'Vip', label: '会员中心', icon: 'diamond-outline' },
       { key: 'EditProfile', label: '个人中心', icon: 'person-outline' },
+      { key: 'Invite', label: '邀请好友', icon: 'person-add-outline' },
       { key: 'MySources', label: '我的源码', icon: 'cube-outline' },
       { key: 'myhome', label: '我的主页', icon: 'globe-outline' },
       { key: 'Follows', label: '关注与粉丝', icon: 'people-outline' },
@@ -70,6 +71,7 @@ export function ProfileScreen() {
   const [updateInfo, setUpdateInfo] = useState<AppVersion | null>(null);
   const [query, setQuery] = useState('');
   const [couponCount, setCouponCount] = useState(0);
+  const [weekBonus, setWeekBonus] = useState(50);
 
   const groups = useMemo(() => {
     const staff = !!user && (user.role === 'admin' || user.role === 'super' || user.role === 'service');
@@ -107,6 +109,7 @@ export function ProfileScreen() {
         .then((data) => {
           if (!alive) return;
           setStats(data.stats);
+          setWeekBonus(Number(data.signin_week_bonus ?? 50));
           applyUser(data.user);
         })
         .catch(() => undefined);
@@ -128,7 +131,11 @@ export function ProfileScreen() {
     try {
       const data = await Api.signin();
       applyUser(data.user);
-      toast.show(`签到成功，获得 ${data.coin} 回生点`);
+      toast.show(
+        data.week_bonus && data.week_bonus > 0
+          ? `签到成功，获得 ${data.coin} 回生点（含连签 7 天额外 +${data.week_bonus}）`
+          : `签到成功，获得 ${data.coin} 回生点`,
+      );
     } catch (error) {
       toast.show(error instanceof ApiError ? error.message : '签到失败');
     } finally {
@@ -186,6 +193,9 @@ export function ProfileScreen() {
     { label: '下载', value: stats?.downloads ?? 0, route: 'Downloads' },
     { label: '热度', value: user?.heat ?? 0, route: 'Rank' },
   ];
+
+  const streak = user?.sign_streak ?? 0;
+  const signDone = user?.signed_today ? (streak > 0 ? ((streak - 1) % 7) + 1 : 1) : streak % 7;
 
   return (
     <View style={[styles.root, { backgroundColor: t.bg }]}>
@@ -301,57 +311,110 @@ export function ProfileScreen() {
           <FadeIn delay={60}>
             <Press onPress={() => navigation.navigate('Coin')}>
               <View style={[styles.coinCard, cardChrome, soft ? t.cardShadow : null]}>
-                <View style={{ flex: 1 }}>
-                  <View style={styles.coinHead}>
-                    <Text style={[styles.coinLabel, { color: t.muted }]}>我的钱包</Text>
-                    <Ionicons name="chevron-forward" size={13} color={t.faint} />
-                  </View>
-                  <View style={styles.coinValueRow}>
-                    <Text style={[styles.coinValue, { color: t.text }]}>
-                      ￥{Number(user.balance ?? 0).toFixed(2)}
-                    </Text>
-                    <Text style={[styles.coinSecondary, { color: t.muted }]}>
-                      {formatCount(user.coin)} 回生点
-                    </Text>
-                  </View>
-                  <Text style={[styles.coinHint, { color: t.faint }]}>
-                    {user.signed_today
-                      ? `已连续签到 ${user.sign_streak ?? 1} 天`
-                      : '余额可购内容，回生点可签到获得'}
-                  </Text>
-                </View>
-                <View style={styles.coinActions}>
-                  <Press onPress={() => navigation.navigate('Recharge')}>
-                    <View
-                      style={[
-                        styles.rechargeBtn,
-                        { backgroundColor: soft ? t.sunken : '#eef4ff', borderRadius: t.radius.control },
-                      ]}
-                    >
-                      <Text style={[styles.rechargeText, { color: t.accent }]}>充值</Text>
+                <View style={styles.coinRow}>
+                  <View style={{ flex: 1 }}>
+                    <View style={styles.coinHead}>
+                      <Text style={[styles.coinLabel, { color: t.muted }]}>我的钱包</Text>
+                      <Ionicons name="chevron-forward" size={13} color={t.faint} />
                     </View>
-                  </Press>
-                  <Press onPress={signin} disabled={signing || user.signed_today}>
-                    <View
-                      style={[
-                        styles.signBtn,
-                        {
-                          backgroundColor: user.signed_today ? t.sunken : t.accent,
-                          borderRadius: t.radius.control,
-                        },
-                        !user.signed_today && soft ? t.floatShadow : null,
-                      ]}
-                    >
-                      <Text
-                        style={[
-                          styles.signText,
-                          { color: user.signed_today ? t.faint : colors.white },
-                        ]}
-                      >
-                        {user.signed_today ? '已签到' : '签到'}
+                    <View style={styles.coinValueRow}>
+                      <Text style={[styles.coinValue, { color: t.text }]}>
+                        ￥{Number(user.balance ?? 0).toFixed(2)}
+                      </Text>
+                      <Text style={[styles.coinSecondary, { color: t.muted }]}>
+                        {formatCount(user.coin)} 回生点
                       </Text>
                     </View>
-                  </Press>
+                    <Text style={[styles.coinHint, { color: t.faint }]}>
+                      {user.signed_today
+                        ? `已连续签到 ${user.sign_streak ?? 1} 天`
+                        : '余额可购内容，回生点可签到获得'}
+                    </Text>
+                  </View>
+                  <View style={styles.coinActions}>
+                    <Press onPress={() => navigation.navigate('Recharge')}>
+                      <View
+                        style={[
+                          styles.rechargeBtn,
+                          { backgroundColor: soft ? t.sunken : '#eef4ff', borderRadius: t.radius.control },
+                        ]}
+                      >
+                        <Text style={[styles.rechargeText, { color: t.accent }]}>充值</Text>
+                      </View>
+                    </Press>
+                    <Press onPress={signin} disabled={signing || user.signed_today}>
+                      <View
+                        style={[
+                          styles.signBtn,
+                          {
+                            backgroundColor: user.signed_today ? t.sunken : t.accent,
+                            borderRadius: t.radius.control,
+                          },
+                          !user.signed_today && soft ? t.floatShadow : null,
+                        ]}
+                      >
+                        <Text
+                          style={[
+                            styles.signText,
+                            { color: user.signed_today ? t.faint : colors.white },
+                          ]}
+                        >
+                          {user.signed_today ? '已签到' : '签到'}
+                        </Text>
+                      </View>
+                    </Press>
+                  </View>
+                </View>
+
+                <View style={[styles.signStrip, { borderTopColor: t.line }]}>
+                  <View style={styles.signDays}>
+                    {[1, 2, 3, 4, 5, 6, 7].map((day) => {
+                      const done = day <= signDone;
+                      const today = !user.signed_today && day === signDone + 1;
+                      return (
+                        <View
+                          key={day}
+                          style={[
+                            styles.signDay,
+                            {
+                              backgroundColor: done
+                                ? t.accent
+                                : today
+                                  ? 'transparent'
+                                  : soft
+                                    ? t.sunken
+                                    : '#f1f5f9',
+                              borderColor: done ? t.accent : today ? t.accent : 'transparent',
+                            },
+                          ]}
+                        >
+                          {done ? (
+                            <Ionicons name="checkmark" size={14} color="#ffffff" />
+                          ) : (
+                            <Text style={[styles.signDayText, { color: today ? t.accent : t.faint }]}>
+                              {day}
+                            </Text>
+                          )}
+                        </View>
+                      );
+                    })}
+                  </View>
+                  <View style={styles.signRewardRow}>
+                    <Text style={[styles.signRewardText, { color: t.muted }]}>
+                      {weekBonus > 0
+                        ? `连签 7 天额外 +${weekBonus} 回生点${
+                            user.signed_today && signDone === 7 ? '（本期已领）' : ''
+                          }`
+                        : '每天签到领回生点'}
+                    </Text>
+                    {user.signed_today ? (
+                      <Text style={[styles.signRewardDone, { color: t.faint }]}>今日已签</Text>
+                    ) : weekBonus > 0 ? (
+                      <Text style={[styles.signRewardDone, { color: t.accent }]}>
+                        还差 {7 - signDone} 天
+                      </Text>
+                    ) : null}
+                  </View>
                 </View>
               </View>
             </Press>
@@ -545,12 +608,30 @@ const styles = StyleSheet.create({
     marginTop: 12,
     borderRadius: radius.xl,
     padding: 16,
-    flexDirection: 'row',
-    alignItems: 'center',
     backgroundColor: colors.card,
     borderWidth: StyleSheet.hairlineWidth,
     borderColor: colors.line,
   },
+  coinRow: { flexDirection: 'row', alignItems: 'center' },
+  signStrip: {
+    marginTop: 14,
+    paddingTop: 12,
+    borderTopWidth: StyleSheet.hairlineWidth,
+  },
+  signDays: { flexDirection: 'row', justifyContent: 'space-between', gap: 4 },
+  signDay: {
+    flex: 1,
+    maxWidth: 34,
+    height: 30,
+    borderRadius: 10,
+    borderWidth: 1.5,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  signDayText: { fontSize: 11.5, fontWeight: '700' },
+  signRewardRow: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginTop: 8 },
+  signRewardText: { fontSize: 10.5, fontWeight: '600' },
+  signRewardDone: { fontSize: 10.5, fontWeight: '700' },
   coinHead: { flexDirection: 'row', alignItems: 'center', gap: 4 },
   coinLabel: { fontSize: 11, color: colors.muted },
   coinValue: { fontSize: 26, fontWeight: '700', color: colors.ink, marginTop: 2, letterSpacing: -0.5 },

@@ -97,6 +97,50 @@ function api_activity_list(): void
     json_ok(['list' => $list]);
 }
 
+/** 我的奖品 / 抽奖记录：当前用户在所有活动里的中奖流水 */
+function api_activity_records(): void
+{
+    $user = require_user();
+    $uid = (int)$user['id'];
+    $stmt = db()->prepare(
+        'SELECT l.id, l.activity_id, l.prize_id, l.prize_name, l.kind, l.value, l.created_at,
+                a.title AS activity_title, a.kind AS activity_kind
+         FROM activity_logs l
+         LEFT JOIN activities a ON a.id = l.activity_id
+         WHERE l.user_id = ?
+         ORDER BY l.id DESC
+         LIMIT 200'
+    );
+    $stmt->execute([$uid]);
+    $list = [];
+    foreach ($stmt->fetchAll() as $r) {
+        $kind = (string)$r['kind'];
+        $value = (float)$r['value'];
+        $valueText = '';
+        if ($kind === 'coin' && $value > 0) {
+            $valueText = '+' . (int)$value . ' 回生点';
+        } elseif ($kind === 'balance' && $value > 0) {
+            $valueText = '+￥' . number_format($value, 2, '.', '');
+        } elseif ($kind === 'coupon') {
+            $valueText = '优惠券';
+        }
+        $list[] = [
+            'id' => (int)$r['id'],
+            'activity_id' => (int)$r['activity_id'],
+            'activity_title' => (string)($r['activity_title'] ?? ''),
+            'activity_kind' => (string)($r['activity_kind'] ?? ''),
+            'prize_name' => (string)$r['prize_name'],
+            'kind' => $kind,
+            'value' => $value,
+            'value_text' => $valueText,
+            'is_win' => in_array($kind, ['coin', 'balance', 'coupon'], true) && $r['prize_name'] !== '谢谢参与',
+            'created_at' => (string)$r['created_at'],
+        ];
+    }
+    $total = count($list);
+    json_ok(['list' => $list, 'total' => $total]);
+}
+
 function api_activity_detail(int $id): void
 {
     $stmt = db()->prepare('SELECT * FROM activities WHERE id = ? LIMIT 1');
