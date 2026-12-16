@@ -379,6 +379,8 @@ export type Stats = {
   downloads: number;
   download_sum: number;
   comments: number;
+  following: number;
+  fans: number;
 };
 
 export type SourceItem = {

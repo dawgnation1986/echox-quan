@@ -30,6 +30,8 @@ function api_me(): void
             'downloads' => $stat('SELECT COUNT(*) AS c FROM downloads WHERE user_id = ?'),
             'download_sum' => $downloadsSum,
             'comments' => $stat('SELECT COUNT(*) AS c FROM comments WHERE user_id = ?'),
+            'following' => $stat('SELECT COUNT(*) AS c FROM follows WHERE user_id = ?'),
+            'fans' => $stat('SELECT COUNT(*) AS c FROM follows WHERE target_id = ?'),
         ],
     ]);
 }

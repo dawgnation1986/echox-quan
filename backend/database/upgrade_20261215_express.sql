@@ -5,7 +5,7 @@ CREATE TABLE IF NOT EXISTS express_cache (
   ok TINYINT(1) NOT NULL DEFAULT 0,
   payload MEDIUMTEXT NULL,
   fetched_at DATETIME NOT NULL,
-  PRIMARY KEY (no),
+  PRIMARY KEY (no, company),
   KEY idx_express_fetched (fetched_at)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
 

@@ -173,9 +173,16 @@ export function ProfileScreen() {
     ]);
   };
 
-  const statItems = [
+  const statItems: {
+    label: string;
+    value: number;
+    route?: string;
+    follow?: 'following' | 'fans';
+  }[] = [
     { label: '源码', value: stats?.sources ?? 0, route: 'MySources' },
     { label: '收藏', value: stats?.favorites ?? 0, route: 'Favorites' },
+    { label: '关注', value: stats?.following ?? 0, follow: 'following' },
+    { label: '粉丝', value: stats?.fans ?? 0, follow: 'fans' },
     { label: '下载', value: stats?.downloads ?? 0, route: 'Downloads' },
     { label: '热度', value: user?.heat ?? 0, route: 'Rank' },
   ];
@@ -261,7 +268,13 @@ export function ProfileScreen() {
                 <Press
                   key={item.label}
                   style={styles.statItem}
-                  onPress={() => (user ? navigation.navigate(item.route as any) : navigation.navigate('Login'))}
+                  onPress={() => {
+                    if (!user) return navigation.navigate('Login');
+                    if (item.follow) {
+                      return navigation.navigate('Follows', { id: user.id, type: item.follow });
+                    }
+                    navigation.navigate(item.route as any);
+                  }}
                 >
                   <Text style={[styles.statValue, { color: t.text }]}>{formatCount(item.value)}</Text>
                   <Text style={[styles.statLabel, { color: t.faint }]}>{item.label}</Text>
