@@ -612,9 +612,10 @@ function api_express_map(): void
 
     $res = express_map_query($no, $company, $phone4, $from, $to);
     if (isset($res['error'])) {
-        // 只有单号/公司/地址这类业务错误才缓存；网络抖动不缓存，过会重查就能恢复
+        // 只有单号、快递公司这类跟调用方无关的业务错误才缓存；
+        // 缺出发地/目的地取决于这次请求带的参数和登录用户，缓存了会把别的请求也挡住
         $msg = (string)$res['error'];
-        if (strpos($msg, '单号') !== false || strpos($msg, '快递公司') !== false || strpos($msg, '地址') !== false || strpos($msg, '目的地') !== false) {
+        if (strpos($msg, '单号') !== false || strpos($msg, '快递公司') !== false) {
             express_cache_put($no, $cacheKey, false, ['error' => $msg]);
         }
         json_fail($msg);
