@@ -48,6 +48,7 @@ export function PublishScreen() {
   const [screens, setScreens] = useState<PickedImage[]>([]);
   const [file, setFile] = useState<{ uri: string; name: string; type: string; size: number } | null>(null);
   const [submitting, setSubmitting] = useState(false);
+  const [commissionPercent, setCommissionPercent] = useState(0);
 
   const loadTypes = useCallback(() => {
     setTypesLoading(true);
@@ -67,6 +68,13 @@ export function PublishScreen() {
   useEffect(() => {
     loadTypes();
   }, [loadTypes]);
+
+  // 平台抽成比例跟购买弹层同一份配置；后台没开启就不显示这一块
+  useEffect(() => {
+    Api.sourcePublishConfig()
+      .then((data) => setCommissionPercent(Number(data.commission_percent) || 0))
+      .catch(() => undefined);
+  }, []);
 
   // 键盘弹出或切换输入框时，把正在编辑的输入框滚到键盘上方
   useEffect(() => {
@@ -145,6 +153,18 @@ export function PublishScreen() {
     setKind(next);
     setFile(null);
   };
+
+  const commissionRate = Math.max(0, Math.min(100, commissionPercent));
+  const priceValue = Math.max(0, Number(price) || 0);
+  const isBalancePrice = priceCurrency === 'balance';
+  const netValue = priceValue > 0
+    ? isBalancePrice
+      ? Math.round(priceValue * (100 - commissionRate)) / 100
+      : Math.floor(priceValue * (100 - commissionRate) / 100)
+    : 0;
+  const feeValue = priceValue > 0 ? Math.max(0, Math.round((priceValue - netValue) * 100) / 100) : 0;
+  const moneyText = (value: number) =>
+    isBalancePrice ? `￥${value.toFixed(2)}` : `${Math.round(value)} 回生点`;
 
   const submit = async () => {
     if (!user) {
@@ -427,6 +447,19 @@ export function PublishScreen() {
                     );
                   })}
                 </View>
+                {commissionRate > 0 ? (
+                  <View style={styles.commissionBox}>
+                    <View style={styles.commissionHead}>
+                      <Ionicons name="receipt-outline" size={14} color="#b45309" />
+                      <Text style={styles.commissionTitle}>平台抽成 {commissionRate}%</Text>
+                    </View>
+                    <Text style={styles.commissionDesc}>
+                      {priceValue > 0
+                        ? `成交价 ${moneyText(priceValue)}，平台抽成 ${moneyText(feeValue)}，你到手 ${moneyText(netValue)}（由作者承担，买家实付不变）`
+                        : `每笔成交平台会抽成 ${commissionRate}%，由作者承担，买家实付不变；免费作品不产生抽成。`}
+                    </Text>
+                  </View>
+                ) : null}
               </View>
             </FadeIn>
 
@@ -658,4 +691,16 @@ const styles = StyleSheet.create({
   fileHint: { fontSize: 10.5, color: colors.faint, marginTop: 3 },
 
   agree: { fontSize: 10.5, color: colors.faint, textAlign: 'center', marginTop: 12, marginHorizontal: 30, lineHeight: 16 },
+  commissionBox: {
+    marginTop: 12,
+    paddingHorizontal: 12,
+    paddingVertical: 10,
+    borderRadius: radius.md,
+    backgroundColor: '#fffbeb',
+    borderWidth: 1,
+    borderColor: '#fde68a',
+  },
+  commissionHead: { flexDirection: 'row', alignItems: 'center', gap: 6 },
+  commissionTitle: { fontSize: 12, fontWeight: '800', color: '#b45309' },
+  commissionDesc: { fontSize: 11, lineHeight: 17, color: '#92400e', marginTop: 5 },
 });

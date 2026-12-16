@@ -61,6 +61,7 @@ $routes = [
     ['GET', '/overview', 'api_overview'],
 
     ['GET', '/sources', 'api_source_list'],
+    ['GET', '/sources/publish-config', 'api_source_publish_config'],
     ['POST', '/sources', 'api_source_create'],
     ['GET', '/sources/{id}', 'api_source_detail'],
     ['PUT', '/sources/{id}', 'api_source_update'],

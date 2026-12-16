@@ -296,6 +296,14 @@ function api_source_types(): void
     json_ok(['list' => $types]);
 }
 
+/** 发布页用的平台抽成，跟购买弹层同一份后台配置；没开启或比例为 0 时返回 0 */
+function api_source_publish_config(): void
+{
+    $enabled = app_config('source_commission_enabled', '0') === '1';
+    $rate = $enabled ? max(0, min(100, (float)app_config('source_commission_percent', '0'))) : 0;
+    json_ok(['commission_percent' => $rate]);
+}
+
 function api_announcements(): void
 {
     $rows = db()->query('SELECT id, title, content, level, created_at FROM announcements WHERE active = 1 ORDER BY id DESC LIMIT 5')->fetchAll();

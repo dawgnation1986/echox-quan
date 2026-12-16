@@ -700,6 +700,12 @@ export type ExpressMapResult = {
   remain_time: string;
   route: { from: string; cur: string; to: string };
   points: ExpressMapPoint[];
+  logo?: string;
+  phone?: string;
+  courier?: string;
+  courier_phone?: string;
+  take_time?: string;
+  traces?: ExpressTrace[];
   cached?: boolean;
 };
 
@@ -977,6 +983,8 @@ export const Api = {
     request<{ list: User[] }>(`/users/search?keyword=${encodeURIComponent(keyword)}`),
 
   source: (id: number) => request<{ source: SourceItem }>(`/sources/${id}`),
+
+  sourcePublishConfig: () => request<{ commission_percent: number }>('/sources/publish-config'),
 
   createSource: (form: FormData) =>
     request<{ id: number }>('/sources', { method: 'POST', form, timeout: 180000 }),
