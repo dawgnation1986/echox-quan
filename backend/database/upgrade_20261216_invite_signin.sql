@@ -16,5 +16,7 @@ INSERT INTO app_config (k, v, updated_at) VALUES
   ('invite_enabled', '1', NOW()),
   ('invite_reward_inviter', '20', NOW()),
   ('invite_reward_invitee', '20', NOW()),
+  ('signin_base', '5', NOW()),
+  ('signin_week_days', '7', NOW()),
   ('signin_week_bonus', '50', NOW())
 ON DUPLICATE KEY UPDATE k = k;

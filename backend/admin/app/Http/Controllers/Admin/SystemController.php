@@ -104,6 +104,12 @@ class SystemController extends Controller
             'express_prefer' => $this->configGet('express_prefer', 'auto'),
             'source_commission_enabled' => $this->configGet('source_commission_enabled', '0'),
             'source_commission_percent' => $this->configGet('source_commission_percent', '0'),
+            'invite_enabled' => $this->configGet('invite_enabled', '1'),
+            'invite_reward_inviter' => $this->configGet('invite_reward_inviter', '20'),
+            'invite_reward_invitee' => $this->configGet('invite_reward_invitee', '20'),
+            'signin_base' => $this->configGet('signin_base', '5'),
+            'signin_week_days' => $this->configGet('signin_week_days', '7'),
+            'signin_week_bonus' => $this->configGet('signin_week_bonus', '50'),
         ];
         $mirrors = json_decode($config['mirror_urls'], true);
         $mirrorText = is_array($mirrors) ? implode("\n", $mirrors) : '';
@@ -148,6 +154,12 @@ class SystemController extends Controller
         $this->configSet('express_appcode', trim((string)$request->input('express_appcode', '')));
         $this->configSet('source_commission_enabled', $request->boolean('source_commission_enabled') ? '1' : '0');
         $this->configSet('source_commission_percent', (string)max(0, min(100, (int)$request->input('source_commission_percent', 0))));
+        $this->configSet('invite_enabled', $request->boolean('invite_enabled') ? '1' : '0');
+        $this->configSet('invite_reward_inviter', (string)max(0, min(100000, (int)$request->input('invite_reward_inviter', 20))));
+        $this->configSet('invite_reward_invitee', (string)max(0, min(100000, (int)$request->input('invite_reward_invitee', 20))));
+        $this->configSet('signin_base', (string)max(0, min(10000, (int)$request->input('signin_base', 5))));
+        $this->configSet('signin_week_days', (string)max(2, min(30, (int)$request->input('signin_week_days', 7))));
+        $this->configSet('signin_week_bonus', (string)max(0, min(100000, (int)$request->input('signin_week_bonus', 50))));
         $this->configSet('express_from', mb_substr(trim((string)$request->input('express_from', '')), 0, 80));
         $prefer = (string)$request->input('express_prefer', 'auto');
         $this->configSet('express_prefer', in_array($prefer, ['auto', 'map', 'alt'], true) ? $prefer : 'auto');

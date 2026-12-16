@@ -899,7 +899,8 @@ export const Api = {
 
   logout: () => request('/auth/logout', { method: 'POST' }),
 
-  me: () => request<{ user: User; stats: Stats; signin_week_bonus?: number }>('/me'),
+  me: () =>
+    request<{ user: User; stats: Stats; signin_week_bonus?: number; signin_week_days?: number }>('/me'),
 
   inviteInfo: () => request<InviteInfo>('/invite/info'),
 
@@ -913,9 +914,10 @@ export const Api = {
     request('/me/password', { method: 'POST', body: { old_password, new_password } }),
 
   signin: () =>
-    request<{ coin: number; vip_bonus: number; week_bonus?: number; streak: number; user: User }>('/me/signin', {
-      method: 'POST',
-    }),
+    request<{ coin: number; vip_bonus: number; week_bonus?: number; week_days?: number; streak: number; user: User }>(
+      '/me/signin',
+      { method: 'POST' },
+    ),
 
   vip: () => request<VipInfo>('/vip'),
 

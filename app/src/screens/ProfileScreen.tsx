@@ -72,6 +72,7 @@ export function ProfileScreen() {
   const [query, setQuery] = useState('');
   const [couponCount, setCouponCount] = useState(0);
   const [weekBonus, setWeekBonus] = useState(50);
+  const [weekDays, setWeekDays] = useState(7);
 
   const groups = useMemo(() => {
     const staff = !!user && (user.role === 'admin' || user.role === 'super' || user.role === 'service');
@@ -110,6 +111,7 @@ export function ProfileScreen() {
           if (!alive) return;
           setStats(data.stats);
           setWeekBonus(Number(data.signin_week_bonus ?? 50));
+          setWeekDays(Math.max(2, Math.min(30, Number(data.signin_week_days ?? 7))));
           applyUser(data.user);
         })
         .catch(() => undefined);
@@ -133,7 +135,7 @@ export function ProfileScreen() {
       applyUser(data.user);
       toast.show(
         data.week_bonus && data.week_bonus > 0
-          ? `签到成功，获得 ${data.coin} 回生点（含连签 7 天额外 +${data.week_bonus}）`
+          ? `签到成功，获得 ${data.coin} 回生点（含连签 ${data.week_days ?? weekDays} 天额外 +${data.week_bonus}）`
           : `签到成功，获得 ${data.coin} 回生点`,
       );
     } catch (error) {
@@ -195,7 +197,8 @@ export function ProfileScreen() {
   ];
 
   const streak = user?.sign_streak ?? 0;
-  const signDone = user?.signed_today ? (streak > 0 ? ((streak - 1) % 7) + 1 : 1) : streak % 7;
+  const signDone = user?.signed_today ? (streak > 0 ? ((streak - 1) % weekDays) + 1 : 1) : streak % weekDays;
+  const signDayList = Array.from({ length: weekDays }, (_, index) => index + 1);
 
   return (
     <View style={[styles.root, { backgroundColor: t.bg }]}>
@@ -368,7 +371,7 @@ export function ProfileScreen() {
 
                 <View style={[styles.signStrip, { borderTopColor: t.line }]}>
                   <View style={styles.signDays}>
-                    {[1, 2, 3, 4, 5, 6, 7].map((day) => {
+                    {signDayList.map((day) => {
                       const done = day <= signDone;
                       const today = !user.signed_today && day === signDone + 1;
                       return (
@@ -402,8 +405,8 @@ export function ProfileScreen() {
                   <View style={styles.signRewardRow}>
                     <Text style={[styles.signRewardText, { color: t.muted }]}>
                       {weekBonus > 0
-                        ? `连签 7 天额外 +${weekBonus} 回生点${
-                            user.signed_today && signDone === 7 ? '（本期已领）' : ''
+                        ? `连签 ${weekDays} 天额外 +${weekBonus} 回生点${
+                            user.signed_today && signDone === weekDays ? '（本期已领）' : ''
                           }`
                         : '每天签到领回生点'}
                     </Text>
@@ -411,7 +414,7 @@ export function ProfileScreen() {
                       <Text style={[styles.signRewardDone, { color: t.faint }]}>今日已签</Text>
                     ) : weekBonus > 0 ? (
                       <Text style={[styles.signRewardDone, { color: t.accent }]}>
-                        还差 {7 - signDone} 天
+                        还差 {weekDays - signDone} 天
                       </Text>
                     ) : null}
                   </View>

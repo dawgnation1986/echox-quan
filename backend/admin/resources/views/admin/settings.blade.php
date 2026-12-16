@@ -151,6 +151,46 @@
             </div>
 
             <div class="card">
+                <div class="card-head"><h2>邀请奖励与签到奖励</h2><span class="hint">改完保存后 APP 和网页端下一次打开就按新值算</span></div>
+                <div class="field">
+                    <label>邀请奖励</label>
+                    <label class="check">
+                        <input type="checkbox" name="invite_enabled" value="1" @checked($config['invite_enabled'] === '1')>
+                        <span>开启后好友注册填邀请码，邀请人和新用户双方都得回生点</span>
+                    </label>
+                </div>
+                <div class="form-row">
+                    <div class="field">
+                        <label>邀请人奖励（回生点）</label>
+                        <input type="number" name="invite_reward_inviter" value="{{ $config['invite_reward_inviter'] }}" min="0">
+                        <div class="hint">每成功邀请 1 位好友注册，邀请人得到的回生点</div>
+                    </div>
+                    <div class="field">
+                        <label>被邀请人奖励（回生点）</label>
+                        <input type="number" name="invite_reward_invitee" value="{{ $config['invite_reward_invitee'] }}" min="0">
+                        <div class="hint">新用户填邀请码注册时额外得到的回生点（在注册送的 100 点之外）</div>
+                    </div>
+                </div>
+                <div class="form-row">
+                    <div class="field">
+                        <label>每日签到基础回生点</label>
+                        <input type="number" name="signin_base" value="{{ $config['signin_base'] }}" min="0">
+                        <div class="hint">每天签到保底得到的回生点；连续天数越多还会加（最多 +10），VIP 另有加成</div>
+                    </div>
+                    <div class="field">
+                        <label>连签周期（天）</label>
+                        <input type="number" name="signin_week_days" value="{{ $config['signin_week_days'] }}" min="2" max="30">
+                        <div class="hint">「我的」页签到格显示的天数，连续签满这个周期发额外奖励</div>
+                    </div>
+                    <div class="field">
+                        <label>连签周期额外奖励（回生点）</label>
+                        <input type="number" name="signin_week_bonus" value="{{ $config['signin_week_bonus'] }}" min="0">
+                        <div class="hint">连续签满一个周期额外加的回生点，填 0 表示没有额外奖励</div>
+                    </div>
+                </div>
+            </div>
+
+            <div class="card">
                 <div class="card-head"><h2>快递物流查询</h2><span class="hint">阿里云云市场「全球快递物流查询」</span></div>
                 <div class="field">
                     <label>开启快递查询</label>

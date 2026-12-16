@@ -3,10 +3,22 @@
  * 个人中心
  */
 
-/** 连续签到每满 7 天的额外奖励回生点 */
+/** 连续签到每满一个周期的额外奖励回生点 */
 function signin_week_bonus(): int
 {
     return max(0, (int)app_config('signin_week_bonus', '50'));
+}
+
+/** 连签周期天数（「我的」页签到格数） */
+function signin_week_days(): int
+{
+    return max(2, min(30, (int)app_config('signin_week_days', '7')));
+}
+
+/** 每日签到基础回生点 */
+function signin_base(): int
+{
+    return max(0, (int)app_config('signin_base', '5'));
 }
 
 function invite_generate_code(): string
@@ -97,6 +109,7 @@ function api_me(): void
             'fans' => $stat('SELECT COUNT(*) AS c FROM follows WHERE target_id = ?'),
         ],
         'signin_week_bonus' => signin_week_bonus(),
+        'signin_week_days' => signin_week_days(),
     ]);
 }
 
@@ -195,8 +208,9 @@ function api_me_signin(): void
     $yesterday = date('Y-m-d', strtotime('-1 day'));
     $streak = ($user['last_signin'] ?? '') === $yesterday ? ((int)$user['sign_streak'] + 1) : 1;
     $vipBonus = vip_signin_bonus((int)($user['vip_level'] ?? 0));
-    $weekBonus = ($streak % 7 === 0) ? signin_week_bonus() : 0;
-    $coin = 5 + min($streak, 10) + $vipBonus + $weekBonus;
+    $weekDays = signin_week_days();
+    $weekBonus = ($streak % $weekDays === 0) ? signin_week_bonus() : 0;
+    $coin = signin_base() + min($streak, 10) + $vipBonus + $weekBonus;
     db()->prepare('UPDATE users SET last_signin = ?, sign_streak = ?, coin = coin + ?, heat = heat + 2 WHERE id = ?')
         ->execute([$today, $streak, $coin, (int)$user['id']]);
     coin_log(
@@ -204,7 +218,7 @@ function api_me_signin(): void
         'signin',
         '每日签到 · 连续 ' . $streak . ' 天'
             . ($vipBonus > 0 ? ' · VIP 加成 +' . $vipBonus : '')
-            . ($weekBonus > 0 ? ' · 连签 7 天奖励 +' . $weekBonus : ''),
+            . ($weekBonus > 0 ? ' · 连签 ' . $weekDays . ' 天奖励 +' . $weekBonus : ''),
         $coin,
         (int)$user['coin'] + $coin
     );
@@ -215,12 +229,13 @@ function api_me_signin(): void
         $parts[] = 'VIP 加成 +' . $vipBonus;
     }
     if ($weekBonus > 0) {
-        $parts[] = '连签 7 天额外 +' . $weekBonus;
+        $parts[] = '连签 ' . $weekDays . ' 天额外 +' . $weekBonus;
     }
     json_ok([
         'coin' => $coin,
         'vip_bonus' => $vipBonus,
         'week_bonus' => $weekBonus,
+        'week_days' => $weekDays,
         'streak' => $streak,
         'user' => user_self($stmt->fetch()),
     ], '签到成功，获得 ' . $coin . ' 回生点' . ($parts ? '（' . implode('，', $parts) . '）' : ''));
