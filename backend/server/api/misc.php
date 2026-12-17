@@ -38,14 +38,21 @@ function api_message_list(): void
         }
     }
 
+    $viewer = current_user();
+    $viewerId = (int)($viewer['id'] ?? 0);
+    $rpMap = red_packets_map(array_map(fn($r) => (int)($r['red_packet_id'] ?? 0), $rows), $viewerId);
+
     $list = [];
     foreach ($rows as $r) {
         $mid = (int)$r['id'];
+        $rpId = (int)($r['red_packet_id'] ?? 0);
         $list[] = [
             'id' => $mid,
             'content' => $r['content'],
             'images' => content_images_public($r['images'] ?? null),
             'type' => $r['type'],
+            'red_packet_id' => $rpId,
+            'red_packet' => $rpId > 0 ? ($rpMap[$rpId] ?? null) : null,
             'created_at' => $r['created_at'],
             'likes' => $likeMap[$mid] ?? 0,
             'liked' => isset($likedMap[$mid]),

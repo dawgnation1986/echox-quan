@@ -18,6 +18,7 @@ import { getEmoji, parseEmojiToken } from '../lib/emoji';
 import { pickImages, uploadImageAsset, UploadedImage } from '../lib/upload';
 import { useTheme } from '../theme/theme-mode';
 import { EmojiPanel } from './emoji-panel';
+import { RedPacketIcon } from './red-packet';
 import { Press, useToast } from './ui';
 
 type Variant = 'simple' | 'wechat';
@@ -34,6 +35,8 @@ type Props = {
   replyTo?: { nickname: string; onCancel: () => void } | null;
   style?: StyleProp<ViewStyle>;
   autoFocus?: boolean;
+  /** 群聊/私信：点 ＋ 面板里的「红包」入口（不传则不显示红包格子） */
+  onRedPacket?: () => void;
   /**
    * simple：论坛回复 / 源码评论 —— [输入框][表情][＋][发送圆钮]（表情以 token 插入文本，图片先待发再一起发送）
    * wechat：群聊 / 私信 / 客服 —— 1:1 微信输入栏 [语音][输入框][表情][＋/发送]（表情在输入框内预览，选图直接发送）
@@ -60,6 +63,7 @@ export function MessageComposer({
   replyTo,
   style,
   autoFocus,
+  onRedPacket,
   variant = 'simple',
 }: Props) {
   const { t } = useTheme();
@@ -211,6 +215,22 @@ export function MessageComposer({
           <Text style={[styles.plusLabel, { color: t.muted }]}>相册</Text>
         </View>
       </Press>
+      {isWechat && onRedPacket ? (
+        <Press
+          onPress={() => {
+            setPanel(null);
+            onRedPacket();
+          }}
+          hitSlop={4}
+        >
+          <View style={styles.plusTileWrap}>
+            <View style={[styles.plusTile, { backgroundColor: soft ? t.sunken : '#ffffff' }]}>
+              <RedPacketIcon size={27} />
+            </View>
+            <Text style={[styles.plusLabel, { color: t.muted }]}>红包</Text>
+          </View>
+        </Press>
+      ) : null}
       <Press onPress={() => setPanel('emoji')} hitSlop={4}>
         <View style={styles.plusTileWrap}>
           <View style={[styles.plusTile, { backgroundColor: soft ? t.sunken : '#ffffff' }]}>

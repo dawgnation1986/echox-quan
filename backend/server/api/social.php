@@ -152,7 +152,7 @@ function api_dm_conversations(): void
     $user = require_user();
     $uid = (int)$user['id'];
     $stmt = db()->prepare(
-        'SELECT m.id, m.content, m.created_at,
+        'SELECT m.id, m.content, m.red_packet_id, m.created_at,
                 u.id AS user_id, u.username AS user_username, u.nickname AS user_nickname,
                 u.avatar AS user_avatar, u.bio AS user_bio, u.coin AS user_coin,
                 u.heat AS user_heat, u.vip_level AS user_vip
@@ -192,7 +192,7 @@ function api_dm_conversations(): void
                 'heat' => $r['user_heat'],
                 'vip_level' => $r['user_vip'],
             ]),
-            'last_message' => body_preview((string)$r['content'], 60),
+            'last_message' => ((int)($r['red_packet_id'] ?? 0) > 0 ? '[红包] ' : '') . body_preview((string)$r['content'], 60),
             'unread' => $unread[$otherId] ?? 0,
             'updated_at' => $r['created_at'],
         ];
@@ -216,8 +216,11 @@ function api_dm_messages(int $userId): void
          ORDER BY id ASC LIMIT 200'
     );
     $stmt->execute([$uid, $userId, $userId, $uid, $afterId]);
+    $rows = $stmt->fetchAll();
+    $rpMap = red_packets_map(array_map(fn($r) => (int)($r['red_packet_id'] ?? 0), $rows), $uid);
     $list = [];
-    foreach ($stmt->fetchAll() as $r) {
+    foreach ($rows as $r) {
+        $rpId = (int)($r['red_packet_id'] ?? 0);
         $list[] = [
             'id' => (int)$r['id'],
             'from_id' => (int)$r['from_id'],
@@ -226,6 +229,8 @@ function api_dm_messages(int $userId): void
             'images' => content_images_public($r['images'] ?? null),
             'created_at' => $r['created_at'],
             'read' => $r['read_at'] !== null,
+            'red_packet_id' => $rpId,
+            'red_packet' => $rpId > 0 ? ($rpMap[$rpId] ?? null) : null,
         ];
     }
     json_ok(['list' => $list, 'user' => user_brief($other)]);

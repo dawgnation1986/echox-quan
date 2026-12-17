@@ -6,7 +6,7 @@ import { Alert, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 
 import { KeyboardAvoidingView } from 'react-native-keyboard-controller';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
-import { Api, ApiError, ChatMessage, ChatStats } from '../../shared/lib/api';
+import { Api, ApiError, ChatMessage, ChatStats, RedPacketInfo } from '../../shared/lib/api';
 import { useAuth } from '../../shared/lib/auth';
 import { useKeyboardHeight } from '../../shared/lib/keyboard';
 import { RootStackParamList } from '../../shared/navigation';
@@ -17,6 +17,7 @@ import { Avatar, Backdrop, Empty, Loader, Press, TopBar, useToast } from '../../
 import { RichText } from '../../shared/components/rich-text';
 import { MessageImages } from '../../shared/components/message-images';
 import { MessageComposer } from '../../shared/components/message-composer';
+import { RedPacketBubble, RedPacketModal, RedPacketSendModal } from '../../shared/components/red-packet';
 import { timeAgo } from '../../shared/lib/utils';
 
 type Nav = NativeStackNavigationProp<RootStackParamList>;
@@ -25,11 +26,13 @@ export function ChatScreen() {
   const navigation = useNavigation<Nav>();
   const insets = useSafeAreaInsets();
   const toast = useToast();
-  const { user } = useAuth();
+  const { user, refresh } = useAuth();
   const [messages, setMessages] = useState<ChatMessage[]>([]);
   const [notice, setNotice] = useState('');
   const [stats, setStats] = useState<ChatStats | null>(null);
   const [text, setText] = useState('');
+  const [redSendOpen, setRedSendOpen] = useState(false);
+  const [packetModal, setPacketModal] = useState<{ packet: RedPacketInfo; fromName: string; fromAvatar?: string } | null>(null);
   const [loading, setLoading] = useState(true);
   const scrollRef = useRef<ScrollView>(null);
   const keyboardHeight = useKeyboardHeight();
@@ -151,24 +154,38 @@ export function ChatScreen() {
                       <UserBadges user={item.user} />
                       <Text style={styles.metaTime}>{timeAgo(item.created_at)}</Text>
                     </View>
-                    <Pressable
-                      onLongPress={mine ? () => confirmDelete(item) : undefined}
-                      delayLongPress={350}
-                      style={[styles.bubble, mine ? styles.bubbleMine : styles.bubbleOther, pure && styles.bubblePure]}
-                    >
-                      {item.content ? (
-                        <RichText
-                          text={item.content}
-                          style={[styles.bubbleText, mine && styles.bubbleTextMine]}
-                          emojiSize={24}
-                          bigEmojiSize={56}
-                          linkColor={mine ? '#bfdbfe' : undefined}
-                        />
-                      ) : null}
-                      {item.images && item.images.length ? (
-                        <MessageImages images={item.images} size={120} />
-                      ) : null}
-                    </Pressable>
+                    {item.red_packet ? (
+                      <RedPacketBubble
+                        packet={item.red_packet}
+                        onPress={() =>
+                          setPacketModal({
+                            packet: item.red_packet as RedPacketInfo,
+                            fromName: mine ? '我' : item.user.nickname,
+                            fromAvatar: mine ? user?.avatar : item.user.avatar,
+                          })
+                        }
+                        onLongPress={mine ? () => confirmDelete(item) : undefined}
+                      />
+                    ) : (
+                      <Pressable
+                        onLongPress={mine ? () => confirmDelete(item) : undefined}
+                        delayLongPress={350}
+                        style={[styles.bubble, mine ? styles.bubbleMine : styles.bubbleOther, pure && styles.bubblePure]}
+                      >
+                        {item.content ? (
+                          <RichText
+                            text={item.content}
+                            style={[styles.bubbleText, mine && styles.bubbleTextMine]}
+                            emojiSize={24}
+                            bigEmojiSize={56}
+                            linkColor={mine ? '#bfdbfe' : undefined}
+                          />
+                        ) : null}
+                        {item.images && item.images.length ? (
+                          <MessageImages images={item.images} size={120} />
+                        ) : null}
+                      </Pressable>
+                    )}
                     <Press onPress={() => like(item)} hitSlop={6}>
                       <View style={styles.likeBtn}>
                         <Ionicons
@@ -199,8 +216,48 @@ export function ChatScreen() {
           maxLength={300}
           bottomInset={bottomPad}
           variant="wechat"
+          onRedPacket={user ? () => setRedSendOpen(true) : () => navigation.navigate('Login')}
         />
       </KeyboardAvoidingView>
+
+      <RedPacketSendModal
+        visible={redSendOpen}
+        scene="group"
+        balance={user?.cash ?? ''}
+        onClose={() => setRedSendOpen(false)}
+        onSent={async (amount, greeting) => {
+          await Api.sendRedPacket('group', amount, greeting);
+          await load();
+          refresh();
+          setTimeout(() => scrollRef.current?.scrollToEnd({ animated: true }), 80);
+        }}
+      />
+
+      <RedPacketModal
+        visible={!!packetModal}
+        packet={packetModal?.packet || null}
+        fromName={packetModal?.fromName || '好友'}
+        fromAvatar={packetModal?.fromAvatar}
+        onClose={() => setPacketModal(null)}
+        onClaimed={(rp) => {
+          setMessages((prev) =>
+            prev.map((m) => (m.red_packet && m.red_packet.id === rp.id ? { ...m, red_packet: rp } : m)),
+          );
+          refresh();
+        }}
+        onUseSticker={
+          user
+            ? async (token) => {
+                try {
+                  await Api.sendMessage(token, []);
+                  await load();
+                } catch (err: any) {
+                  toast.show(err?.message || '发送失败');
+                }
+              }
+            : undefined
+        }
+      />
     </View>
   );
 }

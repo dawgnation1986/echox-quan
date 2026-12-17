@@ -581,11 +581,23 @@ export type RechargeOrder = {
   paid_at: string;
 };
 
+export type RedPacketInfo = {
+  id: number;
+  scene: 'dm' | 'group';
+  greeting: string;
+  status: 0 | 1 | 2;
+  mine: boolean;
+  is_sender: boolean;
+  amount?: string;
+};
+
 export type ChatMessage = {
   id: number;
   content: string;
   images?: string[];
   type: string;
+  red_packet_id?: number;
+  red_packet?: RedPacketInfo | null;
   created_at: string;
   likes: number;
   liked: boolean;
@@ -611,6 +623,8 @@ export type DMMessage = {
   to_id: number;
   content: string;
   images?: string[];
+  red_packet_id?: number;
+  red_packet?: RedPacketInfo | null;
   created_at: string;
   read: boolean;
 };
@@ -988,6 +1002,18 @@ export const Api = {
 
   dmSend: (userId: number, content: string, images: string[] = []) =>
     request<{ id: number }>(`/dm/${userId}/messages`, { method: 'POST', body: { content, images } }),
+
+  sendRedPacket: (scene: 'dm' | 'group', amount: string, greeting: string, toId = 0) =>
+    request<{ id: number; message_id: number; balance: string }>('/redpackets', {
+      method: 'POST',
+      body: { scene, to_id: toId, amount, greeting },
+    }),
+
+  openRedPacket: (id: number) =>
+    request<{ red_packet: RedPacketInfo; amount: string; balance: string; already?: boolean }>(
+      `/redpackets/${id}/open`,
+      { method: 'POST' },
+    ),
 
   purchases: () => request<{ list: PurchaseItem[]; orders: Order[] }>('/purchases'),
 

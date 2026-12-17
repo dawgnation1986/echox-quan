@@ -6,7 +6,7 @@ import { ActivityIndicator, ScrollView, StyleSheet, Text, TextInput, View } from
 import { KeyboardAvoidingView } from 'react-native-keyboard-controller';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
-import { Api, ApiError, DMMessage, User } from '../../shared/lib/api';
+import { Api, ApiError, DMMessage, RedPacketInfo, User } from '../../shared/lib/api';
 import { useAuth } from '../../shared/lib/auth';
 import { useKeyboardHeight } from '../../shared/lib/keyboard';
 import { RootStackParamList } from '../../shared/navigation';
@@ -18,6 +18,7 @@ import { Avatar, Backdrop, Empty, Loader, Press, TopBar, useToast } from '../../
 import { RichText } from '../../shared/components/rich-text';
 import { MessageImages } from '../../shared/components/message-images';
 import { MessageComposer } from '../../shared/components/message-composer';
+import { RedPacketBubble, RedPacketModal, RedPacketSendModal } from '../../shared/components/red-packet';
 import { timeAgo } from '../../shared/lib/utils';
 
 type Nav = NativeStackNavigationProp<RootStackParamList>;
@@ -28,12 +29,14 @@ export function DMScreen() {
   const navigation = useNavigation<Nav>();
   const insets = useSafeAreaInsets();
   const toast = useToast();
-  const { user } = useAuth();
+  const { user, refresh } = useAuth();
   const { t } = useTheme();
   const { id } = route.params;
   const [messages, setMessages] = useState<DMMessage[]>([]);
   const [other, setOther] = useState<User | null>(null);
   const [text, setText] = useState('');
+  const [redSendOpen, setRedSendOpen] = useState(false);
+  const [packetModal, setPacketModal] = useState<{ packet: RedPacketInfo; fromName: string; fromAvatar?: string } | null>(null);
   const [loading, setLoading] = useState(true);
   const scrollRef = useRef<ScrollView>(null);
   const keyboardHeight = useKeyboardHeight();
@@ -125,28 +128,41 @@ export function DMScreen() {
                       <UserBadges user={mine ? user : other} />
                       <Text style={[styles.metaTime, { color: t.faint }]}>{timeAgo(item.created_at)}</Text>
                     </View>
-                    <View
-                      style={[
-                        styles.bubble,
-                        mine
-                          ? { backgroundColor: t.accent, borderTopRightRadius: 5 }
-                          : { backgroundColor: t.card, borderTopLeftRadius: 5, ...(shadow.card as object) },
-                        pure && styles.bubblePure,
-                      ]}
-                    >
-                      {item.content ? (
-                        <RichText
-                          text={item.content}
-                          style={[styles.bubbleText, { color: mine ? colors.white : t.text }]}
-                          emojiSize={24}
-                          bigEmojiSize={56}
-                          linkColor={mine ? '#dbeafe' : undefined}
-                        />
-                      ) : null}
-                      {item.images && item.images.length ? (
-                        <MessageImages images={item.images} size={120} />
-                      ) : null}
-                    </View>
+                    {item.red_packet ? (
+                      <RedPacketBubble
+                        packet={item.red_packet}
+                        onPress={() =>
+                          setPacketModal({
+                            packet: item.red_packet as RedPacketInfo,
+                            fromName: mine ? '我' : nickname,
+                            fromAvatar: mine ? user.avatar : other?.avatar,
+                          })
+                        }
+                      />
+                    ) : (
+                      <View
+                        style={[
+                          styles.bubble,
+                          mine
+                            ? { backgroundColor: t.accent, borderTopRightRadius: 5 }
+                            : { backgroundColor: t.card, borderTopLeftRadius: 5, ...(shadow.card as object) },
+                          pure && styles.bubblePure,
+                        ]}
+                      >
+                        {item.content ? (
+                          <RichText
+                            text={item.content}
+                            style={[styles.bubbleText, { color: mine ? colors.white : t.text }]}
+                            emojiSize={24}
+                            bigEmojiSize={56}
+                            linkColor={mine ? '#dbeafe' : undefined}
+                          />
+                        ) : null}
+                        {item.images && item.images.length ? (
+                          <MessageImages images={item.images} size={120} />
+                        ) : null}
+                      </View>
+                    )}
                   </View>
                   {mine ? <Avatar uri={user.avatar} name={user.nickname} size={34} /> : null}
                 </View>
@@ -163,8 +179,48 @@ export function DMScreen() {
           maxLength={500}
           bottomInset={bottomPad}
           variant="wechat"
+          onRedPacket={user ? () => setRedSendOpen(true) : () => navigation.navigate('Login')}
         />
       </KeyboardAvoidingView>
+
+      <RedPacketSendModal
+        visible={redSendOpen}
+        scene="dm"
+        toName={nickname}
+        balance={user?.cash ?? ''}
+        onClose={() => setRedSendOpen(false)}
+        onSent={async (amount, greeting) => {
+          await Api.sendRedPacket('dm', amount, greeting, id);
+          await load();
+          refresh();
+        }}
+      />
+
+      <RedPacketModal
+        visible={!!packetModal}
+        packet={packetModal?.packet || null}
+        fromName={packetModal?.fromName || nickname}
+        fromAvatar={packetModal?.fromAvatar}
+        onClose={() => setPacketModal(null)}
+        onClaimed={(rp) => {
+          setMessages((prev) =>
+            prev.map((m) => (m.red_packet && m.red_packet.id === rp.id ? { ...m, red_packet: rp } : m)),
+          );
+          refresh();
+        }}
+        onUseSticker={
+          user
+            ? async (token) => {
+                try {
+                  await Api.dmSend(id, token, []);
+                  await load();
+                } catch (err: any) {
+                  toast.show(err?.message || '发送失败');
+                }
+              }
+            : undefined
+        }
+      />
     </View>
   );
 }

@@ -44,6 +44,8 @@ return [
         'orders' => 'schema.sql',
         'recharge_orders' => 'upgrade_20261213_recharge.sql',
         'recharge_packages' => 'upgrade_20261213_recharge.sql',
+        'red_packet_claims' => 'upgrade_20261217_red_packet.sql',
+        'red_packets' => 'upgrade_20261217_red_packet.sql',
         'rewards' => 'schema.sql',
         'service_messages' => 'upgrade_20261213_service_sessions.sql',
         'service_sessions' => 'upgrade_20261213_service_sessions.sql',
@@ -67,6 +69,7 @@ return [
         ],
         'direct_messages' => [
             'images' => 'upgrade_20261217_chat_images.sql',
+            'red_packet_id' => 'upgrade_20261217_red_packet.sql',
         ],
         'forum_replies' => [
             'images' => 'upgrade_20261217_chat_images.sql',
@@ -84,6 +87,7 @@ return [
         ],
         'messages' => [
             'images' => 'upgrade_20261217_chat_images.sql',
+            'red_packet_id' => 'upgrade_20261217_red_packet.sql',
         ],
         'notifications' => [
             'order_id' => 'upgrade_20261213_orders.sql',
