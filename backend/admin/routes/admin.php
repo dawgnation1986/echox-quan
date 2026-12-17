@@ -102,6 +102,7 @@ Route::prefix('admin')->middleware('admin.auth')->name('admin.')->group(function
     Route::get('/activities', [ActivityController::class, 'index'])->name('activities');
     Route::post('/activities', [ActivityController::class, 'store'])->name('activities.store');
     Route::post('/activities/prize/{id}/delete', [ActivityController::class, 'prizeDelete'])->name('activities.prize.delete')->whereNumber('id');
+    Route::post('/activities/prize/{id}', [ActivityController::class, 'prizeUpdate'])->name('activities.prize.update')->whereNumber('id');
     Route::post('/activities/{id}/prizes', [ActivityController::class, 'prizeStore'])->name('activities.prizes')->whereNumber('id');
     Route::post('/activities/{id}', [ActivityController::class, 'update'])->name('activities.update')->whereNumber('id');
     Route::post('/activities/{id}/delete', [ActivityController::class, 'destroy'])->name('activities.delete')->whereNumber('id');

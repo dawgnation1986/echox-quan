@@ -81,9 +81,15 @@ function activity_prize_public(array $p, int $index): array
 
 function api_activity_list(): void
 {
-    $rows = db()->query(
-        "SELECT * FROM activities WHERE status = 1 ORDER BY sort DESC, id DESC LIMIT 50"
-    )->fetchAll();
+    $viewer = current_user();
+    $viewerId = (int)($viewer['id'] ?? 0);
+    // audience_user_id > 0 的活动只给指定用户看，方便单独测试
+    $stmt = db()->prepare(
+        'SELECT * FROM activities WHERE status = 1 AND (audience_user_id = 0 OR audience_user_id = ?)
+         ORDER BY sort DESC, id DESC LIMIT 50'
+    );
+    $stmt->execute([$viewerId]);
+    $rows = $stmt->fetchAll();
     $list = [];
     foreach ($rows as $row) {
         $item = activity_public($row);
@@ -147,6 +153,10 @@ function api_activity_detail(int $id): void
     $stmt->execute([$id]);
     $row = $stmt->fetch();
     if (!$row) {
+        json_fail('活动不存在或已下线', 404, 404);
+    }
+    $viewer = current_user();
+    if ((int)($row['audience_user_id'] ?? 0) > 0 && (int)$row['audience_user_id'] !== (int)($viewer['id'] ?? 0)) {
         json_fail('活动不存在或已下线', 404, 404);
     }
 
@@ -236,6 +246,9 @@ function api_activity_draw(int $id): void
     $stmt->execute([$id]);
     $act = $stmt->fetch();
     if (!$act) {
+        json_fail('活动不存在', 404, 404);
+    }
+    if ((int)($act['audience_user_id'] ?? 0) > 0 && (int)$act['audience_user_id'] !== $uid) {
         json_fail('活动不存在', 404, 404);
     }
     if ((string)$act['kind'] === 'post') {

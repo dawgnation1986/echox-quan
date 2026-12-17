@@ -52,6 +52,11 @@
                         <label>或封面路径</label>
                         <input type="text" name="cover" placeholder="如 covers/xxx.jpg">
                     </div>
+                    <div class="field f-md">
+                        <label>仅指定用户可见（用户 ID，0 所有人）</label>
+                        <input type="number" name="audience_user_id" value="0" min="0">
+                        <div class="hint">填用户 ID（如 demo 是 8）则只有该用户能看到并参与，用于单独测试</div>
+                    </div>
                 </div>
             </div>
 
@@ -173,6 +178,10 @@
                                 <label>每人每天次数</label>
                                 <input type="number" name="per_day" value="{{ (int)$row->per_day }}" min="0" max="50">
                             </div>
+                            <div class="field f-sm">
+                                <label>仅指定用户可见（ID，0 所有人）</label>
+                                <input type="number" name="audience_user_id" value="{{ (int)($row->audience_user_id ?? 0) }}" min="0">
+                            </div>
                             <div class="field f-md">
                                 <label>结束时间</label>
                                 <input type="text" name="end_at" value="{{ $row->end_at }}">
@@ -201,11 +210,11 @@
                 </details>
 
                 @if (($row->kind ?? 'post') !== 'post')
-                    <details class="activity-panel">
+                    <details class="activity-panel" @if ($editPrize && (int)$editPrize->activity_id === (int)$row->id) open @endif>
                         <summary class="pkg-summary">奖品配置（{{ $prizeCount[$row->id] ?? 0 }} 个）</summary>
                         <table>
                             <thead>
-                            <tr><th>奖品</th><th>类型</th><th>数值</th><th>权重</th><th>库存</th><th>已发</th><th>操作</th></tr>
+                            <tr><th>奖品</th><th>类型</th><th>数值</th><th>权重（中奖概率）</th><th>库存</th><th>已发</th><th>操作</th></tr>
                             </thead>
                             <tbody>
                             @forelse ($prizes[$row->id] ?? [] as $prize)
@@ -213,14 +222,20 @@
                                     <td>{{ $prize->name }}</td>
                                     <td>{{ $prizeKinds[$prize->kind] ?? $prize->kind }}</td>
                                     <td>{{ $prize->kind === 'balance' ? '￥' . number_format((float)$prize->value, 2) : ($prize->kind === 'coin' ? (int)$prize->value : '—') }}</td>
-                                    <td>{{ $prize->weight }}</td>
+                                    <td>
+                                        {{ $prize->weight }}
+                                        <span class="cell-sub">{{ $prizeOdds[$prize->id] ?? 0 }}%</span>
+                                    </td>
                                     <td>{{ (int)$prize->stock < 0 ? '不限' : $prize->stock }}</td>
                                     <td>{{ $prize->issued }}</td>
                                     <td>
-                                        <form method="post" action="/admin/activities/prize/{{ $prize->id }}/delete">
-                                            @csrf
-                                            <button class="btn btn-light btn-sm" type="submit">删除</button>
-                                        </form>
+                                        <div class="prize-ops">
+                                            <a class="btn btn-light btn-sm" href="/admin/activities?edit_prize={{ $prize->id }}#prize-edit">编辑</a>
+                                            <form method="post" action="/admin/activities/prize/{{ $prize->id }}/delete">
+                                                @csrf
+                                                <button class="btn btn-light btn-sm" type="submit">删除</button>
+                                            </form>
+                                        </div>
                                     </td>
                                 </tr>
                             @empty
@@ -228,8 +243,63 @@
                             @endforelse
                             </tbody>
                         </table>
+
+                        @if ($editPrize && (int)$editPrize->activity_id === (int)$row->id)
+                            <form method="post" action="/admin/activities/prize/{{ $editPrize->id }}" class="pkg-form prize-edit-form" id="prize-edit">
+                                @csrf
+                                <div class="prize-edit-title">
+                                    编辑奖品 #{{ $editPrize->id }} · {{ $editPrize->name }}
+                                    <span class="cell-sub">已发 {{ (int)$editPrize->issued }} 个</span>
+                                </div>
+                                <div class="form-row">
+                                    <div class="field f-md">
+                                        <label>奖品名称</label>
+                                        <input type="text" name="name" value="{{ $editPrize->name }}" required>
+                                    </div>
+                                    <div class="field f-sm">
+                                        <label>类型</label>
+                                        <select name="kind">
+                                            @foreach ($prizeKinds as $key => $label)
+                                                <option value="{{ $key }}" @selected($editPrize->kind === $key)>{{ $label }}</option>
+                                            @endforeach
+                                        </select>
+                                    </div>
+                                    <div class="field f-sm">
+                                        <label>数值</label>
+                                        <input type="number" name="value" value="{{ (float)$editPrize->value }}" min="0" step="0.01">
+                                    </div>
+                                    <div class="field f-md">
+                                        <label>优惠券（类型选优惠券时）</label>
+                                        <select name="coupon_id">
+                                            <option value="0">不选择</option>
+                                            @foreach ($coupons as $coupon)
+                                                <option value="{{ $coupon->id }}" @selected((int)$editPrize->coupon_id === (int)$coupon->id)>#{{ $coupon->id }} {{ $coupon->title }}</option>
+                                            @endforeach
+                                        </select>
+                                    </div>
+                                    <div class="field f-sm">
+                                        <label>权重（越大越易中）</label>
+                                        <input type="number" name="weight" value="{{ (int)$editPrize->weight }}" min="0" max="100000">
+                                    </div>
+                                    <div class="field f-sm">
+                                        <label>库存（-1 不限）</label>
+                                        <input type="number" name="stock" value="{{ (int)$editPrize->stock }}">
+                                    </div>
+                                </div>
+                                <div class="hint prize-edit-hint">
+                                    当前有效奖品权重合计 {{ $activityWeights[$row->id] ?? 0 }}，这个奖品现在的中奖概率约 {{ $prizeOdds[$editPrize->id] ?? 0 }}%。
+                                    权重填 0 等于暂时不中这个奖；库存填 -1 不限量，填 0 或已发数量即停发；库存不能小于已发数量。
+                                </div>
+                                <div class="prize-edit-actions">
+                                    <button class="btn btn-sm" type="submit">保存奖品</button>
+                                    <a class="btn btn-light btn-sm" href="/admin/activities">取消编辑</a>
+                                </div>
+                            </form>
+                        @endif
+
                         <form method="post" action="/admin/activities/{{ $row->id }}/prizes" class="pkg-form">
                             @csrf
+                            <div class="prize-edit-title">添加奖品</div>
                             <div class="form-row">
                                 <div class="field f-md">
                                     <label>奖品名称</label>

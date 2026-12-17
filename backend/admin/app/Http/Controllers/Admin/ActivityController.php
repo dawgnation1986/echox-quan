@@ -19,17 +19,35 @@ class ActivityController extends Controller
     private const KINDS = ['post' => '图文活动', 'wheel' => '大转盘', 'egg' => '砸金蛋', 'lotto' => '抽签'];
     private const PRIZE_KINDS = ['none' => '谢谢参与', 'coin' => '回生点', 'balance' => '余额', 'coupon' => '优惠券'];
 
-    public function index()
+    public function index(Request $request)
     {
         $rows = DB::table('activities')->orderByDesc('sort')->orderByDesc('id')->get();
         $prizeCount = [];
-        foreach (DB::table('activity_prizes')->select('activity_id')->get() as $p) {
-            $prizeCount[$p->activity_id] = ($prizeCount[$p->activity_id] ?? 0) + 1;
-        }
         $prizes = [];
+        $prizeOdds = [];
+        $activityWeights = [];
         foreach (DB::table('activity_prizes')->orderBy('id')->get() as $p) {
+            $prizeCount[$p->activity_id] = ($prizeCount[$p->activity_id] ?? 0) + 1;
             $prizes[$p->activity_id][] = $p;
         }
+        // 当前有效权重合计与各奖品实际中奖概率（已发完或权重为 0 的不参与）
+        foreach ($prizes as $activityId => $list) {
+            $total = 0;
+            foreach ($list as $p) {
+                $left = (int)$p->stock < 0 ? PHP_INT_MAX : (int)$p->stock - (int)$p->issued;
+                if ($left > 0 && (int)$p->weight > 0) {
+                    $total += (int)$p->weight;
+                }
+            }
+            $activityWeights[$activityId] = $total;
+            foreach ($list as $p) {
+                $left = (int)$p->stock < 0 ? PHP_INT_MAX : (int)$p->stock - (int)$p->issued;
+                $eligible = $left > 0 && (int)$p->weight > 0;
+                $prizeOdds[$p->id] = $total > 0 && $eligible ? round((int)$p->weight / $total * 100, 1) : 0.0;
+            }
+        }
+        $editPrizeId = (int)$request->query('edit_prize', 0);
+        $editPrize = $editPrizeId > 0 ? DB::table('activity_prizes')->where('id', $editPrizeId)->first() : null;
         $coupons = DB::table('coupons')->where('status', 1)->orderByDesc('id')->limit(50)->get();
         $logs = DB::table('activity_logs')
             ->join('users', 'users.id', '=', 'activity_logs.user_id')
@@ -42,6 +60,9 @@ class ActivityController extends Controller
             'rows' => $rows,
             'prizeCount' => $prizeCount,
             'prizes' => $prizes,
+            'prizeOdds' => $prizeOdds,
+            'activityWeights' => $activityWeights,
+            'editPrize' => $editPrize,
             'coupons' => $coupons,
             'logs' => $logs,
             'kinds' => self::KINDS,
@@ -86,14 +107,12 @@ class ActivityController extends Controller
         return back()->with('ok', '活动已删除，参与记录保留');
     }
 
-    public function prizeStore(Request $request, int $id)
+    /** 奖品表单校验与整理；出错返回字符串 */
+    private function prizePayload(Request $request, int $issued = 0): array|string
     {
-        if (!DB::table('activities')->where('id', $id)->exists()) {
-            return back()->with('err', '活动不存在');
-        }
         $name = mb_substr(trim((string)$request->input('name')), 0, 60);
         if ($name === '') {
-            return back()->with('err', '请填写奖品名称');
+            return '请填写奖品名称';
         }
         $kind = (string)$request->input('kind', 'none');
         if (!isset(self::PRIZE_KINDS[$kind])) {
@@ -101,27 +120,62 @@ class ActivityController extends Controller
         }
         $value = round(max(0, (float)$request->input('value', 0)), 2);
         if ($kind === 'coin' && $value < 1) {
-            return back()->with('err', '回生点奖品至少 1 点');
+            return '回生点奖品至少 1 点';
         }
         if ($kind === 'balance' && $value <= 0) {
-            return back()->with('err', '余额奖品要大于 0');
+            return '余额奖品要大于 0';
         }
         $couponId = (int)$request->input('coupon_id', 0);
         if ($kind === 'coupon' && !DB::table('coupons')->where('id', $couponId)->exists()) {
-            return back()->with('err', '请选择要发的优惠券');
+            return '请选择要发的优惠券';
         }
-        DB::table('activity_prizes')->insert([
-            'activity_id' => $id,
+        // 权重就是中奖概率的相对值：0 表示暂不中这个奖，越大越容易中
+        $weight = max(0, min(100000, (int)$request->input('weight', 10)));
+        $stock = (int)$request->input('stock', -1);
+        if ($stock < 0) {
+            $stock = -1;
+        }
+        if ($stock >= 0 && $stock < $issued) {
+            return '库存不能小于已发数量（已发 ' . $issued . ' 个）';
+        }
+        return [
             'name' => $name,
             'kind' => $kind,
             'value' => $value,
             'coupon_id' => $kind === 'coupon' ? $couponId : 0,
-            'weight' => max(1, (int)$request->input('weight', 10)),
-            'stock' => (int)$request->input('stock', -1),
-            'issued' => 0,
-        ]);
-        $this->logAction($request, '新增活动奖品', '活动 #' . $id . ' · ' . $name);
+            'weight' => $weight,
+            'stock' => $stock,
+        ];
+    }
+
+    public function prizeStore(Request $request, int $id)
+    {
+        if (!DB::table('activities')->where('id', $id)->exists()) {
+            return back()->with('err', '活动不存在');
+        }
+        $data = $this->prizePayload($request, 0);
+        if (is_string($data)) {
+            return back()->with('err', $data);
+        }
+        DB::table('activity_prizes')->insert($data + ['activity_id' => $id, 'issued' => 0]);
+        $this->logAction($request, '新增活动奖品', '活动 #' . $id . ' · ' . $data['name']);
         return back()->with('ok', '奖品已加入');
+    }
+
+    /** 单独编辑某个奖品：名称/类型/数值/优惠券/权重(中奖概率)/库存 */
+    public function prizeUpdate(Request $request, int $id)
+    {
+        $prize = DB::table('activity_prizes')->where('id', $id)->first();
+        if (!$prize) {
+            return back()->with('err', '奖品不存在');
+        }
+        $data = $this->prizePayload($request, (int)$prize->issued);
+        if (is_string($data)) {
+            return redirect('/admin/activities?edit_prize=' . $id . '#prize-edit')->with('err', $data);
+        }
+        DB::table('activity_prizes')->where('id', $id)->update($data);
+        $this->logAction($request, '编辑活动奖品', '活动 #' . $prize->activity_id . ' · #' . $id . ' ' . $data['name']);
+        return redirect('/admin/activities?edit_prize=' . $id . '#prize-edit')->with('ok', '奖品已更新，中奖概率与库存已按新值生效');
     }
 
     public function prizeDelete(Request $request, int $id)
@@ -214,6 +268,10 @@ class ActivityController extends Controller
                 : ($row->end_at ?? null),
             'status' => (int)$request->input('status', 1) === 1 ? 1 : 0,
             'sort' => $request->has('sort') ? (int)$request->input('sort', 0) : (int)($row->sort ?? 0),
+            // 0 所有人可见；填用户 ID 则只有该用户能在 APP 里看到并参与（用于内部测试）
+            'audience_user_id' => $request->has('audience_user_id')
+                ? max(0, (int)$request->input('audience_user_id', 0))
+                : (int)($row->audience_user_id ?? 0),
         ];
     }
 }

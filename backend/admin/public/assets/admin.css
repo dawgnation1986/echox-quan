@@ -1159,3 +1159,17 @@ input[type="file"]::file-selector-button:hover { background: var(--blue-dark); }
 .dash-hot-name { flex: 1; min-width: 0; font-size: 12.5px; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .dash-hot-meta { font-size: 10.5px; color: var(--faint); white-space: nowrap; }
 @media (max-width: 900px) { .dash-charts { grid-template-columns: 1fr; } }
+
+/* 活动奖品编辑 */
+.prize-ops { display: flex; align-items: center; gap: 6px; }
+.prize-ops form { margin: 0; }
+.prize-edit-form {
+    margin-top: 12px;
+    padding: 12px 14px;
+    background: #f8fbff;
+    border: 1px solid var(--line);
+    border-radius: 12px;
+}
+.prize-edit-title { font-size: 12.5px; font-weight: 800; color: var(--ink); margin-bottom: 8px; }
+.prize-edit-hint { margin-top: 8px; line-height: 1.7; }
+.prize-edit-actions { display: flex; align-items: center; gap: 8px; margin-top: 10px; }
