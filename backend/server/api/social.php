@@ -159,7 +159,7 @@ function api_dm_conversations(): void
          FROM direct_messages m
          INNER JOIN (
             SELECT MAX(id) AS mid FROM direct_messages
-            WHERE from_id = ? OR to_id = ?
+            WHERE (from_id = ? OR to_id = ?) AND type <> \'red_packet_tip\'
             GROUP BY IF(from_id = ?, to_id, from_id)
          ) t ON t.mid = m.id
          INNER JOIN users u ON u.id = IF(m.from_id = ?, m.to_id, m.from_id)
@@ -169,8 +169,8 @@ function api_dm_conversations(): void
     $rows = $stmt->fetchAll();
 
     $unreadStmt = db()->prepare(
-        'SELECT from_id, COUNT(*) AS c FROM direct_messages
-         WHERE to_id = ? AND read_at IS NULL GROUP BY from_id'
+        "SELECT from_id, COUNT(*) AS c FROM direct_messages
+         WHERE to_id = ? AND read_at IS NULL AND type <> 'red_packet_tip' GROUP BY from_id"
     );
     $unreadStmt->execute([$uid]);
     $unread = [];
@@ -207,7 +207,7 @@ function api_dm_messages(int $userId): void
     $other = social_user($userId);
     $afterId = max(0, int_input('after_id'));
 
-    db()->prepare('UPDATE direct_messages SET read_at = NOW() WHERE to_id = ? AND from_id = ? AND read_at IS NULL')
+    db()->prepare("UPDATE direct_messages SET read_at = NOW() WHERE to_id = ? AND from_id = ? AND read_at IS NULL AND type <> 'red_packet_tip'")
         ->execute([$uid, $userId]);
 
     $stmt = db()->prepare(
@@ -226,6 +226,7 @@ function api_dm_messages(int $userId): void
             'from_id' => (int)$r['from_id'],
             'to_id' => (int)$r['to_id'],
             'content' => $r['content'],
+            'type' => (string)($r['type'] ?? 'text'),
             'images' => content_images_public($r['images'] ?? null),
             'created_at' => $r['created_at'],
             'read' => $r['read_at'] !== null,

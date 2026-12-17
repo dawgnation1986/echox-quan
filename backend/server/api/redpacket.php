@@ -11,6 +11,13 @@
 const RED_PACKET_EXPIRE_HOURS = 24;
 const RED_PACKET_MAX_AMOUNT = 200.0;
 
+/** 昵称优先，没有昵称退回用户名 */
+function red_packet_user_name($nickname, $username): string
+{
+    $n = trim((string)$nickname);
+    return $n !== '' ? $n : trim((string)$username);
+}
+
 /** 红包给前端看的状态（金额只在本人已领取时返回，避免未拆先漏） */
 function red_packet_public(array $row, int $viewerId): array
 {
@@ -28,7 +35,13 @@ function red_packet_public(array $row, int $viewerId): array
         'status' => $status,
         'mine' => $mine,
         'is_sender' => (int)($row['from_id'] ?? 0) === $viewerId,
+        'from_id' => (int)($row['from_id'] ?? 0),
+        'from_name' => red_packet_user_name($row['from_nickname'] ?? '', $row['from_username'] ?? ''),
     ];
+    if ($status === 1 && $claimedBy > 0) {
+        $out['claimed_by'] = $claimedBy;
+        $out['claimer_name'] = red_packet_user_name($row['claimer_nickname'] ?? '', $row['claimer_username'] ?? '');
+    }
     if ($mine) {
         $amount = $row['claim_amount'] ?? $row['amount'] ?? 0;
         $out['amount'] = number_format((float)$amount, 2, '.', '');
@@ -46,8 +59,13 @@ function red_packets_map(array $ids, int $viewerId): array
     $in = implode(',', array_fill(0, count($ids), '?'));
     try {
         $stmt = db()->prepare(
-            'SELECT p.*, c.user_id AS claim_user_id, c.amount AS claim_amount
-             FROM red_packets p LEFT JOIN red_packet_claims c ON c.packet_id = p.id
+            'SELECT p.*, c.user_id AS claim_user_id, c.amount AS claim_amount,
+                    fu.nickname AS from_nickname, fu.username AS from_username,
+                    cu.nickname AS claimer_nickname, cu.username AS claimer_username
+             FROM red_packets p
+             LEFT JOIN red_packet_claims c ON c.packet_id = p.id
+             LEFT JOIN users fu ON fu.id = p.from_id
+             LEFT JOIN users cu ON cu.id = p.claimed_by
              WHERE p.id IN (' . $in . ')'
         );
         $stmt->execute($ids);
@@ -60,6 +78,24 @@ function red_packets_map(array $ids, int $viewerId): array
         $map[(int)$row['id']] = red_packet_public($row, $viewerId);
     }
     return $map;
+}
+
+/** 领取成功后写入一条居中提示消息：群聊进 messages，私信进 direct_messages（type=red_packet_tip） */
+function red_packet_tip_insert(PDO $pdo, array $packet, int $claimerId): void
+{
+    $pid = (int)$packet['id'];
+    if ((string)($packet['scene'] ?? 'dm') === 'dm') {
+        // 私信提示直接标记已读，不占未读红点；聊天页按 type 渲染成居中胶囊
+        $pdo->prepare(
+            "INSERT INTO direct_messages (from_id, to_id, content, type, red_packet_id, read_at, created_at)
+             VALUES (?,?,?,'red_packet_tip',?,NOW(),NOW())"
+        )->execute([$claimerId, (int)$packet['from_id'], '', $pid]);
+    } else {
+        $pdo->prepare(
+            "INSERT INTO messages (user_id, content, type, red_packet_id, created_at)
+             VALUES (?,?,'red_packet_tip',?,NOW())"
+        )->execute([$claimerId, '', $pid]);
+    }
 }
 
 /** POST /redpackets —— 发红包：scene=dm 需 to_id；群聊发到社区群聊 */
@@ -178,7 +214,8 @@ function api_red_packet_open(int $id): void
                 $packet['status'] = 1;
                 $packet['claimed_by'] = $uid;
                 $packet['claim_amount'] = $claim['amount'];
-                json_ok(['already' => true, 'red_packet' => red_packet_public($packet, $uid)], '已领取过');
+                $fresh = red_packets_map([$id], $uid)[$id] ?? red_packet_public($packet, $uid);
+                json_ok(['already' => true, 'red_packet' => $fresh], '已领取过');
             }
             json_fail('手慢了，红包已被领完', 410, 410);
         }
@@ -223,6 +260,7 @@ function api_red_packet_open(int $id): void
             $pdo->rollBack();
             json_fail('领取失败，请稍后重试');
         }
+        red_packet_tip_insert($pdo, $packet, $uid);
         $pdo->commit();
     } catch (Throwable $ex) {
         if ($pdo->inTransaction()) {
@@ -236,6 +274,8 @@ function api_red_packet_open(int $id): void
     $packet['claimed_by'] = $uid;
     $packet['claim_amount'] = $amountText;
     $claimerName = $user['nickname'] ?: $user['username'];
+    // 重新取一次带昵称的完整状态（气泡与领取提示都要用）
+    $publicPacket = red_packets_map([(int)$packet['id']], $uid)[(int)$packet['id']] ?? red_packet_public($packet, $uid);
     notify(
         (int)$packet['from_id'],
         'red_packet',
@@ -248,7 +288,7 @@ function api_red_packet_open(int $id): void
     );
 
     json_ok([
-        'red_packet' => red_packet_public($packet, $uid),
+        'red_packet' => $publicPacket,
         'amount' => $amountText,
         'balance' => number_format((float)$newBalance, 2, '.', ''),
     ], '领取成功');

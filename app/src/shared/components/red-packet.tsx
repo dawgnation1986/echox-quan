@@ -18,6 +18,7 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { Api, ApiError, RedPacketInfo } from '../lib/api';
 import { emojiToken, getEmoji } from '../lib/emoji';
+import { redPacketFlipHaptic, redPacketRevealFeedback } from '../lib/feedback';
 import { useTheme } from '../theme/theme-mode';
 import { Avatar, Press, useToast } from './ui';
 
@@ -97,7 +98,54 @@ export function RedPacketBubble({
   );
 }
 
-/* ------------------------------------------------------------------ 发红包面板 */
+/* ------------------------------------------------------------------ 领取提示胶囊（你领取了 xx 的红包 / xx 领取了你的红包） */
+
+export function RedPacketTip({
+  packet,
+  viewerId,
+  fallbackFromName,
+}: {
+  packet?: RedPacketInfo | null;
+  viewerId?: number;
+  fallbackFromName?: string;
+}) {
+  const { t } = useTheme();
+  if (!packet) return null;
+  const fromName = packet.from_name || fallbackFromName || '对方';
+  const claimer = packet.claimer_name || '对方';
+  const mineClaim = !!viewerId && packet.claimed_by === viewerId;
+  // [文字, 样式]：昵称浅灰，「红包」橙色，其余深灰
+  let segs: { text: string; kind?: 'name' | 'hot' }[];
+  if (mineClaim) {
+    segs = [{ text: '你领取了' }, { text: fromName, kind: 'name' }, { text: '的' }, { text: '红包', kind: 'hot' }];
+  } else if (packet.is_sender) {
+    segs = [{ text: claimer, kind: 'name' }, { text: '领取了你的' }, { text: '红包', kind: 'hot' }];
+  } else {
+    segs = [
+      { text: claimer, kind: 'name' },
+      { text: '领取了' },
+      { text: fromName, kind: 'name' },
+      { text: '的' },
+      { text: '红包', kind: 'hot' },
+    ];
+  }
+  return (
+    <View style={styles.tipRow}>
+      <View style={[styles.tipPill, { backgroundColor: t.card }]}>
+        <RedPacketIcon size={18} />
+        <Text style={[styles.tipText, { color: t.body }]} numberOfLines={1}>
+          {segs.map((s, i) => (
+            <Text key={i} style={s.kind === 'hot' ? styles.tipHot : s.kind === 'name' ? { color: t.muted } : undefined}>
+              {s.text}
+            </Text>
+          ))}
+        </Text>
+      </View>
+    </View>
+  );
+}
+
+/* ------------------------------------------------------------------ 发红包页（按微信「发红包」整页） */
 
 export function RedPacketSendModal({
   visible,
@@ -114,29 +162,33 @@ export function RedPacketSendModal({
   onClose: () => void;
   onSent: (amount: string, greeting: string) => Promise<void>;
 }) {
-  const { t } = useTheme();
   const toast = useToast();
   const insets = useSafeAreaInsets();
   const [amount, setAmount] = useState('');
-  const [greeting, setGreeting] = useState('恭喜发财，大吉大利');
+  const [greeting, setGreeting] = useState('');
   const [busy, setBusy] = useState(false);
 
   useEffect(() => {
     if (visible) {
       setAmount('');
-      setGreeting('恭喜发财，大吉大利');
+      setGreeting('');
       setBusy(false);
     }
   }, [visible]);
 
   const amountTrim = amount.trim();
   const valid = /^\d{1,3}(\.\d{1,2})?$/.test(amountTrim) && Number(amountTrim) >= 0.01 && Number(amountTrim) <= 200;
+  const bigText = valid ? Number(amountTrim).toFixed(2) : '0.00';
   const overBalance = !!balance && balance !== '' && valid && Number(amountTrim) > Number(balance) + 1e-6;
 
   const submit = async () => {
     if (busy) return;
+    if (!amountTrim) {
+      toast.show('请输入红包金额');
+      return;
+    }
     if (!valid) {
-      toast.show('请输入 0.01 ~ 200 的金额，最多两位小数');
+      toast.show('金额需为 0.01 ~ 200，最多两位小数');
       return;
     }
     if (overBalance) {
@@ -154,58 +206,110 @@ export function RedPacketSendModal({
     }
   };
 
+  // 祝福语右边的笑脸加号：点一下追加一个表情（最多 30 字）
+  const addSmiley = () => {
+    setGreeting((prev) => ((prev || '恭喜发财，大吉大利') + '😊').slice(0, 30));
+  };
+
+  // 群聊 / 私信页面标题都叫「发红包」，只在发送接口里区分 scene / 收件人
+  void scene;
+  void toName;
+
   return (
-    <Modal visible={visible} transparent animationType="fade" onRequestClose={onClose}>
-      <View style={styles.sendMask}>
-        <Pressable style={StyleSheet.absoluteFill} onPress={onClose} />
-        <View style={[styles.sendCard, { backgroundColor: t.card, marginTop: Math.max(insets.top + 46, 64) }]}>
-          <View style={styles.sendHead}>
-            <Text style={styles.sendTitle} numberOfLines={1}>
-              {scene === 'dm' ? `发红包给 ${toName || '好友'}` : '发群聊红包'}
-            </Text>
-            <Text style={[styles.sendBalance, { color: t.muted }]}>
-              可用余额 {balance !== undefined && balance !== '' ? `¥${Number(balance).toFixed(2)}` : '--'}
-            </Text>
-          </View>
-          <View style={[styles.amountRow, { borderBottomColor: t.line }]}>
-            <Text style={[styles.amountPrefix, { color: t.text }]}>¥</Text>
+    <Modal visible={visible} animationType="slide" onRequestClose={onClose} statusBarTranslucent>
+      <View style={[styles.rpPage, { paddingTop: insets.top }]}>
+        <View style={styles.rpHead}>
+          <Press onPress={onClose} hitSlop={10} style={styles.rpHeadBtn}>
+            <Ionicons name="chevron-back" size={26} color="#191919" />
+          </Press>
+          <Text style={styles.rpTitle}>发红包</Text>
+          <Press
+            onPress={() => toast.show('红包记录请在钱包明细里查看')}
+            hitSlop={10}
+            style={[styles.rpHeadBtn, styles.rpHeadRight]}
+          >
+            <Ionicons name="ellipsis-horizontal" size={22} color="#191919" />
+          </Press>
+        </View>
+
+        <View style={styles.rpCard}>
+          <View style={styles.rpRow}>
+            <Text style={styles.rpLabel}>金额</Text>
             <TextInput
               value={amount}
               onChangeText={setAmount}
-              placeholder="0.00"
-              placeholderTextColor={t.faint}
+              placeholder="¥0.00"
+              placeholderTextColor="#b6b6b6"
               keyboardType="decimal-pad"
               maxLength={6}
               autoFocus
-              style={[styles.amountInput, { color: t.text }]}
+              style={styles.rpAmountInput}
             />
           </View>
-          <TextInput
-            value={greeting}
-            onChangeText={(v) => setGreeting(v.slice(0, 30))}
-            placeholder="恭喜发财，大吉大利"
-            placeholderTextColor={t.faint}
-            maxLength={30}
-            style={[styles.greetingInput, { color: t.text, backgroundColor: t.sunken }]}
-          />
-          <Text style={[styles.sendHint, { color: t.faint }]}>
-            单个红包整包领取、先到先得；24 小时无人领取自动退回余额
-          </Text>
-          <Press onPress={submit} disabled={busy} hitSlop={4}>
-            <LinearGradient
-              colors={busy ? ['#f0a79d', '#e88c80'] : ['#f15d4a', '#e4483a']}
-              start={{ x: 0, y: 0 }}
-              end={{ x: 1, y: 1 }}
-              style={styles.sendBtnGrad}
-            >
-              {busy ? (
-                <ActivityIndicator size="small" color="#ffe1b0" />
-              ) : (
-                <Text style={styles.sendBtnText}>塞钱进红包</Text>
-              )}
-            </LinearGradient>
+        </View>
+
+        <View style={styles.rpCard}>
+          <View style={styles.rpRow}>
+            <TextInput
+              value={greeting}
+              onChangeText={(v) => setGreeting(v.slice(0, 30))}
+              placeholder="恭喜发财，大吉大利"
+              placeholderTextColor="#b6b6b6"
+              maxLength={30}
+              style={styles.rpGreetingInput}
+            />
+            <Press onPress={addSmiley} hitSlop={8}>
+              <View style={styles.rpSmileBtn}>
+                <Ionicons name="happy-outline" size={23} color="#777777" />
+                <Text style={styles.rpSmilePlus}>+</Text>
+              </View>
+            </Press>
+          </View>
+        </View>
+
+        <View style={[styles.rpCard, styles.rpCoverCard]}>
+          <View style={styles.rpCoverInfo}>
+            <Text style={styles.rpLabel}>红包封面</Text>
+            <Text style={styles.rpCoverSub}>默认封面</Text>
+          </View>
+          <Press onPress={() => toast.show('当前使用默认红包封面')} hitSlop={6}>
+            <View style={styles.rpCoverRow}>
+              <View style={styles.rpCoverThumb}>
+                <LinearGradient
+                  colors={['#f56a54', '#de4334']}
+                  start={{ x: 0.1, y: 0 }}
+                  end={{ x: 0.9, y: 1 }}
+                  style={StyleSheet.absoluteFill}
+                />
+                <View style={styles.rpCoverArc} />
+                <View style={styles.rpCoverArc2} />
+                <View style={styles.rpCoverBand}>
+                  <View style={styles.rpCoverSeal}>
+                    <Text style={styles.rpCoverSealText}>¥</Text>
+                  </View>
+                </View>
+              </View>
+              <Ionicons name="chevron-forward" size={18} color="#c2c2c2" />
+            </View>
           </Press>
         </View>
+
+        <View style={styles.rpBigWrap}>
+          <Text style={styles.rpBigYen}>¥</Text>
+          <Text style={styles.rpBigAmount}>{bigText}</Text>
+        </View>
+
+        <Press onPress={submit} disabled={busy} hitSlop={6}>
+          <View style={styles.rpSubmit}>
+            {busy ? (
+              <ActivityIndicator size="small" color="#ffffff" />
+            ) : (
+              <Text style={styles.rpSubmitText}>塞钱进红包</Text>
+            )}
+          </View>
+        </Press>
+
+        <Text style={[styles.rpFoot, { bottom: Math.max(insets.bottom, 12) + 16 }]}>可直接使用余额发红包</Text>
       </View>
     </Modal>
   );
@@ -291,6 +395,7 @@ export function RedPacketModal({
     }
     setBlockMsg('');
     setOpening(true);
+    redPacketFlipHaptic();
     spin.setValue(0);
     // 铜钱像硬币一样沿 Y 轴慢慢翻转（720°，1.7 秒），同时并行拆分接口
     const spinDone = new Promise<void>((resolve) => {
@@ -323,6 +428,7 @@ export function RedPacketModal({
         setOpening(false);
         setAmountText(amt);
         setStage('result');
+        redPacketRevealFeedback();
         reveal.setValue(0);
         Animated.spring(reveal, { toValue: 1, speed: 13, bounciness: 6, useNativeDriver: true }).start();
         if (r.red_packet) onClaimed?.(r.red_packet, amt);
@@ -475,31 +581,112 @@ const styles = StyleSheet.create({
   bubbleLabel: { fontSize: 11, color: 'rgba(255,255,255,0.9)', fontWeight: '500' },
   bubbleStatus: { fontSize: 11, color: 'rgba(255,255,255,0.92)', fontWeight: '700' },
 
-  /* 发红包面板 */
-  sendMask: { flex: 1, backgroundColor: 'rgba(15,23,42,0.45)', alignItems: 'center', paddingHorizontal: 22 },
-  sendCard: { width: '100%', maxWidth: 330, borderRadius: 18, padding: 18 },
-  sendHead: { alignItems: 'center', gap: 4, marginBottom: 14 },
-  sendTitle: { fontSize: 16, fontWeight: '800', color: '#e5483a' },
-  sendBalance: { fontSize: 11.5 },
-  amountRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    borderBottomWidth: StyleSheet.hairlineWidth,
-    paddingBottom: 6,
-    marginBottom: 12,
+  /* 发红包页（微信「发红包」整页还原） */
+  rpPage: { flex: 1, backgroundColor: '#f2f2f2' },
+  rpHead: { height: 48, flexDirection: 'row', alignItems: 'center', paddingHorizontal: 6 },
+  rpHeadBtn: { width: 44, height: 44, alignItems: 'center', justifyContent: 'center' },
+  rpHeadRight: { alignItems: 'flex-end' },
+  rpTitle: { flex: 1, textAlign: 'center', fontSize: 17, fontWeight: '600', color: '#191919' },
+  rpCard: {
+    backgroundColor: '#ffffff',
+    borderRadius: 10,
+    marginHorizontal: 12,
+    marginTop: 10,
+    paddingHorizontal: 16,
+    height: 58,
+    justifyContent: 'center',
   },
-  amountPrefix: { fontSize: 26, fontWeight: '800', marginRight: 6, marginTop: 2 },
-  amountInput: { flex: 1, minWidth: 0, fontSize: 30, fontWeight: '800', padding: 0, margin: 0, outlineStyle: 'none' as any },
-  greetingInput: { borderRadius: 10, paddingHorizontal: 12, paddingVertical: 10, fontSize: 13, outlineStyle: 'none' as any },
-  sendHint: { fontSize: 10.5, lineHeight: 16, marginTop: 9 },
-  sendBtnGrad: {
-    marginTop: 14,
-    height: 44,
-    borderRadius: 12,
+  rpRow: { flexDirection: 'row', alignItems: 'center' },
+  rpLabel: { fontSize: 16.5, fontWeight: '600', color: '#191919' },
+  rpAmountInput: {
+    flex: 1,
+    minWidth: 0,
+    textAlign: 'right',
+    fontSize: 16.5,
+    fontWeight: '600',
+    color: '#191919',
+    padding: 0,
+    margin: 0,
+    outlineStyle: 'none' as any,
+  },
+  rpGreetingInput: {
+    flex: 1,
+    minWidth: 0,
+    fontSize: 16,
+    color: '#191919',
+    padding: 0,
+    margin: 0,
+    outlineStyle: 'none' as any,
+  },
+  rpSmileBtn: { width: 28, height: 26, alignItems: 'center', justifyContent: 'center' },
+  rpSmilePlus: { position: 'absolute', right: 0, bottom: 0, fontSize: 13, fontWeight: '700', color: '#777777', lineHeight: 14 },
+  rpCoverCard: { height: 86, flexDirection: 'row', alignItems: 'center' },
+  rpCoverSub: { fontSize: 12.5, color: '#8f8f8f', marginTop: 5 },
+  rpCoverRow: { flexDirection: 'row', alignItems: 'center', gap: 6 },
+  rpCoverInfo: { flex: 1 },
+  rpCoverThumb: { width: 44, height: 60, borderRadius: 5, overflow: 'hidden', backgroundColor: '#e04838' },
+  rpCoverArc: {
+    position: 'absolute',
+    left: -10,
+    top: 12,
+    width: 64,
+    height: 64,
+    borderRadius: 32,
+    borderWidth: 1.5,
+    borderColor: 'rgba(255,214,150,0.5)',
+  },
+  rpCoverArc2: {
+    position: 'absolute',
+    left: 4,
+    top: 20,
+    width: 36,
+    height: 36,
+    borderRadius: 18,
+    borderWidth: 1,
+    borderColor: 'rgba(255,214,150,0.35)',
+  },
+  rpCoverBand: {
+    position: 'absolute',
+    left: 0,
+    right: 0,
+    bottom: 0,
+    height: 24,
+    backgroundColor: '#d43c2c',
     alignItems: 'center',
     justifyContent: 'center',
   },
-  sendBtnText: { fontSize: 15, fontWeight: '800', color: '#fff8e6' },
+  rpCoverSeal: { width: 17, height: 17, borderRadius: 8.5, backgroundColor: '#f6d489', alignItems: 'center', justifyContent: 'center' },
+  rpCoverSealText: { fontSize: 9.5, fontWeight: '800', color: '#a63a1f' },
+  rpBigWrap: { flexDirection: 'row', alignItems: 'baseline', justifyContent: 'center', marginTop: 64 },
+  rpBigYen: { fontSize: 27, fontWeight: '800', color: '#191919', marginRight: 8 },
+  rpBigAmount: { fontSize: 38, fontWeight: '800', color: '#191919', letterSpacing: 0.5 },
+  rpSubmit: {
+    alignSelf: 'center',
+    marginTop: 24,
+    width: 164,
+    height: 40,
+    borderRadius: 6,
+    backgroundColor: '#ec6355',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  rpSubmitText: { fontSize: 15, fontWeight: '600', color: '#ffffff' },
+  rpFoot: { position: 'absolute', alignSelf: 'center', fontSize: 12, color: '#9c9c9c' },
+
+  /* 领取提示胶囊 */
+  tipRow: { alignItems: 'center', paddingVertical: 2 },
+  tipPill: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 5,
+    paddingLeft: 5,
+    paddingRight: 10,
+    paddingVertical: 4,
+    borderRadius: 6,
+    maxWidth: '86%',
+  },
+  tipText: { fontSize: 13, lineHeight: 18 },
+  tipHot: { color: '#f09a38' },
 
   /* 拆红包卡片 */
   cardMask: {
@@ -579,7 +766,16 @@ const styles = StyleSheet.create({
     borderBottomLeftRadius: 210,
     borderBottomRightRadius: 210,
   },
-  resultBack: { position: 'absolute', left: 12, width: 36, height: 36, alignItems: 'center', justifyContent: 'center' },
+  resultBack: {
+    position: 'absolute',
+    left: 12,
+    width: 36,
+    height: 36,
+    alignItems: 'center',
+    justifyContent: 'center',
+    // 结果页主体是后面的兄弟节点且铺满全屏，不给 zIndex 会被它盖住点不到
+    zIndex: 5,
+  },
   resultBody: { flex: 1, alignItems: 'center', paddingTop: 126, paddingHorizontal: 26 },
   resultFrom: { flexDirection: 'row', alignItems: 'center', gap: 8, maxWidth: '90%' },
   resultFromText: { fontSize: 15.5, fontWeight: '700', maxWidth: 220 },

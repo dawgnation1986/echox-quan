@@ -589,6 +589,10 @@ export type RedPacketInfo = {
   mine: boolean;
   is_sender: boolean;
   amount?: string;
+  from_id?: number;
+  from_name?: string;
+  claimed_by?: number;
+  claimer_name?: string;
 };
 
 export type ChatMessage = {
@@ -622,6 +626,7 @@ export type DMMessage = {
   from_id: number;
   to_id: number;
   content: string;
+  type?: string;
   images?: string[];
   red_packet_id?: number;
   red_packet?: RedPacketInfo | null;

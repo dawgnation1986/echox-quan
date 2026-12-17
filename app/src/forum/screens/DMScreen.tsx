@@ -18,7 +18,7 @@ import { Avatar, Backdrop, Empty, Loader, Press, TopBar, useToast } from '../../
 import { RichText } from '../../shared/components/rich-text';
 import { MessageImages } from '../../shared/components/message-images';
 import { MessageComposer } from '../../shared/components/message-composer';
-import { RedPacketBubble, RedPacketModal, RedPacketSendModal } from '../../shared/components/red-packet';
+import { RedPacketBubble, RedPacketModal, RedPacketSendModal, RedPacketTip } from '../../shared/components/red-packet';
 import { timeAgo } from '../../shared/lib/utils';
 
 type Nav = NativeStackNavigationProp<RootStackParamList>;
@@ -113,6 +113,10 @@ export function DMScreen() {
               <Empty icon="chatbubble-ellipses-outline" title="还没有聊天记录" desc={`给 ${nickname} 打个招呼吧`} />
             ) : null}
             {messages.map((item) => {
+              // 领取提示：居中小胶囊，不进气泡流程
+              if (item.type === 'red_packet_tip') {
+                return <RedPacketTip key={item.id} packet={item.red_packet} viewerId={user.id} />;
+              }
               const mine = item.from_id === user.id;
               const pure = !!item.content && isEmojiOnly(item.content) && !(item.images && item.images.length);
               return (
@@ -207,6 +211,8 @@ export function DMScreen() {
             prev.map((m) => (m.red_packet && m.red_packet.id === rp.id ? { ...m, red_packet: rp } : m)),
           );
           refresh();
+          // 重新拉列表把刚写入的领取提示带出来
+          load().then(() => setTimeout(() => scrollRef.current?.scrollToEnd({ animated: true }), 80));
         }}
         onUseSticker={
           user

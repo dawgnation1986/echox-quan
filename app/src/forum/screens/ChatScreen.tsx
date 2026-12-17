@@ -17,7 +17,7 @@ import { Avatar, Backdrop, Empty, Loader, Press, TopBar, useToast } from '../../
 import { RichText } from '../../shared/components/rich-text';
 import { MessageImages } from '../../shared/components/message-images';
 import { MessageComposer } from '../../shared/components/message-composer';
-import { RedPacketBubble, RedPacketModal, RedPacketSendModal } from '../../shared/components/red-packet';
+import { RedPacketBubble, RedPacketModal, RedPacketSendModal, RedPacketTip } from '../../shared/components/red-packet';
 import { timeAgo } from '../../shared/lib/utils';
 
 type Nav = NativeStackNavigationProp<RootStackParamList>;
@@ -139,6 +139,10 @@ export function ChatScreen() {
             </View>
             {messages.length === 0 ? <Empty icon="chatbubbles-outline" title="还没有人发言" desc="来成为第一个打招呼的人" /> : null}
             {messages.map((item) => {
+              // 领取提示：居中小胶囊，不进气泡 / 点赞流程
+              if (item.type === 'red_packet_tip') {
+                return <RedPacketTip key={item.id} packet={item.red_packet} viewerId={user?.id} />;
+              }
               const mine = user?.id === item.user.id;
               const pure = !!item.content && isEmojiOnly(item.content) && !(item.images && item.images.length);
               return (
@@ -244,6 +248,8 @@ export function ChatScreen() {
             prev.map((m) => (m.red_packet && m.red_packet.id === rp.id ? { ...m, red_packet: rp } : m)),
           );
           refresh();
+          // 重新拉列表把刚写入的「你领取了 xx 的红包」提示带出来
+          load().then(() => setTimeout(() => scrollRef.current?.scrollToEnd({ animated: true }), 80));
         }}
         onUseSticker={
           user

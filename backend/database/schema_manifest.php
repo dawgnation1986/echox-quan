@@ -70,6 +70,7 @@ return [
         'direct_messages' => [
             'images' => 'upgrade_20261217_chat_images.sql',
             'red_packet_id' => 'upgrade_20261217_red_packet.sql',
+            'type' => 'upgrade_20261218_red_packet_tip.sql',
         ],
         'forum_replies' => [
             'images' => 'upgrade_20261217_chat_images.sql',

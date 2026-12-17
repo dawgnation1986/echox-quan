@@ -73,11 +73,12 @@ function api_message_list(): void
                 ]),
         ];
     }
-    $total = (int)db()->query('SELECT COUNT(*) AS c FROM messages')->fetch()['c'];
-    $today = (int)db()->query('SELECT COUNT(*) AS c FROM messages WHERE created_at >= CURDATE()')->fetch()['c'];
+    // 领取提示不算发言，统计里排除
+    $total = (int)db()->query("SELECT COUNT(*) AS c FROM messages WHERE type <> 'red_packet_tip'")->fetch()['c'];
+    $today = (int)db()->query("SELECT COUNT(*) AS c FROM messages WHERE type <> 'red_packet_tip' AND created_at >= CURDATE()")->fetch()['c'];
     $active = (int)db()->query(
-        'SELECT COUNT(DISTINCT user_id) AS c FROM messages
-         WHERE user_id > 0 AND created_at >= (NOW() - INTERVAL 10 MINUTE)'
+        "SELECT COUNT(DISTINCT user_id) AS c FROM messages
+         WHERE user_id > 0 AND type <> 'red_packet_tip' AND created_at >= (NOW() - INTERVAL 10 MINUTE)"
     )->fetch()['c'];
     json_ok([
         'list' => $list,
