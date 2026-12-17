@@ -91,15 +91,16 @@
 
 3. 建表方式（二选一）：
 
-**推荐：浏览器打开后台安装向导** `https://admin.example.com/install.php`，填数据库与管理员账号。向导会自动执行 `schema.sql`（空库时）以及 `backend/database/` 下**全部** `upgrade_*.sql`（有依赖的脚本会自动补跑一轮，重复对象自动跳过），装完把 `public/install.php` 删掉。
+**推荐：浏览器打开后台安装向导** `https://admin.example.com/install.php`，填数据库与管理员账号。空库时向导只执行 `schema.sql`（已含全部 50 张表、字段与初始数据，一次到位，不再补跑 upgrade 脚本）；检测到已有 `users` 表时只跑 `backend/database/` 下的增量 `upgrade_*.sql`（重复对象自动跳过，不覆盖数据）。装完把 `public/install.php` 删掉。
 
-**手动（phpMyAdmin 逐个导入）**：先导入 `schema.sql`（仅空库；它带 DROP TABLE，**已有数据的库千万别再跑**），再把 `backend/database/upgrade_*.sql` 按文件名顺序全部导入；`upgrade_20261217_chat_images.sql` 依赖 `forum_replies`，如提示表不存在放到 `upgrade_20261217_forum*.sql` 之后再导一次即可。
+**手动（phpMyAdmin 导入）**：空库只导入 `schema.sql` 即可（完整 50 张表 + 初始数据，不再需要再导 `upgrade_*.sql`）；它带 DROP TABLE，**已有数据的库千万别再跑**。已有数据的站点升级只导入本次新增的 `backend/database/upgrade_*.sql`；`upgrade_20261217_chat_images.sql` 依赖 `forum_replies`，如提示表不存在放到 `upgrade_20261217_forum*.sql` 之后再导一次即可。
 
 注意：
 
-- `schema.sql` 只是早期的基础快照（19 张表），不包含 `app_config`、`notifications`、论坛社区、首页横幅、客服会话等，所以 **所有升级脚本都要导入**。
-- 如果库名不叫 `echox`，导入前把 SQL 文件里的 `USE \`echox\`;` 改成你的库名或直接删掉这一行（安装向导会自动去掉这行）。
-- 新版本升级后，登录后台进 **设置 → 数据检查**，能看到哪些升级表/字段还没装；缺了直接点「一键补装缺失的升级」，只跑缺失项对应的脚本，不会动已有数据。
+- `schema.sql` 现在是完整安装脚本：50 张表（含 `app_config`、通知、论坛社区、红包、双币种钱包等）以及初始配置、类型、角色、充值档、券、论坛节点与横幅，空库跑完即用。
+- 改表结构的约定：先改 `schema.sql`（新装全量），同时新增一份 `upgrade_YYYYMMDD_说明.sql`（只给已有数据的老站升级用），并在 `schema_manifest.php` 登记新表/字段。
+- 如果库名不叫 `echox` 也没关系：`schema.sql` 不带 `CREATE DATABASE`/`USE`，直接导入你选的库即可。
+- 老站升级后，登录后台进 **设置 → 数据检查**，能看到哪些升级表/字段还没装；缺了直接点「一键补装缺失的升级」，只跑缺失项对应的脚本，不会动已有数据。
 
 ### 3.3 重写规则
 
@@ -209,7 +210,7 @@ https://admin.example.com/install.php
 4. 填写数据库地址、库名、账号密码、管理员用户名与密码。
 5. 安装向导会：
    - 生成 `backend/admin/.env`（含 `APP_URL`、`APP_KEY`、数据库配置）
-   - 导入 `schema.sql` 与 `upgrade_20261212.sql`
+   - 空库时执行 `schema.sql`（完整 50 张表与初始数据，一次到位）
    - 写入管理员账号到 `admin_users`
    - 生成 `storage/installed.lock`
 6. 安装完成后登录：
@@ -218,7 +219,7 @@ https://admin.example.com/install.php
 https://admin.example.com/admin/login
 ```
 
-7. 按第 3.2 节把剩余的 `upgrade_20261213*.sql` 导入（安装向导只自动导入前两个脚本）。
+7. 空库安装到第 5 步已经齐了，不用再导 `upgrade_*.sql`；只有已有数据的老站升级时才按需导入，或在后台「数据检查」里补装。
 8. 装好后建议删除或改名 `public/install.php`，避免暴露安装入口。
 
 ### 4.3 `.env` 检查
@@ -311,7 +312,7 @@ curl -I https://admin.example.com/admin/login         # 200
 | 接口 | 上传 `backend/server/` 中改动的文件 |
 | 发布页 | 上传 `backend/download/index.html` |
 | 后台代码 | 上传 `backend/admin/` 中改动的文件；若 `composer.json` 变了，重新 `composer install` |
-| 数据库 | 导入新的 `backend/database/upgrade_*.sql` |
+| 数据库 | 老站升级：导入新的 `backend/database/upgrade_*.sql`（或后台「数据检查」一键补装）；新装直接用最新的 `schema.sql` |
 | 后台页面不更新 | 删除 `backend/admin/storage/framework/views/*.php` 缓存 |
 
 ---

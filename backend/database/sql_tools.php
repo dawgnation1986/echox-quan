@@ -2,7 +2,7 @@
 /**
  * 数据库升级与结构检查工具，install.php（首次安装）与 Laravel 后台「设置 → 数据检查」共用。
  *
- * - echox_upgrade_files()  按依赖顺序返回所有 upgrade_*.sql
+ * - echox_upgrade_files()  按依赖顺序返回所有 upgrade_*.sql（仅老站升级用，新装以 schema.sql 为准）
  * - echox_run_sql_file()   逐条执行一个 SQL 文件，已存在的表/列/索引自动跳过（便于反复补装）
  * - echox_schema_check()   对照 schema_manifest.php 检查表和关键字段是否齐全
  */

@@ -260,19 +260,19 @@ if (!$installed && strtoupper((string)($_SERVER['REQUEST_METHOD'] ?? 'GET')) ===
 
             if ($hasUsers) {
                 $steps[] = ['ok' => true, 'text' => '检测到已有 users 表，跳过 schema.sql（不覆盖现有数据）'];
+                // 已有数据的站点只补跑增量升级脚本（可重复执行，已存在的表/字段自动跳过）
+                $upgradeNames = array_map('basename', echox_upgrade_files($sqlDir));
+                $upgradeRun = echox_run_upgrade_set($pdo, $sqlDir, $upgradeNames, 4);
+                if (!$upgradeRun['ok']) {
+                    $firstError = reset($upgradeRun['errors']);
+                    throw new RuntimeException('升级脚本执行失败：' . (string)$firstError);
+                }
+                $steps[] = ['ok' => true, 'text' => '增量升级脚本 ' . $upgradeRun['files'] . ' 个已检查（执行 ' . $upgradeRun['executed'] . ' 条语句，跳过已存在 ' . $upgradeRun['skipped'] . ' 条）'];
             } else {
-                echox_run_sql_file($pdo, $schemaPath, true);
-                $steps[] = ['ok' => true, 'text' => '建表脚本 schema.sql 执行完成'];
+                // 空库一次到位：schema.sql 已包含全部表、字段与初始数据，不再补跑 upgrade_*.sql
+                $schemaRun = echox_run_sql_file($pdo, $schemaPath, true);
+                $steps[] = ['ok' => true, 'text' => '建表脚本 schema.sql 执行完成（' . $schemaRun['executed'] . ' 条语句，全部表与初始数据已就绪）'];
             }
-
-            // 执行全部升级脚本（论坛、横幅、图片消息、楼中楼等都在里面；重复对象自动跳过，有依赖的脚本下一轮自动补跑）
-            $upgradeNames = array_map('basename', echox_upgrade_files($sqlDir));
-            $upgradeRun = echox_run_upgrade_set($pdo, $sqlDir, $upgradeNames, 4);
-            if (!$upgradeRun['ok']) {
-                $firstError = reset($upgradeRun['errors']);
-                throw new RuntimeException('升级脚本执行失败：' . (string)$firstError);
-            }
-            $steps[] = ['ok' => true, 'text' => '升级脚本 ' . $upgradeRun['files'] . ' 个已全部执行（共执行 ' . $upgradeRun['executed'] . ' 条语句，跳过已存在 ' . $upgradeRun['skipped'] . ' 条）'];
 
             /* 4. 写入管理员 */
             $hash = password_hash($input['admin_pass'], PASSWORD_DEFAULT);
@@ -632,7 +632,7 @@ $pageTitle = $installed ? '系统已安装' : ($done ? '安装完成' : '环境�
     <div class="card">
         <h2>数据库与管理员设置</h2>
         <p class="muted" style="margin-top:0;">
-            数据库为空时会执行 schema.sql 完成初始化；已有 users 表时只执行增量升级脚本，不会覆盖现有数据。
+            空库安装只跑 schema.sql（已含全部表结构、字段与初始数据，一次到位）；已有 users 表时只跑增量升级脚本，不会覆盖现有数据。
         </p>
         <form method="post" action="<?php echo e($selfName); ?>" autocomplete="off">
             <div class="grid">

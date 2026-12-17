@@ -229,10 +229,10 @@ api_base
 
 ### 6.3 SQL 与升级
 
-- `schema.sql`：早期基础快照（19 张表），**不包含**后续新增的通知、客服、VIP、配置等表。
-- `upgrade_20261212.sql`：通知、`app_config`、`app_releases`、后台管理员与日志。
-- `upgrade_20261213*.sql`：权限组、聊天、回生点地址、订单物流、充值、打赏、客服会话迁移、类型开关、VIP。
-- 所有升级脚本带存在性判断，可重复执行；新库部署顺序见 [部署文档](./deploy-virtual-host.md)。
+- `schema.sql`：完整安装脚本（50 张表 + 初始配置/类型/角色/充值档/券/论坛节点与横幅），空库只跑它就装完。
+- `upgrade_*.sql`：只给已有数据的老站升级用；`upgrade_20261212.sql` 起是通知、配置、客服、VIP、论坛、红包等按日期递增的增量脚本。
+- 约定：改表结构要同时改 `schema.sql`（新装）并新增一份 `upgrade_YYYYMMDD_*.sql`（老站升级），再登记到 `schema_manifest.php`；所有升级脚本带存在性判断，可重复执行。
+- 全新安装与老站升级流程见 [部署文档](./deploy-virtual-host.md)。
 
 ---
 
@@ -473,7 +473,7 @@ backend/web.html（约 8 MB，全部内联）
 `backend/admin/public/install.php`：
 
 - 单文件、不依赖 Laravel；检测 `.env` 是否存在，已安装则只读。
-- 填写数据库与管理员账号后：生成 `.env`（含 `APP_URL`、`APP_KEY`、数据库配置）、导入 `schema.sql` 与 `upgrade_20261212.sql`、写入 `admin_users`、生成 `storage/installed.lock`。
+- 填写数据库与管理员账号后：生成 `.env`（含 `APP_URL`、`APP_KEY`、数据库配置）、空库时执行 `schema.sql`（已有 `users` 表则只跑 `upgrade_*.sql` 增量）、写入 `admin_users`、生成 `storage/installed.lock`。
 - 读取 SQL 的路径是 `backend/database`（即 `admin` 的上一级），部署时必须保持同级。
 - 安装完成后建议删除或改名，避免暴露安装入口。
 
