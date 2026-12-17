@@ -9,6 +9,7 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Api, ApiError, apiBase, clearApiLogs, getToken, isDebugMode, setApiBase } from '../api';
 import { useAuth } from '../auth';
 import { useBalancePrivacy } from '../balance-privacy';
+import { clearDataCache } from '../cache';
 import { RootStackParamList } from '../navigation';
 import { colors } from '../theme';
 import { useTheme } from '../theme-mode';
@@ -139,6 +140,7 @@ export function SettingsScreen() {
   const clearCache = async () => {
     setClearing(true);
     try {
+      await clearDataCache();
       await clearApiLogs();
       await Image.clearMemoryCache().catch(() => undefined);
       await Image.clearDiskCache().catch(() => undefined);

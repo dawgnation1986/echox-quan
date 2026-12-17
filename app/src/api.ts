@@ -129,25 +129,34 @@ export function alignApiScheme(url: string): string {
 }
 
 async function initApi(): Promise<void> {
-  const savedBase = normalizeBase((await AsyncStorage.getItem(BASE_KEY)) || '');
-  const lastGood = normalizeBase((await AsyncStorage.getItem(LAST_GOOD_KEY)) || '');
-  const savedToken = await AsyncStorage.getItem(TOKEN_KEY);
-  debugMode = (await AsyncStorage.getItem(DEBUG_KEY)) === '1';
+  // 一次性并行读出需要的键，冷启动少等几轮磁盘 IO
+  const [rawBase, rawLastGood, savedToken, debugFlag, rawLogs] = await Promise.all([
+    AsyncStorage.getItem(BASE_KEY),
+    AsyncStorage.getItem(LAST_GOOD_KEY),
+    AsyncStorage.getItem(TOKEN_KEY),
+    AsyncStorage.getItem(DEBUG_KEY),
+    AsyncStorage.getItem(LOG_KEY),
+  ]);
+  const savedBase = normalizeBase(rawBase || '');
+  const lastGood = normalizeBase(rawLastGood || '');
+  debugMode = debugFlag === '1';
   try {
-    const rawLogs = await AsyncStorage.getItem(LOG_KEY);
     logs = rawLogs ? (JSON.parse(rawLogs) as ApiLog[]) : [];
   } catch {
     logs = [];
   }
   // 地址优先级：用户保存的地址 → 上次可用地址 → 环境变量 → 网页同源 → Expo 调试主机 → 本地兜底
-  base = savedBase || lastGood || envBase() || webBase() || guessBase() || DEFAULT_BASE;
-  // 冷启动时隧道可能已过期或电脑 IP 变了，先探活一次，失败就自动切换并记住新地址
-  const alive = await probeHealth(base);
-  if (!alive) {
-    const next = await findWorkingBase(base);
-    if (next) base = next;
-  }
+  const known = savedBase || lastGood;
+  base = known || envBase() || webBase() || guessBase() || DEFAULT_BASE;
   token = savedToken || '';
+  // 已有可用地址时不再阻塞探活：真正连不上时 requestInner 会自动切换并记住新地址
+  if (!known) {
+    const alive = await probeHealth(base);
+    if (!alive) {
+      const next = await findWorkingBase(base);
+      if (next) base = next;
+    }
+  }
 }
 
 /** 初始化只执行一次，重复调用复用同一个 Promise */

@@ -1,6 +1,6 @@
 import { Ionicons } from '@expo/vector-icons';
 import { NativeStackNavigationProp } from '@react-navigation/native-stack';
-import { useNavigation } from '@react-navigation/native';
+import { useFocusEffect, useNavigation } from '@react-navigation/native';
 import * as DocumentPicker from 'expo-document-picker';
 import { Image } from 'expo-image';
 import * as ImagePicker from 'expo-image-picker';
@@ -10,6 +10,7 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { Api, ApiError, SourceType } from '../api';
 import { useAuth } from '../auth';
+import { CACHE_TTL, readCache, writeCache } from '../cache';
 import { scrollFocusedInputAboveKeyboard, useKeyboardHeight } from '../keyboard';
 import { RootStackParamList } from '../navigation';
 import { colors, radius, shadow } from '../theme';
@@ -53,31 +54,55 @@ export function PublishScreen() {
   const [submitting, setSubmitting] = useState(false);
   const [commissionPercent, setCommissionPercent] = useState(0);
 
-  const loadTypes = useCallback(() => {
-    setTypesLoading(true);
+  const loadTypes = useCallback(async (force = false) => {
+    const filter = (list: SourceType[]) => list.filter((item) => item.id !== 0);
+    const cached = await readCache<SourceType[]>('meta:types');
+    if (cached) {
+      setTypes(filter(cached.data));
+      setTypesLoading(false);
+      if (!force && cached.age <= CACHE_TTL) return;
+    } else {
+      setTypesLoading(true);
+    }
     setTypesError(false);
-    Api.types()
-      .then((data) => {
-        setTypes((data.list || []).filter((item) => item.id !== 0));
-      })
-      .catch(() => {
+    try {
+      const data = await Api.types();
+      const list = filter(data.list || []);
+      setTypes(list);
+      writeCache('meta:types', list).catch(() => undefined);
+    } catch {
+      if (!cached) {
         setTypes([]);
         setTypesError(true);
-      })
-      .finally(() => setTypesLoading(false));
+      }
+    } finally {
+      setTypesLoading(false);
+    }
   }, []);
 
-  // 分类只允许从后台维护的列表里单选，加载失败时给出重试入口，避免一直在“请选择分类”打转
-  useEffect(() => {
-    loadTypes();
-  }, [loadTypes]);
-
-  // 平台抽成比例跟购买弹层同一份配置；后台没开启就不显示这一块
-  useEffect(() => {
-    Api.sourcePublishConfig()
-      .then((data) => setCommissionPercent(Number(data.commission_percent) || 0))
-      .catch(() => undefined);
+  const loadPublishConfig = useCallback(async (force = false) => {
+    const cached = await readCache<number>('meta:publish-config');
+    if (cached) {
+      setCommissionPercent(Number(cached.data) || 0);
+      if (!force && cached.age <= CACHE_TTL) return;
+    }
+    try {
+      const data = await Api.sourcePublishConfig();
+      const rate = Number(data.commission_percent) || 0;
+      setCommissionPercent(rate);
+      writeCache('meta:publish-config', rate).catch(() => undefined);
+    } catch {
+      // 读不到沿用缓存值或默认 0
+    }
   }, []);
+
+  // 分类只允许从后台维护的列表里单选；进页面先读缓存，缓存过期或缺失才拉接口
+  useFocusEffect(
+    useCallback(() => {
+      loadTypes();
+      loadPublishConfig();
+    }, [loadTypes, loadPublishConfig]),
+  );
 
   // 键盘弹出或切换输入框时，把正在编辑的输入框滚到键盘上方
   useEffect(() => {
@@ -391,7 +416,7 @@ export function PublishScreen() {
                     <Text style={styles.typeStateText}>
                       {typesError ? '分类加载失败，请检查网络后重试' : '暂时没有可用分类，请联系管理员'}
                     </Text>
-                    <Press onPress={loadTypes} hitSlop={6}>
+                    <Press onPress={() => loadTypes(true)} hitSlop={6}>
                       <View style={styles.typeRetry}>
                         <Ionicons name="refresh" size={14} color={colors.blueDark} />
                         <Text style={styles.typeRetryText}>重新加载分类</Text>

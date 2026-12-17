@@ -8,7 +8,7 @@ import { Animated, Easing, Image, Modal, Platform, StyleSheet, Text, View } from
  * 结构上 900ms 图标、340ms 后字标入场 620ms，2500ms 后整体淡出 320ms。
  * Web 版不走这里——网页的开屏在 scripts/web-loading.html 里，时间常量叫 MIN_SPLASH_MS。
  */
-export const SPLASH_TOTAL_MS = 2500;
+export const SPLASH_TOTAL_MS = 1400;
 const MARK_DURATION = 900;
 const WORD_DELAY = 340;
 const WORD_DURATION = 620;

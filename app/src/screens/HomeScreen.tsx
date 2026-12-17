@@ -5,6 +5,7 @@ import { NativeStackNavigationProp } from '@react-navigation/native-stack';
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   Animated,
+  Easing,
   Modal,
   NativeScrollEvent,
   NativeSyntheticEvent,
@@ -20,13 +21,29 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { Api, ApiError, SourceItem, SourceType, User, apiBase } from '../api';
 import { useAuth } from '../auth';
+import { CACHE_TTL, readCache, writeCache } from '../cache';
 import { RootStackParamList } from '../navigation';
 import { colors, radius } from '../theme';
 import { useTheme } from '../theme-mode';
 import { Avatar, Backdrop, Btn, Empty, FadeIn, Loader, Press, Skeleton, SourceCard, useToast } from '../ui';
 import { formatCount, greeting } from '../utils';
+import { CommunityScreen } from './CommunityScreen';
 
 type Nav = NativeStackNavigationProp<RootStackParamList>;
+
+const DATA_TTL = CACHE_TTL;
+const HEAD_CACHE_KEY = 'home:head';
+
+type HomeHead = {
+  overview: { sources: number; users: number; downloads: number; today: number };
+  announcements: { id: number; title: string; content: string; level: string; created_at: string }[];
+  types: SourceType[];
+};
+
+type FeedCache = { list: SourceItem[]; has_more: boolean };
+
+const feedCacheKey = (filterKey: string, sort: string, keyword: string) =>
+  `home:feed:${filterKey}:${sort}:${keyword}`;
 
 const baseFilters = [
   { key: 'new', label: '最新', type: 'all', sort: 'new' },
@@ -87,6 +104,21 @@ export function HomeScreen() {
   );
   const current = filters.find((item) => item.key === filter) || filters[0];
   const loadingRef = useRef(false);
+  const requestSeq = useRef(0);
+
+  const [mode, setMode] = useState<'source' | 'community'>('source');
+  const modeAnim = useRef(new Animated.Value(0)).current;
+
+  const switchMode = () => {
+    const next = mode === 'source' ? 'community' : 'source';
+    setMode(next);
+    Animated.timing(modeAnim, {
+      toValue: next === 'community' ? 1 : 0,
+      duration: 340,
+      easing: Easing.out(Easing.cubic),
+      useNativeDriver: true,
+    }).start();
+  };
 
   const loadHead = useCallback(async () => {
     try {
@@ -95,14 +127,27 @@ export function HomeScreen() {
         Api.announcements(),
         Api.types(),
       ]);
-      setOverview({
+      const nextOverview = {
         sources: overviewData.sources,
         users: overviewData.users,
         downloads: overviewData.downloads,
         today: overviewData.today,
-      });
-      setAnnouncements(announcementData.list || []);
-      setTypes(typeData.list || []);
+      };
+      const nextAnnouncements = announcementData.list || [];
+      const nextTypes = typeData.list || [];
+      setOverview(nextOverview);
+      setAnnouncements(nextAnnouncements);
+      setTypes(nextTypes);
+      writeCache<HomeHead>(HEAD_CACHE_KEY, {
+        overview: nextOverview,
+        announcements: nextAnnouncements,
+        types: nextTypes,
+      }).catch(() => undefined);
+      // 发布页也读这份分类缓存，存去掉“全部”的列表
+      writeCache(
+        'meta:types',
+        nextTypes.filter((item) => item.id !== 0),
+      ).catch(() => undefined);
     } catch {
       // 顶部装饰信息失败不阻塞列表
     }
@@ -111,6 +156,7 @@ export function HomeScreen() {
   const loadPage = useCallback(
     async (targetPage: number, reset: boolean) => {
       if (loadingRef.current && !reset) return;
+      const seq = ++requestSeq.current;
       loadingRef.current = true;
       if (reset) setError('');
       try {
@@ -121,33 +167,75 @@ export function HomeScreen() {
           sort: current.sort,
           keyword: searching,
         });
+        if (seq !== requestSeq.current) return;
         setList((prev) => (reset ? data.list : [...prev, ...data.list]));
         setPage(targetPage);
         setHasMore(data.has_more);
+        if (targetPage === 1) {
+          writeCache<FeedCache>(feedCacheKey(filter, current.sort, searching), {
+            list: data.list,
+            has_more: data.has_more,
+          }).catch(() => undefined);
+        }
       } catch (err) {
+        if (seq !== requestSeq.current) return;
         const message = err instanceof ApiError ? err.message : '网络异常，请稍后再试';
         if (reset) {
           setError(`${message}\n接口地址：${apiBase()}`);
         }
       } finally {
-        loadingRef.current = false;
-        setLoading(false);
-        setLoadingMore(false);
+        if (seq === requestSeq.current) {
+          loadingRef.current = false;
+          setLoading(false);
+          setLoadingMore(false);
+        }
       }
     },
-    [current.sort, current.type, searching],
+    [filter, current.sort, current.type, searching],
   );
 
+  // 列表优先用本地缓存：有缓存先把内容摆出来，过期了再后台补拉，不让人干等骨架屏
   useEffect(() => {
-    setLoading(true);
-    setList([]);
-    setPage(1);
-    setHasMore(true);
-    loadPage(1, true);
-  }, [filter, searching, loadPage]);
+    let alive = true;
+    (async () => {
+      const cached = await readCache<FeedCache>(feedCacheKey(filter, current.sort, searching));
+      if (!alive) return;
+      if (cached) {
+        setList(cached.data.list);
+        setPage(1);
+        setHasMore(cached.data.has_more);
+        setError('');
+        setLoading(false);
+        if (cached.age > DATA_TTL) loadPage(1, true);
+        return;
+      }
+      setLoading(true);
+      setList([]);
+      setPage(1);
+      setHasMore(true);
+      loadPage(1, true);
+    })();
+    return () => {
+      alive = false;
+    };
+  }, [filter, current.sort, searching, loadPage]);
 
+  // 概览 / 公告 / 分类同样先读缓存，缓存新鲜就不打接口
   useEffect(() => {
-    loadHead();
+    let alive = true;
+    (async () => {
+      const cached = await readCache<HomeHead>(HEAD_CACHE_KEY);
+      if (!alive) return;
+      if (cached) {
+        setOverview(cached.data.overview);
+        setAnnouncements(cached.data.announcements);
+        setTypes(cached.data.types);
+      }
+      if (!cached || cached.age > DATA_TTL) loadHead();
+    })();
+    return () => {
+      alive = false;
+    };
   }, [loadHead]);
 
   // 搜索时同时按昵称 / 用户名 / ID 找人
@@ -241,37 +329,60 @@ export function HomeScreen() {
   };
 
   const hasStats = overview.sources > 0 || overview.users > 0;
+  const sourceOpacity = modeAnim.interpolate({ inputRange: [0, 0.6, 1], outputRange: [1, 1, 0] });
+  const sourceShift = modeAnim.interpolate({
+    inputRange: [0, 1],
+    outputRange: [0, -Math.min(36, width * 0.1)],
+  });
+  const communityOpacity = modeAnim.interpolate({ inputRange: [0, 0.4, 1], outputRange: [0, 0, 1] });
+  const communityShift = modeAnim.interpolate({
+    inputRange: [0, 1],
+    outputRange: [Math.min(42, width * 0.12), 0],
+  });
+  const sourceTitleOpacity = modeAnim.interpolate({
+    inputRange: [0, 0.35, 0.65, 1],
+    outputRange: [1, 1, 0, 0],
+  });
+  const communityTitleOpacity = modeAnim.interpolate({
+    inputRange: [0, 0.35, 0.65, 1],
+    outputRange: [0, 0, 1, 1],
+  });
 
   return (
     <View style={[styles.root, { backgroundColor: t.bg }]}>
       <Backdrop />
-      <View
-        style={[
-          styles.topBar,
-          {
-            paddingTop: insets.top + 10,
-            backgroundColor: t.bg,
-            borderBottomColor: t.line,
-          },
-        ]}
-      >
-        {/* 顶栏 */}
+      <View style={[styles.headerBar, { paddingTop: insets.top + 10, backgroundColor: t.bg }]}>
         <View style={styles.header}>
-          <View
-            style={[
-              styles.logo,
-              { borderRadius: soft ? 11 : 9 },
-              soft ? t.floatShadow : null,
-            ]}
-          >
-            <Image source={require('../../assets/logo-mark.png')} style={styles.logoImage} contentFit="cover" />
-          </View>
-          <View style={{ flex: 1 }}>
-            <Text style={[styles.brandName, { color: t.text }]}>Echox 源码社区</Text>
-            <Text style={[styles.brandSub, { color: t.faint }]} numberOfLines={1}>
-              {user ? `${greeting()}，${user.nickname}` : '发现好源码 · 一起造点东西'}
-            </Text>
-          </View>
+          <Press onPress={switchMode} style={styles.brandPress} hitSlop={6}>
+            <View
+              style={[
+                styles.logo,
+                { borderRadius: soft ? 11 : 9 },
+                soft ? t.floatShadow : null,
+              ]}
+            >
+              <Image source={require('../../assets/logo-mark.png')} style={styles.logoImage} contentFit="cover" />
+            </View>
+            <View style={{ flex: 1 }}>
+              <View style={styles.brandTitleBox}>
+                <Animated.Text style={[styles.brandName, { color: t.text, opacity: sourceTitleOpacity }]}>
+                  Echox 源码社区
+                </Animated.Text>
+                <Animated.Text
+                  style={[
+                    styles.brandName,
+                    styles.brandTitleOverlay,
+                    { color: t.text, opacity: communityTitleOpacity },
+                  ]}
+                >
+                  Echox社区
+                </Animated.Text>
+              </View>
+              <Text style={[styles.brandSub, { color: t.faint }]} numberOfLines={1}>
+                {user ? `${greeting()}，${user.nickname}` : '发现好源码 · 一起造点东西'}
+              </Text>
+            </View>
+          </Press>
           <Press onPress={signin} disabled={signing} hitSlop={8}>
             <View
               style={[
@@ -308,8 +419,23 @@ export function HomeScreen() {
             </View>
           </Press>
         </View>
+      </View>
 
-        {/* 搜索 */}
+      <View style={styles.layerWrap}>
+        <Animated.View
+          pointerEvents={mode === 'source' ? 'auto' : 'none'}
+          style={[
+            StyleSheet.absoluteFill,
+            styles.pageLayer,
+            {
+              backgroundColor: t.bg,
+              opacity: sourceOpacity,
+              transform: [{ translateX: sourceShift }],
+            },
+          ]}
+        >
+          <View style={[styles.topBar, { backgroundColor: t.bg, borderBottomColor: t.line }]}>
+            {/* 搜索 */}
         <View
           style={[
             styles.searchBar,
@@ -521,10 +647,27 @@ export function HomeScreen() {
         {!hasMore && list.length > 0 ? (
           <Text style={[styles.endText, { color: t.faint }]}>已经到底了</Text>
         ) : null}
-      </ScrollView>
+          </ScrollView>
+        </Animated.View>
+
+        <Animated.View
+          pointerEvents={mode === 'community' ? 'auto' : 'none'}
+          style={[
+            StyleSheet.absoluteFill,
+            styles.pageLayer,
+            {
+              backgroundColor: t.bg,
+              opacity: communityOpacity,
+              transform: [{ translateX: communityShift }],
+            },
+          ]}
+        >
+          <CommunityScreen />
+        </Animated.View>
+      </View>
 
       <Animated.View
-        pointerEvents={showTop ? 'auto' : 'none'}
+        pointerEvents={mode === 'source' && showTop ? 'auto' : 'none'}
         style={[
           styles.toTop,
           {
@@ -582,6 +725,12 @@ export function HomeScreen() {
 
 const styles = StyleSheet.create({
   root: { flex: 1, backgroundColor: colors.bg },
+  headerBar: { zIndex: 3 },
+  layerWrap: { flex: 1, overflow: 'hidden' },
+  pageLayer: { flex: 1 },
+  brandPress: { flex: 1, flexDirection: 'row', alignItems: 'center', gap: 10 },
+  brandTitleBox: { height: 21, justifyContent: 'center' },
+  brandTitleOverlay: { position: 'absolute', left: 0, top: 0 },
 
   topBar: {
     paddingBottom: 8,
