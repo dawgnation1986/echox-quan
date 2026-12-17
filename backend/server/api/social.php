@@ -223,6 +223,7 @@ function api_dm_messages(int $userId): void
             'from_id' => (int)$r['from_id'],
             'to_id' => (int)$r['to_id'],
             'content' => $r['content'],
+            'images' => content_images_public($r['images'] ?? null),
             'created_at' => $r['created_at'],
             'read' => $r['read_at'] !== null,
         ];
@@ -239,24 +240,26 @@ function api_dm_send(int $userId): void
     }
     social_user($userId);
     $content = trim((string)input('content'));
-    if ($content === '') {
+    $images = content_images_normalize(input('images', []), 6);
+    if ($content === '' && !$images) {
         json_fail('私信内容不能为空');
     }
     if (mb_strlen($content) > 500) {
         json_fail('私信最多 500 字');
     }
-    db()->prepare('INSERT INTO direct_messages (from_id, to_id, content, created_at) VALUES (?, ?, ?, NOW())')
-        ->execute([$uid, $userId, $content]);
+    db()->prepare('INSERT INTO direct_messages (from_id, to_id, content, images, created_at) VALUES (?, ?, ?, ?, NOW())')
+        ->execute([$uid, $userId, $content, content_images_store($images)]);
     $messageId = (int)db()->lastInsertId();
     // 对方是客服账号时，同步进客服会话（老版本 APP 的「联系客服」仍走私信）
+    $preview = $content !== '' ? $content : '[图片]';
     if (function_exists('service_bridge_dm')) {
-        service_bridge_dm($uid, $userId, $content);
+        service_bridge_dm($uid, $userId, $preview);
     }
     notify(
         $userId,
         'message',
         ($user['nickname'] ?: $user['username']) . ' 给你发了私信',
-        body_preview($content, 40),
+        body_preview($preview, 40),
         0,
         0,
         $uid

@@ -133,7 +133,11 @@ export function FollowsScreen() {
             >
               {list.map((item, index) => (
                 <View key={item.id}>
-                  <Press onPress={() => navigation.navigate('UserProfile', { id: item.id })}>
+                  <Press
+                    onPress={() =>
+                      navigation.navigate('UserProfile', { id: item.id, scene: route.params?.scene })
+                    }
+                  >
                     <View style={styles.row}>
                       <Avatar uri={item.avatar} name={item.nickname} size={42} />
                       <View style={{ flex: 1 }}>

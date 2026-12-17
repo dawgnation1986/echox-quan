@@ -39,14 +39,31 @@
         </div>
         @endif
 
-        @if ($canSee('users') || $canSee('sources') || $canSee('categories') || $canSee('comments'))
+        @if ($canSee('forums') || $canSee('banners'))
         <div class="nav-group">
-            <div class="nav-title">内容</div>
-            @if ($canSee('users'))
-            <a class="nav-item {{ request()->is('admin/users*') ? 'active' : '' }}" href="/admin/users">
-                <span class="nav-dot"></span>用户管理
+            <div class="nav-title">论坛管理</div>
+            @if ($canSee('banners'))
+            <a class="nav-item {{ request()->is('admin/banners*') ? 'active' : '' }}" href="/admin/banners">
+                <span class="nav-dot"></span>首页横幅
             </a>
             @endif
+            @if ($canSee('forums'))
+            <a class="nav-item {{ request()->is('admin/forum/nodes*') ? 'active' : '' }}" href="/admin/forum/nodes">
+                <span class="nav-dot"></span>论坛节点
+            </a>
+            <a class="nav-item {{ request()->is('admin/forum/topics*') ? 'active' : '' }}" href="/admin/forum/topics">
+                <span class="nav-dot"></span>论坛帖子
+            </a>
+            <a class="nav-item {{ request()->is('admin/forum/replies*') ? 'active' : '' }}" href="/admin/forum/replies">
+                <span class="nav-dot"></span>论坛回复
+            </a>
+            @endif
+        </div>
+        @endif
+
+        @if ($canSee('users') || $canSee('sources') || $canSee('categories') || $canSee('comments'))
+        <div class="nav-group">
+            <div class="nav-title">源码管理</div>
             @if ($canSee('sources'))
             <a class="nav-item {{ request()->is('admin/sources*') ? 'active' : '' }}" href="/admin/sources">
                 <span class="nav-dot"></span>源码管理
@@ -62,11 +79,17 @@
                 <span class="nav-dot"></span>评论管理
             </a>
             @endif
+            @if ($canSee('users'))
+            <a class="nav-item {{ request()->is('admin/users*') ? 'active' : '' }}" href="/admin/users">
+                <span class="nav-dot"></span>用户管理
+            </a>
+            @endif
         </div>
         @endif
 
+        @if ($canSee('announcements') || $canSee('messages') || $canSee('feedbacks') || $canSee('service') || $canSee('goods') || $canSee('orders') || $canSee('recharge') || $canSee('pay') || $canSee('coupons') || $canSee('activities') || $canSee('broadcast') || $canSee('releases') || $canSee('settings') || $canSee('admins') || $canSee('logs'))
         <div class="nav-group">
-            <div class="nav-title">运营</div>
+            <div class="nav-title">其他设置</div>
             @if ($canSee('announcements'))
             <a class="nav-item {{ request()->is('admin/announcements*') ? 'active' : '' }}" href="/admin/announcements">
                 <span class="nav-dot"></span>公告管理
@@ -130,10 +153,6 @@
                 <span class="nav-dot"></span>通知群发
             </a>
             @endif
-        </div>
-
-        <div class="nav-group">
-            <div class="nav-title">系统</div>
             @if ($canSee('releases'))
             <a class="nav-item {{ request()->is('admin/releases*') ? 'active' : '' }}" href="/admin/releases">
                 <span class="nav-dot"></span>版本发布
@@ -155,6 +174,8 @@
             </a>
             @endif
         </div>
+        @endif
+
     </aside>
 
     <div class="nav-overlay" id="navOverlay"></div>

@@ -13,6 +13,7 @@ import { colors, radius, shadow } from '../../shared/theme/theme';
 import { UserBadges } from '../../shared/components/user-badge';
 import { Avatar, Backdrop, Empty, FadeIn, Loader, Press, SourceCard, useToast } from '../../shared/components/ui';
 import { formatCount } from '../../shared/lib/utils';
+import { ForumUserProfileScreen } from './ForumUserProfileScreen';
 
 type Nav = NativeStackNavigationProp<RootStackParamList>;
 type Props = NativeStackScreenProps<RootStackParamList, 'UserProfile'>;
@@ -24,7 +25,15 @@ type ProfileUser = User & {
   sources?: SourceItem[];
 };
 
-export function UserProfileScreen({ route }: Props) {
+/** 个人主页入口：论坛里点进来展示论坛主页，源码广场点进来展示源码主页 */
+export function UserProfileScreen(props: Props) {
+  if (props.route.params.scene === 'forum') {
+    return <ForumUserProfileScreen id={props.route.params.id} />;
+  }
+  return <SourceUserProfile {...props} />;
+}
+
+function SourceUserProfile({ route }: Props) {
   const { id } = route.params;
   const navigation = useNavigation<Nav>();
   const insets = useSafeAreaInsets();

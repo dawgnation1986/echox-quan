@@ -28,6 +28,7 @@ import { useTheme } from '../../../shared/theme/theme-mode';
 import { Avatar, Backdrop, Btn, Empty, FadeIn, Loader, Press, Skeleton, SourceCard, useToast } from '../../../shared/components/ui';
 import { formatCount, greeting } from '../../../shared/lib/utils';
 import { CommunityScreen } from '../../../forum/screens/CommunityScreen';
+import { setHomeMode } from '../../../shared/lib/home-mode';
 
 type Nav = NativeStackNavigationProp<RootStackParamList>;
 
@@ -112,6 +113,7 @@ export function HomeScreen() {
   const switchMode = () => {
     const next = mode === 'source' ? 'community' : 'source';
     setMode(next);
+    setHomeMode(next);
     Animated.timing(modeAnim, {
       toValue: next === 'community' ? 1 : 0,
       duration: 340,
@@ -662,7 +664,7 @@ export function HomeScreen() {
             },
           ]}
         >
-          <CommunityScreen />
+          <CommunityScreen active={mode === 'community'} />
         </Animated.View>
       </View>
 

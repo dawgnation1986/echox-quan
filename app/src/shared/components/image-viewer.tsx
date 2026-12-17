@@ -1,6 +1,8 @@
 import { Ionicons } from '@expo/vector-icons';
 import React, { useRef, useState } from 'react';
-import { Animated, Modal, PanResponder, Pressable, StyleSheet, Text, View } from 'react-native';
+import { ActivityIndicator, Animated, Modal, PanResponder, Pressable, StyleSheet, Text, View } from 'react-native';
+
+import { downloadImage } from '../lib/download';
 
 import { Press } from './ui';
 
@@ -23,6 +25,8 @@ export function ImageViewer({ uri, visible, onClose }: Props) {
   const view = useRef({ scale: 1, tx: 0, ty: 0 });
   const pinch = useRef<{ dist: number; scale: number } | null>(null);
   const [zoomed, setZoomed] = useState(false);
+  const [saved, setSaved] = useState<{ busy: boolean; msg: string; ok: boolean } | null>(null);
+  const savedTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   const apply = (s: number, x: number, y: number) => {
     view.current = { scale: s, tx: x, ty: y };
@@ -76,6 +80,17 @@ export function ImageViewer({ uri, visible, onClose }: Props) {
     tx.setValue(0);
     ty.setValue(0);
     setZoomed(false);
+    setSaved(null);
+    if (savedTimer.current) clearTimeout(savedTimer.current);
+  };
+
+  const save = async () => {
+    if (saved?.busy) return;
+    setSaved({ busy: true, msg: '', ok: true });
+    const result = await downloadImage(uri);
+    setSaved({ busy: false, msg: result.message, ok: result.ok });
+    if (savedTimer.current) clearTimeout(savedTimer.current);
+    savedTimer.current = setTimeout(() => setSaved(null), 2800);
   };
 
   return (
@@ -112,6 +127,23 @@ export function ImageViewer({ uri, visible, onClose }: Props) {
         ) : (
           <Text style={styles.hint}>双指捏合缩放，放大后可拖动</Text>
         )}
+
+        <Press onPress={save} hitSlop={8} style={styles.downloadBtn}>
+          <View style={styles.downloadPill}>
+            {saved?.busy ? (
+              <ActivityIndicator size="small" color="#fff" />
+            ) : (
+              <Ionicons name="download-outline" size={16} color="#fff" />
+            )}
+            <Text style={styles.downloadText}>{saved?.busy ? '下载中' : '下载'}</Text>
+          </View>
+        </Press>
+
+        {saved && !saved.busy && saved.msg ? (
+          <View pointerEvents="none" style={styles.savedToast}>
+            <Text style={styles.savedToastText}>{saved.msg}</Text>
+          </View>
+        ) : null}
       </View>
     </Modal>
   );
@@ -139,4 +171,25 @@ const styles = StyleSheet.create({
   },
   resetText: { color: '#fff', fontSize: 12.5, fontWeight: '700' },
   hint: { position: 'absolute', bottom: 44, color: 'rgba(255,255,255,0.55)', fontSize: 11 },
+  downloadBtn: { position: 'absolute', bottom: 34, right: 18 },
+  downloadPill: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 5,
+    paddingHorizontal: 14,
+    paddingVertical: 8,
+    borderRadius: 99,
+    backgroundColor: 'rgba(255,255,255,0.2)',
+  },
+  downloadText: { color: '#fff', fontSize: 12.5, fontWeight: '700' },
+  savedToast: {
+    position: 'absolute',
+    bottom: 90,
+    alignSelf: 'center',
+    paddingHorizontal: 14,
+    paddingVertical: 7,
+    borderRadius: 99,
+    backgroundColor: 'rgba(15,23,42,0.88)',
+  },
+  savedToastText: { color: '#fff', fontSize: 11.5, fontWeight: '600' },
 });

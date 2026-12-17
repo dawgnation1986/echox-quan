@@ -217,6 +217,8 @@ class SystemController extends Controller
             'categories' => '分类管理',
             'comments' => '评论管理',
             'announcements' => '公告管理',
+            'banners' => '首页横幅',
+            'forums' => '论坛管理（节点 / 帖子 / 回复）',
             'messages' => '群聊消息',
             'feedbacks' => '用户反馈',
             'service' => '客服工作台',

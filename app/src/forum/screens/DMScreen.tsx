@@ -11,9 +11,13 @@ import { useAuth } from '../../shared/lib/auth';
 import { useKeyboardHeight } from '../../shared/lib/keyboard';
 import { RootStackParamList } from '../../shared/navigation';
 import { colors, radius, shadow } from '../../shared/theme/theme';
+import { isEmojiOnly } from '../../shared/lib/emoji';
 import { UserBadges } from '../../shared/components/user-badge';
 import { useTheme } from '../../shared/theme/theme-mode';
 import { Avatar, Backdrop, Empty, Loader, Press, TopBar, useToast } from '../../shared/components/ui';
+import { RichText } from '../../shared/components/rich-text';
+import { MessageImages } from '../../shared/components/message-images';
+import { MessageComposer } from '../../shared/components/message-composer';
 import { timeAgo } from '../../shared/lib/utils';
 
 type Nav = NativeStackNavigationProp<RootStackParamList>;
@@ -31,7 +35,6 @@ export function DMScreen() {
   const [other, setOther] = useState<User | null>(null);
   const [text, setText] = useState('');
   const [loading, setLoading] = useState(true);
-  const [sending, setSending] = useState(false);
   const scrollRef = useRef<ScrollView>(null);
   const keyboardHeight = useKeyboardHeight();
   const bottomPad = Math.max(insets.bottom, 12);
@@ -64,19 +67,17 @@ export function DMScreen() {
     return () => clearTimeout(timer);
   }, [keyboardHeight]);
 
-  const send = async () => {
-    if (!user) return navigation.navigate('Login');
-    const content = text.trim();
-    if (!content || sending) return;
-    setSending(true);
+  const send = async (content: string, images: string[]) => {
+    if (!user) {
+      navigation.navigate('Login');
+      throw new Error('未登录');
+    }
     try {
-      await Api.dmSend(id, content);
-      setText('');
+      await Api.dmSend(id, content, images);
       await load();
     } catch (error) {
       toast.show(error instanceof ApiError ? error.message : '发送失败');
-    } finally {
-      setSending(false);
+      throw error;
     }
   };
 
@@ -110,6 +111,7 @@ export function DMScreen() {
             ) : null}
             {messages.map((item) => {
               const mine = item.from_id === user.id;
+              const pure = !!item.content && isEmojiOnly(item.content) && !(item.images && item.images.length);
               return (
                 <View key={item.id} style={[styles.row, mine && styles.rowMine]}>
                   {!mine ? (
@@ -129,9 +131,21 @@ export function DMScreen() {
                         mine
                           ? { backgroundColor: t.accent, borderTopRightRadius: 5 }
                           : { backgroundColor: t.card, borderTopLeftRadius: 5, ...(shadow.card as object) },
+                        pure && styles.bubblePure,
                       ]}
                     >
-                      <Text style={[styles.bubbleText, { color: mine ? colors.white : t.text }]}>{item.content}</Text>
+                      {item.content ? (
+                        <RichText
+                          text={item.content}
+                          style={[styles.bubbleText, { color: mine ? colors.white : t.text }]}
+                          emojiSize={24}
+                          bigEmojiSize={56}
+                          linkColor={mine ? '#dbeafe' : undefined}
+                        />
+                      ) : null}
+                      {item.images && item.images.length ? (
+                        <MessageImages images={item.images} size={120} />
+                      ) : null}
                     </View>
                   </View>
                   {mine ? <Avatar uri={user.avatar} name={user.nickname} size={34} /> : null}
@@ -141,26 +155,15 @@ export function DMScreen() {
           </ScrollView>
         )}
 
-        <View style={[styles.inputBar, { paddingBottom: bottomPad, backgroundColor: t.card, borderTopColor: t.line }]}>
-          <TextInput
-            value={text}
-            onChangeText={setText}
-            placeholder={user ? `发私信给 ${nickname}` : '登录后发送私信'}
-            placeholderTextColor={t.faint}
-            style={[styles.input, { backgroundColor: t.sunken, color: t.text }]}
-            maxLength={500}
-            multiline
-          />
-          <Press onPress={send} disabled={sending} hitSlop={6}>
-            <View style={[styles.sendBtn, { backgroundColor: t.accent }]}>
-              {sending ? (
-                <ActivityIndicator size="small" color={colors.white} />
-              ) : (
-                <Ionicons name="send" size={16} color={colors.white} />
-              )}
-            </View>
-          </Press>
-        </View>
+        <MessageComposer
+          value={text}
+          onChangeText={setText}
+          onSend={send}
+          placeholder={user ? `发私信给 ${nickname}` : '登录后发送私信'}
+          maxLength={500}
+          bottomInset={bottomPad}
+          variant="wechat"
+        />
       </KeyboardAvoidingView>
     </View>
   );
@@ -175,6 +178,15 @@ const styles = StyleSheet.create({
   metaTime: { fontSize: 9.5, color: colors.faint },
   bubble: { paddingHorizontal: 13, paddingVertical: 10, borderRadius: 16 },
   bubbleText: { fontSize: 13, lineHeight: 20 },
+  bubblePure: {
+    backgroundColor: 'transparent',
+    paddingHorizontal: 0,
+    paddingVertical: 0,
+    borderTopLeftRadius: 0,
+    borderTopRightRadius: 0,
+    elevation: 0,
+    shadowOpacity: 0,
+  },
   inputBar: {
     flexDirection: 'row',
     alignItems: 'flex-end',

@@ -27,6 +27,9 @@ import { RootStackParamList } from '../../../shared/navigation';
 import { colors, radius, shadow } from '../../../shared/theme/theme';
 import { UserBadges } from '../../../shared/components/user-badge';
 import { Avatar, Backdrop, Empty, FadeIn, Glass, Loader, Press, TopBar, useToast } from '../../../shared/components/ui';
+import { RichText } from '../../../shared/components/rich-text';
+import { MessageImages } from '../../../shared/components/message-images';
+import { MessageComposer } from '../../../shared/components/message-composer';
 import { formatCount, formatSize, timeAgo } from '../../../shared/lib/utils';
 
 type Nav = NativeStackNavigationProp<RootStackParamList>;
@@ -211,21 +214,21 @@ export function SourceDetailScreen() {
     }
   };
 
-  const sendComment = async () => {
-    if (!user) return navigation.navigate('Login');
-    if (!commentText.trim() || !source) return toast.show('说点什么吧');
-    setSending(true);
+  const sendComment = async (content: string, images: string[]) => {
+    if (!user) {
+      navigation.navigate('Login');
+      throw new Error('未登录');
+    }
+    if (!source) throw new Error('源码不存在');
     try {
-      await Api.addComment(source.id, commentText.trim());
-      setCommentText('');
+      await Api.addComment(source.id, content, 0, images);
       const data = await Api.comments(source.id);
       setComments(data.list);
       setSource({ ...source, comments: data.total });
       toast.show('评论成功');
     } catch (error) {
       toast.show(error instanceof ApiError ? error.message : '评论失败');
-    } finally {
-      setSending(false);
+      throw error;
     }
   };
 
@@ -444,7 +447,12 @@ export function SourceDetailScreen() {
                     <UserBadges user={item.user} />
                     <Text style={styles.commentTime}>{timeAgo(item.created_at)}</Text>
                   </View>
-                  <Text style={styles.commentContent}>{item.content}</Text>
+                  {item.content ? (
+                    <RichText text={item.content} style={styles.commentContent} emojiSize={22} bigEmojiSize={48} />
+                  ) : null}
+                  {item.images && item.images.length ? (
+                    <MessageImages images={item.images} size={116} />
+                  ) : null}
                 </View>
               </View>
             ))
@@ -452,29 +460,14 @@ export function SourceDetailScreen() {
         </FadeIn>
       </ScrollView>
 
-      <View style={styles.commentBar}>
-        <Avatar uri={user?.avatar} name={user?.nickname} size={32} />
-        <View style={styles.commentInputWrap}>
-          <TextInput
-            value={commentText}
-            onChangeText={setCommentText}
-            placeholder={user ? '友善评论，一起交流' : '登录后参与评论'}
-            placeholderTextColor={colors.faint}
-            style={styles.commentInput}
-            maxLength={300}
-            multiline
-          />
-          <Press onPress={sendComment} disabled={sending} hitSlop={6}>
-            <View style={styles.commentSend}>
-              {sending ? (
-                <ActivityIndicator size="small" color={colors.white} />
-              ) : (
-                <Ionicons name="arrow-up" size={16} color={colors.white} />
-              )}
-            </View>
-          </Press>
-        </View>
-      </View>
+      <MessageComposer
+        value={commentText}
+        onChangeText={setCommentText}
+        onSend={sendComment}
+        placeholder={user ? '友善评论，一起交流' : '登录后参与评论'}
+        maxLength={300}
+        bottomInset={6}
+      />
 
       <View style={[styles.bottomBar, { paddingBottom: Math.max(insets.bottom, 12) }]}>
         <Press onPress={toggleFavorite} disabled={busy}>

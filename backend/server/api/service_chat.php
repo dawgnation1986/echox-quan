@@ -53,6 +53,7 @@ function service_message_public(array $r, int $uid, array $senders = []): array
         'from_name' => $from ? $from['nickname'] : '',
         'from_avatar' => $from ? $from['avatar'] : '',
         'content' => $r['content'],
+        'images' => content_images_public($r['images'] ?? null),
         'msg_type' => $r['msg_type'] ?: 'text',
         'order_id' => (int)$r['order_id'],
         'created_at' => $r['created_at'],
@@ -313,7 +314,8 @@ function api_service_send(int $sessionId): void
             . "\n金额：" . (int)$order['amount'] . ' 回生点';
     } else {
         $content = trim((string)input('content'));
-        if ($content === '') {
+        $images = content_images_normalize(input('images', []), 6);
+        if ($content === '' && !$images) {
             json_fail('消息内容不能为空');
         }
         if (mb_strlen($content) > 500) {
@@ -322,9 +324,9 @@ function api_service_send(int $sessionId): void
     }
 
     db()->prepare(
-        'INSERT INTO service_messages (session_id, from_id, to_id, content, msg_type, order_id, created_at)
-         VALUES (?,?,?,?,?,?,NOW())'
-    )->execute([$sessionId, $uid, $serviceId, $content, $msgType, $order ? (int)$order['id'] : (int)$session['order_id']]);
+        'INSERT INTO service_messages (session_id, from_id, to_id, content, images, msg_type, order_id, created_at)
+         VALUES (?,?,?,?,?,?,?,NOW())'
+    )->execute([$sessionId, $uid, $serviceId, $content, isset($images) ? content_images_store($images) : null, $msgType, $order ? (int)$order['id'] : (int)$session['order_id']]);
     $messageId = (int)db()->lastInsertId();
 
     // 用户发消息不改 service_id：这条会话由谁接待由后台决定
@@ -332,7 +334,7 @@ function api_service_send(int $sessionId): void
         'UPDATE service_sessions
          SET last_message = ?, last_at = NOW(), service_unread = service_unread + 1
          WHERE id = ?'
-    )->execute([body_preview($content, 80), $sessionId]);
+    )->execute([body_preview($content !== '' ? $content : '[图片]', 80), $sessionId]);
 
     $stmt = db()->prepare('SELECT * FROM service_messages WHERE id = ? LIMIT 1');
     $stmt->execute([$messageId]);

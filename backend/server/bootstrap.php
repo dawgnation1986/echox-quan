@@ -283,7 +283,7 @@ function e(?string $value): string
 
 function body_preview(?string $text, int $limit = 80): string
 {
-    $text = trim(strip_tags((string)$text));
+    $text = trim(strip_tags(strip_emoji_markers((string)$text)));
     if (mb_strlen($text, 'UTF-8') <= $limit) {
         return $text;
     }
@@ -509,3 +509,54 @@ function log_line(string $message): void
     }
     @file_put_contents($dir . '/api.log', '[' . date('Y-m-d H:i:s') . '] ' . $message . PHP_EOL, FILE_APPEND);
 }
+
+
+/* ------------------------------------------------------------------ 通用图片消息 / 表情 token 辅助 */
+
+/** 预览文本里的表情 token 换成 [表情]（如 [e:aru:001]） */
+function strip_emoji_markers(?string $text): string
+{
+    return (string)preg_replace('/\[e:[a-z0-9]+:[0-9]+\]/i', '[表情]', (string)$text);
+}
+
+/** 清洗消息/评论/回复图集：最多 $max 张，只接受 forum/ 上传路径或 http(s) 地址 */
+function content_images_normalize($raw, int $max = 6): array
+{
+    if (is_string($raw)) {
+        $decoded = json_decode($raw, true);
+        $raw = is_array($decoded) ? $decoded : [];
+    }
+    if (!is_array($raw)) {
+        return [];
+    }
+    $out = [];
+    foreach ($raw as $item) {
+        if (!is_string($item)) {
+            continue;
+        }
+        $item = trim($item);
+        if ($item === '' || strlen($item) > 255) {
+            continue;
+        }
+        if (preg_match('#^https?://#i', $item)) {
+            $out[] = $item;
+        } elseif (preg_match('#^forum/[A-Za-z0-9_\-./]+$#', $item) && strpos($item, '..') === false) {
+            $out[] = $item;
+        }
+        if (count($out) >= $max) {
+            break;
+        }
+    }
+    return array_values(array_unique($out));
+}
+
+function content_images_public($raw): array
+{
+    return array_map(static fn($path) => upload_url($path), content_images_normalize($raw));
+}
+
+function content_images_store(array $images): ?string
+{
+    return $images ? json_encode($images, JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE) : null;
+}
+

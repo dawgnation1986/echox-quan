@@ -47,10 +47,17 @@ import { SettingsScreen } from './screens/account/SettingsScreen';
 import { ShopScreen } from '../source/screens/trade/ShopScreen';
 import { SourceDetailScreen } from '../source/screens/market/SourceDetailScreen';
 import { UserProfileScreen } from '../forum/screens/UserProfileScreen';
+import { ForumComposeScreen } from '../forum/screens/ForumComposeScreen';
+import { ForumMyTopicsScreen } from '../forum/screens/ForumMyTopicsScreen';
+import { ForumDynamicsScreen } from '../forum/screens/ForumDynamicsScreen';
+import { ForumNodeScreen } from '../forum/screens/ForumNodeScreen';
+import { ForumSearchScreen } from '../forum/screens/ForumSearchScreen';
+import { ForumTopicScreen } from '../forum/screens/ForumTopicScreen';
 import { VipScreen } from './screens/account/VipScreen';
 import { WebsitesScreen } from './screens/account/WebsitesScreen';
 import { colors, shadow } from './theme/theme';
 import { useTheme } from './theme/theme-mode';
+import { useHomeMode } from './lib/home-mode';
 import { Press } from './components/ui';
 
 export type RootStackParamList = {
@@ -78,7 +85,7 @@ export type RootStackParamList = {
   Chat: undefined;
   Conversations: undefined;
   DM: { id: number; nickname?: string };
-  Follows: { id?: number; type?: 'following' | 'fans' | 'friends' } | undefined;
+  Follows: { id?: number; type?: 'following' | 'fans' | 'friends'; scene?: 'source' | 'forum' } | undefined;
   Purchases: undefined;
   Settings: undefined;
   Security: undefined;
@@ -91,10 +98,16 @@ export type RootStackParamList = {
   Invite: undefined;
   Express: { no?: string; company?: string; phone?: string; from?: string; to?: string } | undefined;
   EditProfile: undefined;
-  UserProfile: { id: number };
+  UserProfile: { id: number; scene?: 'source' | 'forum' };
   Vip: undefined;
   Legal: { doc?: 'about' | 'terms' | 'privacy' } | undefined;
   Debug: undefined;
+  ForumTopic: { id: number };
+  ForumNode: { id: number; name?: string; description?: string; color?: string };
+  ForumCompose: { nodeId?: number; id?: number } | undefined;
+  ForumSearch: undefined;
+  ForumMyTopics: { tab?: 'posts' | 'favorites' | 'replies' | 'following' | 'fans' } | undefined;
+  ForumDynamics: undefined;
 };
 
 export type TabParamList = {
@@ -142,6 +155,9 @@ function TabIcon({
 function TabBar({ state, navigation }: BottomTabBarProps) {
   const insets = useSafeAreaInsets();
   const { t } = useTheme();
+  const homeMode = useHomeMode();
+  // 社区（论坛）模式使用论坛自己的胶囊底栏，隐藏外层底栏
+  if (homeMode === 'community') return null;
   const order: (keyof TabParamList)[] = ['Home', 'Publish', 'Profile'];
 
   const go = (name: keyof TabParamList, routeIndex: number, focused: boolean) => {
@@ -292,6 +308,12 @@ export function AppNavigator() {
         <Stack.Screen name="Vip" component={VipScreen} />
         <Stack.Screen name="Legal" component={LegalScreen} />
         <Stack.Screen name="Debug" component={DebugScreen} />
+        <Stack.Screen name="ForumTopic" component={ForumTopicScreen} />
+        <Stack.Screen name="ForumNode" component={ForumNodeScreen} />
+        <Stack.Screen name="ForumCompose" component={ForumComposeScreen} />
+        <Stack.Screen name="ForumSearch" component={ForumSearchScreen} />
+        <Stack.Screen name="ForumMyTopics" component={ForumMyTopicsScreen} />
+        <Stack.Screen name="ForumDynamics" component={ForumDynamicsScreen} />
       </Stack.Navigator>
     </NavigationContainer>
   );

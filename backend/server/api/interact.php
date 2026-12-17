@@ -28,6 +28,7 @@ function api_comment_list(int $sourceId): void
         $list[] = [
             'id' => (int)$r['id'],
             'content' => $r['content'],
+            'images' => content_images_public($r['images'] ?? null),
             'created_at' => $r['created_at'],
             'parent_id' => (int)$r['parent_id'],
             'parent_name' => $r['parent_nickname'] ?: ($r['parent_username'] ?? ''),
@@ -49,7 +50,8 @@ function api_comment_create(int $sourceId): void
 {
     $user = require_user();
     $content = trim((string)input('content'));
-    if ($content === '') {
+    $images = content_images_normalize(input('images', []), 6);
+    if ($content === '' && !$images) {
         json_fail('评论内容不能为空');
     }
     if (mb_strlen($content) > 300) {
@@ -62,8 +64,8 @@ function api_comment_create(int $sourceId): void
         json_fail('源码不存在', 404, 404);
     }
     $parentId = int_input('parent_id');
-    db()->prepare('INSERT INTO comments (source_id, user_id, parent_id, content, created_at) VALUES (?,?,?,?,NOW())')
-        ->execute([$sourceId, (int)$user['id'], $parentId, $content]);
+    db()->prepare('INSERT INTO comments (source_id, user_id, parent_id, content, images, created_at) VALUES (?,?,?,?,?,NOW())')
+        ->execute([$sourceId, (int)$user['id'], $parentId, $content, content_images_store($images)]);
     $commentId = (int)db()->lastInsertId();
     db()->prepare('UPDATE sources SET comment_count = comment_count + 1 WHERE id = ?')->execute([$sourceId]);
     db()->prepare('UPDATE users SET heat = heat + 2 WHERE id = ?')->execute([(int)$user['id']]);
@@ -78,7 +80,7 @@ function api_comment_create(int $sourceId): void
                 (int)$parentRow['user_id'],
                 'reply',
                 $actorName . ' 回复了你的评论',
-                body_preview($content, 60),
+                body_preview($content !== '' ? $content : '[图片]', 60),
                 $sourceId,
                 $commentId,
                 (int)$user['id']
@@ -90,7 +92,7 @@ function api_comment_create(int $sourceId): void
             (int)$sourceRow['user_id'],
             'comment',
             $actorName . ' 评论了你的源码',
-            '《' . body_preview((string)$sourceRow['title'], 24) . '》' . body_preview($content, 50),
+            '《' . body_preview((string)$sourceRow['title'], 24) . '》' . body_preview($content !== '' ? $content : '[图片]', 50),
             $sourceId,
             $commentId,
             (int)$user['id']

@@ -432,6 +432,7 @@ export type SourceType = { id: number; name: string; slug: string; color: string
 export type Comment = {
   id: number;
   content: string;
+  images?: string[];
   created_at: string;
   parent_id: number;
   parent_name: string;
@@ -583,6 +584,7 @@ export type RechargeOrder = {
 export type ChatMessage = {
   id: number;
   content: string;
+  images?: string[];
   type: string;
   created_at: string;
   likes: number;
@@ -608,6 +610,7 @@ export type DMMessage = {
   from_id: number;
   to_id: number;
   content: string;
+  images?: string[];
   created_at: string;
   read: boolean;
 };
@@ -768,6 +771,7 @@ export type ServiceMessage = {
   from_name: string;
   from_avatar: string;
   content: string;
+  images?: string[];
   msg_type: string;
   order_id: number;
   created_at: string;
@@ -959,7 +963,7 @@ export const Api = {
       `/service/session/${id}/messages?after_id=${afterId}`,
     ),
 
-  sendServiceMessage: (id: number, payload: { content?: string; msg_type?: string; order_id?: number }) =>
+  sendServiceMessage: (id: number, payload: { content?: string; images?: string[]; msg_type?: string; order_id?: number }) =>
     request<{ message: ServiceMessage }>(`/service/session/${id}/message`, { method: 'POST', body: payload }),
 
   readServiceSession: (id: number) => request(`/service/session/${id}/read`, { method: 'POST' }),
@@ -982,8 +986,8 @@ export const Api = {
   dmMessages: (userId: number, afterId = 0) =>
     request<{ list: DMMessage[]; user: User }>(`/dm/${userId}/messages?after_id=${afterId}`),
 
-  dmSend: (userId: number, content: string) =>
-    request<{ id: number }>(`/dm/${userId}/messages`, { method: 'POST', body: { content } }),
+  dmSend: (userId: number, content: string, images: string[] = []) =>
+    request<{ id: number }>(`/dm/${userId}/messages`, { method: 'POST', body: { content, images } }),
 
   purchases: () => request<{ list: PurchaseItem[]; orders: Order[] }>('/purchases'),
 
@@ -1039,8 +1043,8 @@ export const Api = {
   comments: (id: number, page = 1) =>
     request<{ list: Comment[]; total: number; has_more: boolean }>(`/sources/${id}/comments?page=${page}&per=20`),
 
-  addComment: (id: number, content: string, parent_id = 0) =>
-    request<{ id: number }>(`/sources/${id}/comments`, { method: 'POST', body: { content, parent_id } }),
+  addComment: (id: number, content: string, parent_id = 0, images: string[] = []) =>
+    request<{ id: number }>(`/sources/${id}/comments`, { method: 'POST', body: { content, parent_id, images } }),
 
   likeComment: (commentId: number) =>
     request<{ liked: boolean; likes: number }>(`/comments/${commentId}/like`, { method: 'POST' }),
@@ -1145,7 +1149,8 @@ export const Api = {
       `/messages?after_id=${afterId}&limit=50`,
     ),
 
-  sendMessage: (content: string) => request<{ id: number }>('/messages', { method: 'POST', body: { content } }),
+  sendMessage: (content: string, images: string[] = []) =>
+    request<{ id: number }>('/messages', { method: 'POST', body: { content, images } }),
 
   likeMessage: (id: number) =>
     request<{ liked: boolean; likes: number }>(`/messages/${id}/like`, { method: 'POST' }),

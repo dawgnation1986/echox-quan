@@ -10,6 +10,7 @@ import { Api, ApiError, apiBase, clearApiLogs, getToken, isDebugMode, setApiBase
 import { useAuth } from '../../lib/auth';
 import { useBalancePrivacy } from '../../lib/balance-privacy';
 import { clearDataCache } from '../../lib/cache';
+import { useForumSkin } from '../../lib/forum-skin';
 import { RootStackParamList } from '../../navigation';
 import { colors } from '../../theme/theme';
 import { useTheme } from '../../theme/theme-mode';
@@ -62,6 +63,7 @@ export function SettingsScreen() {
   const toast = useToast();
   const { user, logout, banned } = useAuth();
   const { mode, t, setMode } = useTheme();
+  const [forumSkin, changeForumSkin] = useForumSkin();
   const soft = t.mode === 'soft';
   const { hideByDefault } = useBalancePrivacy();
   const cardChrome = {
@@ -274,6 +276,66 @@ export function SettingsScreen() {
                 );
               })}
             </View>
+
+            <View style={[styles.sectionHead, styles.skinHead]}>
+              <Text style={[styles.sectionTitle, { color: t.muted }]}>论坛风格</Text>
+              <Text style={[styles.sectionHint, { color: t.faint }]}>默认跟随源码社区，可切 Pro</Text>
+            </View>
+            <View style={styles.themeRow}>
+              {([
+                { key: 'source' as const, label: '原版', desc: '同源码社区底栏与配色' },
+                { key: 'pro' as const, label: 'Pro', desc: '悬浮胶囊底栏、大圆角' },
+              ]).map((option) => {
+                const active = forumSkin === option.key;
+                return (
+                  <Press key={option.key} onPress={() => changeForumSkin(option.key)} style={{ flex: 1 }}>
+                    <View
+                      style={[
+                        styles.themeTile,
+                        {
+                          backgroundColor: t.bg,
+                          borderRadius: t.radius.control,
+                          borderWidth: active ? 1.5 : StyleSheet.hairlineWidth,
+                          borderColor: active ? t.accent : t.line,
+                        },
+                      ]}
+                    >
+                      <View style={[styles.skinPreview, { backgroundColor: t.sunken }]}>
+                        {option.key === 'source' ? (
+                          <>
+                            <View style={[styles.skinBar, { backgroundColor: t.card, borderColor: t.line }]}>
+                              <View style={[styles.skinDot, { backgroundColor: t.faint }]} />
+                              <View style={[styles.skinDot, { backgroundColor: t.faint }]} />
+                              <View style={styles.skinSlot} />
+                              <View style={[styles.skinDot, { backgroundColor: t.faint }]} />
+                              <View style={[styles.skinDot, { backgroundColor: t.faint }]} />
+                            </View>
+                            <View style={[styles.skinPublish, { backgroundColor: t.accent, borderColor: t.card }]} />
+                          </>
+                        ) : (
+                          <>
+                            <View style={[styles.skinPill, { backgroundColor: t.card, borderColor: t.line }]}>
+                              <View style={[styles.skinDot, { backgroundColor: t.accent }]} />
+                              <View style={[styles.skinDot, { backgroundColor: t.faint }]} />
+                              <View style={[styles.skinDot, { backgroundColor: t.faint }]} />
+                              <View style={[styles.skinDot, { backgroundColor: t.faint }]} />
+                            </View>
+                            <View style={[styles.skinSearch, { backgroundColor: t.card, borderColor: t.line }]} />
+                          </>
+                        )}
+                      </View>
+                      <View style={styles.themeFoot}>
+                        <View style={styles.skinTextWrap}>
+                          <Text style={[styles.themeLabel, { color: active ? t.accent : t.text }]}>{option.label}</Text>
+                          <Text style={[styles.skinDesc, { color: t.faint }]}>{option.desc}</Text>
+                        </View>
+                        {active ? <Ionicons name="checkmark-circle" size={14} color={t.accent} /> : null}
+                      </View>
+                    </View>
+                  </Press>
+                );
+              })}
+            </View>
           </View>
         </FadeIn>
 
@@ -457,6 +519,51 @@ const styles = StyleSheet.create({
   themeMiniLine: { height: 5, borderRadius: 3 },
   themeFoot: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginTop: 8 },
   themeLabel: { fontSize: 12, fontWeight: '700' },
+  skinHead: { marginTop: 16 },
+  skinPreview: { height: 54, borderRadius: 10, alignItems: 'center', justifyContent: 'flex-end', paddingBottom: 6 },
+  skinBar: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-around',
+    width: '82%',
+    height: 26,
+    borderTopLeftRadius: 6,
+    borderTopRightRadius: 6,
+    borderWidth: StyleSheet.hairlineWidth,
+    paddingHorizontal: 4,
+    paddingTop: 6,
+  },
+  skinDot: { width: 5, height: 5, borderRadius: 2.5 },
+  skinSlot: { width: 12 },
+  skinPublish: {
+    position: 'absolute',
+    bottom: 15,
+    width: 18,
+    height: 18,
+    borderRadius: 9,
+    borderWidth: 1.5,
+  },
+  skinPill: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-around',
+    width: '72%',
+    height: 22,
+    borderRadius: 11,
+    borderWidth: StyleSheet.hairlineWidth,
+    paddingHorizontal: 4,
+  },
+  skinSearch: {
+    position: 'absolute',
+    right: 6,
+    bottom: 10,
+    width: 16,
+    height: 16,
+    borderRadius: 8,
+    borderWidth: StyleSheet.hairlineWidth,
+  },
+  skinTextWrap: { flex: 1 },
+  skinDesc: { fontSize: 9.5, marginTop: 1 },
 
   baseBox: { paddingBottom: 10, gap: 10 },
   input: { height: 44, paddingHorizontal: 12, fontSize: 13 },

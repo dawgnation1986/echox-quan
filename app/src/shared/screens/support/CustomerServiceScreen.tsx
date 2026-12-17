@@ -12,7 +12,11 @@ import { useKeyboardHeight } from '../../lib/keyboard';
 import { RootStackParamList } from '../../navigation';
 import { colors, radius, shadow } from '../../theme/theme';
 import { useTheme } from '../../theme/theme-mode';
+import { isEmojiOnly } from '../../lib/emoji';
 import { Avatar, Backdrop, Empty, Loader, Press, TopBar, useToast } from '../../components/ui';
+import { RichText } from '../../components/rich-text';
+import { MessageImages } from '../../components/message-images';
+import { MessageComposer } from '../../components/message-composer';
 import { formatCount } from '../../lib/utils';
 
 type Nav = NativeStackNavigationProp<RootStackParamList>;
@@ -140,6 +144,21 @@ export function CustomerServiceScreen() {
       toast.show(error instanceof ApiError ? error.message : '发送失败');
     } finally {
       setSending(false);
+    }
+  };
+
+  const sendWithImages = async (content: string, images: string[]) => {
+    if (!user || !session) {
+      if (!user) navigation.navigate('Login');
+      throw new Error('未登录');
+    }
+    try {
+      const data = await Api.sendServiceMessage(session.id, { content, images });
+      appendMessage(data.message);
+      setTimeout(() => scrollRef.current?.scrollToEnd({ animated: true }), 60);
+    } catch (error) {
+      toast.show(error instanceof ApiError ? error.message : '发送失败');
+      throw error;
     }
   };
 
@@ -298,6 +317,7 @@ export function CustomerServiceScreen() {
               {messages.map((item, index) => {
                 const divider = needTimeDivider(messages, index);
                 const isOrder = item.msg_type === 'order';
+                const pure = !isOrder && !!item.content && isEmojiOnly(item.content) && !(item.images && item.images.length);
                 return (
                   <React.Fragment key={item.id}>
                     {divider ? (
@@ -338,11 +358,21 @@ export function CustomerServiceScreen() {
                                   borderColor: t.line,
                                 },
                             !item.mine && soft ? t.cardShadow : null,
+                            pure && styles.bubblePure,
                           ]}
                         >
-                          <Text style={[styles.bubbleText, { color: item.mine ? colors.white : t.text }]}>
-                            {item.content}
-                          </Text>
+                          {item.content ? (
+                            <RichText
+                              text={item.content}
+                              style={[styles.bubbleText, { color: item.mine ? colors.white : t.text }]}
+                              emojiSize={24}
+                              bigEmojiSize={56}
+                              linkColor={item.mine ? '#dbeafe' : undefined}
+                            />
+                          ) : null}
+                          {item.images && item.images.length ? (
+                            <MessageImages images={item.images} size={120} />
+                          ) : null}
                         </View>
                       )}
                     </View>
@@ -351,33 +381,25 @@ export function CustomerServiceScreen() {
               })}
             </ScrollView>
 
-            <View style={[styles.inputBar, { paddingBottom: bottomPad, backgroundColor: t.card, borderTopColor: t.line }]}>
-              {order ? (
-                <Press onPress={sendOrderCard} hitSlop={6}>
-                  <View style={[styles.sideBtn, { backgroundColor: t.sunken }]}>
-                    <Ionicons name="receipt-outline" size={18} color={t.body} />
+            {order ? (
+              <Press onPress={sendOrderCard} hitSlop={4}>
+                <View style={[styles.orderChipBar, { backgroundColor: t.card, borderTopColor: t.line }]}>
+                  <View style={[styles.orderChip, { backgroundColor: t.sunken }]}>
+                    <Ionicons name="receipt-outline" size={14} color={t.accent} />
+                    <Text style={[styles.orderChipText, { color: t.body }]}>发送订单信息给客服</Text>
                   </View>
-                </Press>
-              ) : null}
-              <TextInput
-                value={text}
-                onChangeText={setText}
-                placeholder="描述一下遇到的问题"
-                placeholderTextColor={t.faint}
-                style={[styles.input, { backgroundColor: t.sunken, color: t.text }]}
-                maxLength={500}
-                multiline
-              />
-              <Press onPress={() => sendContent(text)} disabled={sending} hitSlop={6}>
-                <View style={[styles.sendBtn, { backgroundColor: text.trim() ? t.accent : t.sunken }]}>
-                  {sending ? (
-                    <ActivityIndicator size="small" color={colors.white} />
-                  ) : (
-                    <Ionicons name="paper-plane" size={16} color={text.trim() ? colors.white : t.faint} />
-                  )}
                 </View>
               </Press>
-            </View>
+            ) : null}
+            <MessageComposer
+              value={text}
+              onChangeText={setText}
+              onSend={sendWithImages}
+              placeholder="描述一下遇到的问题"
+              maxLength={500}
+              bottomInset={bottomPad}
+              variant="wechat"
+            />
           </>
         )}
       </KeyboardAvoidingView>
@@ -418,6 +440,17 @@ export function CustomerServiceScreen() {
 }
 
 const styles = StyleSheet.create({
+  orderChipBar: { borderTopWidth: StyleSheet.hairlineWidth, paddingHorizontal: 12, paddingTop: 8 },
+  orderChip: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+    alignSelf: 'flex-start',
+    paddingHorizontal: 10,
+    paddingVertical: 5,
+    borderRadius: 999,
+  },
+  orderChipText: { fontSize: 11, fontWeight: '600' },
   root: { flex: 1, backgroundColor: colors.bg },
 
   listContent: {
@@ -446,6 +479,15 @@ const styles = StyleSheet.create({
     borderRadius: 14,
   },
   bubbleText: { fontSize: 13.5, lineHeight: 20 },
+  bubblePure: {
+    backgroundColor: 'transparent',
+    paddingHorizontal: 0,
+    paddingVertical: 0,
+    borderTopLeftRadius: 0,
+    borderTopRightRadius: 0,
+    elevation: 0,
+    shadowOpacity: 0,
+  },
 
   orderMsg: {
     maxWidth: '84%',

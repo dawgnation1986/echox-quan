@@ -1,10 +1,12 @@
 <?php
 
 use App\Http\Controllers\Admin\AuthController;
+use App\Http\Controllers\Admin\BannerController;
 use App\Http\Controllers\Admin\BroadcastController;
 use App\Http\Controllers\Admin\CategoryController;
 use App\Http\Controllers\Admin\CommentController;
 use App\Http\Controllers\Admin\ContentController;
+use App\Http\Controllers\Admin\ForumAdminController;
 use App\Http\Controllers\Admin\ActivityController;
 use App\Http\Controllers\Admin\CouponController;
 use App\Http\Controllers\Admin\DashboardController;
@@ -58,6 +60,21 @@ Route::prefix('admin')->middleware('admin.auth')->name('admin.')->group(function
     Route::get('/announcements', [ContentController::class, 'announcements'])->name('announcements');
     Route::post('/announcements', [ContentController::class, 'announcementStore'])->name('announcements.store');
     Route::post('/announcements/{id}/delete', [ContentController::class, 'announcementDelete'])->name('announcements.delete')->whereNumber('id');
+
+    Route::get('/forum/nodes', [ForumAdminController::class, 'nodes'])->name('forum.nodes');
+    Route::post('/forum/nodes', [ForumAdminController::class, 'nodeStore'])->name('forum.nodes.store');
+    Route::post('/forum/nodes/{id}', [ForumAdminController::class, 'nodeUpdate'])->name('forum.nodes.update')->whereNumber('id');
+    Route::post('/forum/nodes/{id}/delete', [ForumAdminController::class, 'nodeDelete'])->name('forum.nodes.delete')->whereNumber('id');
+    Route::get('/forum/topics', [ForumAdminController::class, 'topics'])->name('forum.topics');
+    Route::post('/forum/topics/{id}/action', [ForumAdminController::class, 'topicAction'])->name('forum.topics.action')->whereNumber('id');
+    Route::get('/forum/replies', [ForumAdminController::class, 'replies'])->name('forum.replies');
+    Route::post('/forum/replies/{id}/delete', [ForumAdminController::class, 'replyDelete'])->name('forum.replies.delete')->whereNumber('id');
+
+    Route::get('/banners', [BannerController::class, 'index'])->name('banners');
+    Route::post('/banners', [BannerController::class, 'store'])->name('banners.store');
+    Route::post('/banners/{id}', [BannerController::class, 'update'])->name('banners.update')->whereNumber('id');
+    Route::post('/banners/{id}/toggle', [BannerController::class, 'toggle'])->name('banners.toggle')->whereNumber('id');
+    Route::post('/banners/{id}/delete', [BannerController::class, 'destroy'])->name('banners.delete')->whereNumber('id');
 
     Route::get('/messages', [ContentController::class, 'messages'])->name('messages');
     Route::post('/messages', [ContentController::class, 'messageStore'])->name('messages.store');

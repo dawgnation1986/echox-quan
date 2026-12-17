@@ -11,8 +11,12 @@ import { useAuth } from '../../shared/lib/auth';
 import { useKeyboardHeight } from '../../shared/lib/keyboard';
 import { RootStackParamList } from '../../shared/navigation';
 import { colors, radius, shadow } from '../../shared/theme/theme';
+import { isEmojiOnly } from '../../shared/lib/emoji';
 import { UserBadges } from '../../shared/components/user-badge';
 import { Avatar, Backdrop, Empty, Loader, Press, TopBar, useToast } from '../../shared/components/ui';
+import { RichText } from '../../shared/components/rich-text';
+import { MessageImages } from '../../shared/components/message-images';
+import { MessageComposer } from '../../shared/components/message-composer';
 import { timeAgo } from '../../shared/lib/utils';
 
 type Nav = NativeStackNavigationProp<RootStackParamList>;
@@ -27,7 +31,6 @@ export function ChatScreen() {
   const [stats, setStats] = useState<ChatStats | null>(null);
   const [text, setText] = useState('');
   const [loading, setLoading] = useState(true);
-  const [sending, setSending] = useState(false);
   const scrollRef = useRef<ScrollView>(null);
   const keyboardHeight = useKeyboardHeight();
   const bottomPad = Math.max(insets.bottom, 12);
@@ -56,18 +59,17 @@ export function ChatScreen() {
     return () => clearTimeout(timer);
   }, [keyboardHeight]);
 
-  const send = async () => {
-    if (!user) return navigation.navigate('Login');
-    if (!text.trim()) return;
-    setSending(true);
+  const send = async (content: string, images: string[]) => {
+    if (!user) {
+      navigation.navigate('Login');
+      throw new Error('未登录');
+    }
     try {
-      await Api.sendMessage(text.trim());
-      setText('');
+      await Api.sendMessage(content, images);
       await load();
     } catch (error) {
       toast.show(error instanceof ApiError ? error.message : '发送失败');
-    } finally {
-      setSending(false);
+      throw error;
     }
   };
 
@@ -135,6 +137,7 @@ export function ChatScreen() {
             {messages.length === 0 ? <Empty icon="chatbubbles-outline" title="还没有人发言" desc="来成为第一个打招呼的人" /> : null}
             {messages.map((item) => {
               const mine = user?.id === item.user.id;
+              const pure = !!item.content && isEmojiOnly(item.content) && !(item.images && item.images.length);
               return (
                 <View key={item.id} style={[styles.row, mine && styles.rowMine]}>
                   {!mine ? (
@@ -151,9 +154,20 @@ export function ChatScreen() {
                     <Pressable
                       onLongPress={mine ? () => confirmDelete(item) : undefined}
                       delayLongPress={350}
-                      style={[styles.bubble, mine ? styles.bubbleMine : styles.bubbleOther]}
+                      style={[styles.bubble, mine ? styles.bubbleMine : styles.bubbleOther, pure && styles.bubblePure]}
                     >
-                      <Text style={[styles.bubbleText, mine && styles.bubbleTextMine]}>{item.content}</Text>
+                      {item.content ? (
+                        <RichText
+                          text={item.content}
+                          style={[styles.bubbleText, mine && styles.bubbleTextMine]}
+                          emojiSize={24}
+                          bigEmojiSize={56}
+                          linkColor={mine ? '#bfdbfe' : undefined}
+                        />
+                      ) : null}
+                      {item.images && item.images.length ? (
+                        <MessageImages images={item.images} size={120} />
+                      ) : null}
                     </Pressable>
                     <Press onPress={() => like(item)} hitSlop={6}>
                       <View style={styles.likeBtn}>
@@ -177,23 +191,15 @@ export function ChatScreen() {
           </ScrollView>
         )}
 
-        <View style={[styles.inputBar, { paddingBottom: bottomPad }]}>
-          <TextInput
-            value={text}
-            onChangeText={setText}
-            placeholder={user ? '说点什么…' : '登录后参与群聊'}
-            placeholderTextColor={colors.faint}
-            style={styles.input}
-            maxLength={300}
-            multiline
-            onSubmitEditing={send}
-          />
-          <Press onPress={send} disabled={sending} hitSlop={6}>
-            <View style={styles.sendBtn}>
-              <Ionicons name="send" size={16} color={colors.white} />
-            </View>
-          </Press>
-        </View>
+        <MessageComposer
+          value={text}
+          onChangeText={setText}
+          onSend={send}
+          placeholder={user ? '说点什么…' : '登录后参与群聊'}
+          maxLength={300}
+          bottomInset={bottomPad}
+          variant="wechat"
+        />
       </KeyboardAvoidingView>
     </View>
   );
@@ -233,6 +239,15 @@ const styles = StyleSheet.create({
   bubbleMine: { backgroundColor: colors.blueDark, borderTopRightRadius: 5 },
   bubbleText: { fontSize: 13, color: colors.ink, lineHeight: 20 },
   bubbleTextMine: { color: colors.white },
+  bubblePure: {
+    backgroundColor: 'transparent',
+    paddingHorizontal: 0,
+    paddingVertical: 0,
+    borderTopLeftRadius: 0,
+    borderTopRightRadius: 0,
+    elevation: 0,
+    shadowOpacity: 0,
+  },
   likeBtn: {
     flexDirection: 'row',
     alignItems: 'center',

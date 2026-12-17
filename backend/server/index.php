@@ -23,6 +23,7 @@ require __DIR__ . '/api/vip.php';
 require __DIR__ . '/api/admin.php';
 require __DIR__ . '/api/activity.php';
 require __DIR__ . '/api/express.php';
+require __DIR__ . '/api/forum.php';
 
 header('Access-Control-Allow-Origin: *');
 header('Access-Control-Allow-Headers: Content-Type, Authorization, X-Requested-With');
@@ -177,6 +178,28 @@ $routes = [
     ['POST', '/notifications/read', 'api_notification_read'],
     ['POST', '/notifications/claim', 'api_notification_claim'],
     ['POST', '/notifications/clear', 'api_notification_delete'],
+
+    // 论坛（Echox 社区）
+    ['GET', '/forum/banners', 'api_forum_banner_list'],
+    ['GET', '/forum/nodes', 'api_forum_node_list'],
+    ['GET', '/forum/topics', 'api_forum_topic_list'],
+    ['POST', '/forum/topics', 'api_forum_topic_create'],
+    ['GET', '/forum/my-topics', 'api_forum_my_topics'],
+    ['GET', '/forum/topics/{id}', 'api_forum_topic_detail'],
+    ['GET', '/forum/topics/{id}/replies', 'api_forum_reply_list'],
+    ['POST', '/forum/topics/{id}/replies', 'api_forum_reply_create'],
+    ['POST', '/forum/topics/{id}/like', 'api_forum_topic_like'],
+    ['POST', '/forum/replies/{id}/like', 'api_forum_reply_like'],
+    ['POST', '/forum/replies/{id}/delete', 'api_forum_reply_delete'],
+    ['POST', '/forum/upload-image', 'api_forum_upload_image'],
+    ['POST', '/upload/image', 'api_forum_upload_image'],
+    ['POST', '/forum/topics/{id}/edit', 'api_forum_topic_update'],
+    ['POST', '/forum/topics/{id}/delete', 'api_forum_topic_delete'],
+    ['POST', '/forum/topics/{id}/favorite', 'api_forum_topic_favorite'],
+    ['GET', '/forum/my-favorites', 'api_forum_my_favorites'],
+    ['GET', '/forum/my-replies', 'api_forum_my_replies'],
+    ['GET', '/forum/my-dynamics', 'api_forum_my_dynamics'],
+    ['GET', '/forum/users/{id}', 'api_forum_user_forum'],
 
     ['GET', '/app/version', 'api_app_version'],
     ['POST', '/app/release-hook', 'api_app_release_hook'],
