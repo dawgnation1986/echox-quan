@@ -3,14 +3,14 @@ import React from 'react';
 import { KeyboardProvider } from 'react-native-keyboard-controller';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
 
-import { AuthProvider } from './src/auth';
-import { AppNavigator } from './src/navigation';
-import { NotificationWatcher } from './src/notifications';
-import { AgreementGate } from './src/screens/AgreementScreen';
-import { SplashOverlay } from './src/splash';
-import { ThemeProvider } from './src/theme-mode';
-import { ToastProvider } from './src/ui';
-import { UpdateGate } from './src/update';
+import { AuthProvider } from './src/shared/lib/auth';
+import { AppNavigator } from './src/shared/navigation';
+import { NotificationWatcher } from './src/shared/lib/notifications';
+import { AgreementGate } from './src/shared/screens/system/AgreementScreen';
+import { SplashOverlay } from './src/shared/components/splash';
+import { ThemeProvider } from './src/shared/theme/theme-mode';
+import { ToastProvider } from './src/shared/components/ui';
+import { UpdateGate } from './src/shared/lib/update';
 
 export default function App() {
   return (

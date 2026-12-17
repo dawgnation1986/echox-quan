@@ -84,7 +84,7 @@ if (leaks.length > 0) {
   const remaining = PAY_MARKERS.filter((marker) => js.includes(marker));
   if (remaining.length > 0) {
     console.error(`web 产物仍含支付标识：${remaining.join(', ')}`);
-    console.error('请检查 src/pay.web.ts 是否被正确解析（Metro 应优先选用 .web.ts）');
+    console.error('请检查 src/shared/lib/pay.web.ts 是否被正确解析（Metro 应优先选用 .web.ts）');
     process.exit(1);
   }
   console.warn(`  · 已剔除支付端点字面量 ${leaks.length} 处：${leaks.join(', ')}`);
