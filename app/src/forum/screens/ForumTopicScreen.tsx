@@ -1,17 +1,16 @@
 import { Ionicons } from '@expo/vector-icons';
 import { useFocusEffect } from '@react-navigation/native';
 import { NativeStackScreenProps } from '@react-navigation/native-stack';
-import React, { useCallback, useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
-  KeyboardAvoidingView,
   Modal,
-  Platform,
   RefreshControl,
   ScrollView,
   StyleSheet,
   Text,
   View,
 } from 'react-native';
+import { KeyboardAvoidingView } from 'react-native-keyboard-controller';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { Avatar, Backdrop, Btn, Loader, Press, TopBar, useToast } from '../../shared/components/ui';
@@ -20,6 +19,7 @@ import { ImageViewer } from '../../shared/components/image-viewer';
 import { RichText } from '../../shared/components/rich-text';
 import { MessageImages } from '../../shared/components/message-images';
 import { MessageComposer } from '../../shared/components/message-composer';
+import { useKeyboardHeight } from '../../shared/lib/keyboard';
 import { useAuth } from '../../shared/lib/auth';
 import { RootStackParamList } from '../../shared/navigation';
 import { colors, radius } from '../../shared/theme/theme';
@@ -39,6 +39,8 @@ export function ForumTopicScreen({ route, navigation }: Props) {
   const soft = t.mode === 'soft';
   const toast = useToast();
   const { user } = useAuth();
+  const keyboardHeight = useKeyboardHeight();
+  const scrollRef = useRef<ScrollView>(null);
 
   const [topic, setTopic] = useState<ForumTopic | null>(null);
   const [replies, setReplies] = useState<ForumReply[]>([]);
@@ -93,6 +95,13 @@ export function ForumTopicScreen({ route, navigation }: Props) {
       load();
     }, [load]),
   );
+
+  // 键盘弹出后列表可视区变小，贴到最后一条，回复输入栏跟着键盘上移（与群聊/私信一致）
+  useEffect(() => {
+    if (keyboardHeight <= 0) return;
+    const timer = setTimeout(() => scrollRef.current?.scrollToEnd({ animated: true }), 80);
+    return () => clearTimeout(timer);
+  }, [keyboardHeight]);
 
   const loadMoreReplies = async () => {
     if (loadingMore || !repliesHasMore) return;
@@ -429,11 +438,9 @@ export function ForumTopicScreen({ route, navigation }: Props) {
     <View style={[styles.root, { backgroundColor: t.bg }]}>
       <Backdrop />
       <TopBar title="帖子详情" subtitle={topic.node.name} onBack={() => navigation.goBack()} />
-      <KeyboardAvoidingView
-        style={{ flex: 1 }}
-        behavior={Platform.OS === 'ios' ? 'padding' : undefined}
-      >
+      <KeyboardAvoidingView behavior="padding" style={{ flex: 1 }}>
         <ScrollView
+          ref={scrollRef}
           contentContainerStyle={{ padding: 16, paddingBottom: 22 }}
           showsVerticalScrollIndicator={false}
           keyboardShouldPersistTaps="handled"

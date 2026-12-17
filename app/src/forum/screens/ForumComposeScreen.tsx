@@ -2,19 +2,21 @@ import { Ionicons } from '@expo/vector-icons';
 import * as ImagePicker from 'expo-image-picker';
 import { Image } from 'expo-image';
 import { NativeStackScreenProps } from '@react-navigation/native-stack';
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import {
   ActivityIndicator,
   ScrollView,
   StyleSheet,
   Text,
   TextInput,
+  useWindowDimensions,
   View,
 } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { Btn, Field, Press, TopBar, useToast } from '../../shared/components/ui';
 import { CACHE_TTL, readCache, writeCache } from '../../shared/lib/cache';
+import { scrollFocusedInputAboveKeyboard, useKeyboardHeight } from '../../shared/lib/keyboard';
 import { RootStackParamList } from '../../shared/navigation';
 import { colors, radius } from '../../shared/theme/theme';
 import { useTheme } from '../../shared/theme/theme-mode';
@@ -38,6 +40,11 @@ export function ForumComposeScreen({ route, navigation }: Props) {
   const { t } = useTheme();
   const soft = t.mode === 'soft';
   const toast = useToast();
+  const keyboardHeight = useKeyboardHeight();
+  const { height: windowHeight } = useWindowDimensions();
+  const scrollRef = useRef<ScrollView>(null);
+  const scrollOffset = useRef(0);
+  const [focusTick, setFocusTick] = useState(0);
 
   const [nodes, setNodes] = useState<ForumNode[]>([]);
   const [nodeId, setNodeId] = useState(initialNodeId);
@@ -50,6 +57,20 @@ export function ForumComposeScreen({ route, navigation }: Props) {
   const [submitting, setSubmitting] = useState(false);
   const [showEmoji, setShowEmoji] = useState(false);
   const [sel, setSel] = useState({ start: -1, end: -1 });
+
+  // 键盘弹出或切换输入框时，把正在编辑的输入框滚到键盘上方（Android edge-to-edge 不会自动滚）
+  useEffect(() => {
+    if (keyboardHeight <= 0) return;
+    const timer = setTimeout(() => {
+      scrollFocusedInputAboveKeyboard({
+        scrollTo: (y) => scrollRef.current?.scrollTo({ y, animated: true }),
+        offsetY: scrollOffset.current,
+        keyboardHeight,
+        screenHeight: windowHeight,
+      });
+    }, 120);
+    return () => clearTimeout(timer);
+  }, [focusTick, keyboardHeight, windowHeight]);
 
   useEffect(() => {
     let alive = true;
@@ -222,9 +243,12 @@ export function ForumComposeScreen({ route, navigation }: Props) {
         onBack={() => navigation.goBack()}
       />
       <ScrollView
-        contentContainerStyle={{ padding: 16, paddingBottom: insets.bottom + 40 }}
+        ref={scrollRef}
+        contentContainerStyle={{ padding: 16, paddingBottom: insets.bottom + (keyboardHeight > 0 ? keyboardHeight + 120 : 40) }}
         showsVerticalScrollIndicator={false}
         keyboardShouldPersistTaps="handled"
+        onScroll={(e) => { scrollOffset.current = e.nativeEvent.contentOffset.y; }}
+        scrollEventThrottle={16}
       >
         <View style={[styles.card, cardChrome, soft ? t.cardShadow : null]}>
           <Text style={[styles.label, { color: t.muted }]}>选择节点</Text>
@@ -279,6 +303,7 @@ export function ForumComposeScreen({ route, navigation }: Props) {
               label="标题"
               value={title}
               onChangeText={setTitle}
+              onFocus={() => setFocusTick((n) => n + 1)}
               placeholder="起个清楚点的标题（2-80 字）"
               maxLength={80}
             />
@@ -334,6 +359,7 @@ export function ForumComposeScreen({ route, navigation }: Props) {
             <TextInput
               value={content}
               onChangeText={setContent}
+              onFocus={() => setFocusTick((n) => n + 1)}
               onSelectionChange={(e) => setSel(e.nativeEvent.selection)}
               placeholder="聊聊你的想法、踩过的坑，或者想请教的问题…"
               placeholderTextColor={t.faint}

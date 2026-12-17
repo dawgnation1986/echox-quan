@@ -114,6 +114,13 @@ export function HomeScreen() {
     const next = mode === 'source' ? 'community' : 'source';
     setMode(next);
     setHomeMode(next);
+    if (next === 'community') {
+      // 切到社区时把源码首页的回到顶部收起来，避免它浮在论坛首页上
+      topShown.current = false;
+      setShowTop(false);
+      topAnim.stopAnimation();
+      topAnim.setValue(0);
+    }
     Animated.timing(modeAnim, {
       toValue: next === 'community' ? 1 : 0,
       duration: 340,
@@ -668,8 +675,9 @@ export function HomeScreen() {
         </Animated.View>
       </View>
 
+      {mode === 'source' ? (
       <Animated.View
-        pointerEvents={mode === 'source' && showTop ? 'auto' : 'none'}
+        pointerEvents={showTop ? 'auto' : 'none'}
         style={[
           styles.toTop,
           {
@@ -688,6 +696,7 @@ export function HomeScreen() {
           </View>
         </Press>
       </Animated.View>
+      ) : null}
 
       <Modal visible={noticeOpen} transparent animationType="fade" onRequestClose={() => setNoticeOpen(false)}>
         <View style={styles.noticeMask}>
