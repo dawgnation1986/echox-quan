@@ -84,6 +84,10 @@ export function AgreementGate({ children }: { children: React.ReactNode }) {
   const soft = mode === 'soft';
   const [checked, setChecked] = useState(false);
   const [screen, setScreen] = useState<'loading' | 'gate' | 'done'>('loading');
+  // first=首次安装欢迎页；update=云端下发了新协议版本，弹出「协议更新」提示
+  const [gateMode, setGateMode] = useState<'first' | 'update'>('first');
+  const [agreedVersion, setAgreedVersion] = useState('');
+  const [nextVersion, setNextVersion] = useState('');
 
   useEffect(() => {
     let alive = true;
@@ -91,6 +95,7 @@ export function AgreementGate({ children }: { children: React.ReactNode }) {
       const agreed = await readAgreedVersion();
       if (!alive) return;
       if (!agreed) {
+        setGateMode('first');
         setScreen('gate');
         return;
       }
@@ -98,7 +103,13 @@ export function AgreementGate({ children }: { children: React.ReactNode }) {
       // 已同意过：后台比对云端协议版本，只有协议更新才重新弹出
       const version = await fetchAgreementVersion();
       if (!alive) return;
-      if (version !== agreed) setScreen('gate');
+      if (version !== agreed) {
+        setGateMode('update');
+        setAgreedVersion(agreed);
+        setNextVersion(version);
+        setChecked(false);
+        setScreen('gate');
+      }
     })();
     return () => {
       alive = false;
@@ -118,6 +129,8 @@ export function AgreementGate({ children }: { children: React.ReactNode }) {
 
   if (screen === 'done') return <>{children}</>;
 
+  const isUpdate = gateMode === 'update';
+
   if (screen === 'loading') {
     return (
       <View style={[styles.loading, { backgroundColor: t.bg }]}>
@@ -130,8 +143,25 @@ export function AgreementGate({ children }: { children: React.ReactNode }) {
     <View style={[styles.root, { backgroundColor: t.bg, paddingTop: insets.top + 24 }]}>
       <View style={styles.head}>
         <Image source={require('../../assets/logo-mark.png')} style={styles.logo} contentFit="cover" />
-        <Text style={[styles.title, { color: t.text }]}>欢迎使用 Echox</Text>
-        <Text style={[styles.subtitle, { color: t.muted }]}>开始前请阅读并同意以下协议内容</Text>
+        {isUpdate ? (
+          <View style={styles.updateChip}>
+            <Ionicons name="notifications-outline" size={13} color="#b45309" />
+            <Text style={styles.updateChipText}>协议更新</Text>
+          </View>
+        ) : null}
+        <Text style={[styles.title, { color: t.text }]}>
+          {isUpdate ? '我们更新了用户协议' : '欢迎使用 Echox'}
+        </Text>
+        <Text style={[styles.subtitle, { color: t.muted }]}>
+          {isUpdate
+            ? `《用户协议》与《隐私政策》已更新至 v${nextVersion}，请阅读并同意后继续使用`
+            : '开始前请阅读并同意以下协议内容'}
+        </Text>
+        {isUpdate && agreedVersion ? (
+          <Text style={[styles.oldVersion, { color: t.faint }]}>
+            你此前同意的是 v{agreedVersion}
+          </Text>
+        ) : null}
       </View>
 
       <View
@@ -172,12 +202,14 @@ export function AgreementGate({ children }: { children: React.ReactNode }) {
               color={checked ? t.accent : t.faint}
             />
             <Text style={[styles.agreeText, { color: t.muted }]}>
-              我已阅读并同意《用户协议》和《隐私政策》
+              {isUpdate
+                ? '我已阅读并同意更新后的《用户协议》和《隐私政策》'
+                : '我已阅读并同意《用户协议》和《隐私政策》'}
             </Text>
           </View>
         </Press>
         <Btn
-          label="同意并继续"
+          label={isUpdate ? '同意更新后的协议并继续' : '同意并继续'}
           onPress={agree}
           disabled={!checked}
           style={{ marginTop: 12, opacity: checked ? 1 : 0.45 }}
@@ -194,6 +226,18 @@ const styles = StyleSheet.create({
   logo: { width: 68, height: 68, borderRadius: 18, backgroundColor: colors.softBlue },
   title: { fontSize: 20, fontWeight: '800', marginTop: 14 },
   subtitle: { fontSize: 12, marginTop: 6, lineHeight: 18 },
+  updateChip: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 4,
+    marginTop: 10,
+    paddingHorizontal: 10,
+    paddingVertical: 4,
+    borderRadius: 999,
+    backgroundColor: '#fef3c7',
+  },
+  updateChipText: { fontSize: 11, fontWeight: '700', color: '#b45309' },
+  oldVersion: { fontSize: 10.5, marginTop: 4 },
   card: { flex: 1, marginHorizontal: 20, marginTop: 18, marginBottom: 14, paddingHorizontal: 16, paddingVertical: 6 },
   scroll: { flex: 1 },
   scrollBody: { paddingVertical: 12 },

@@ -8,13 +8,13 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { Api, ApiError, apiBase, clearApiLogs, getToken, isDebugMode, setApiBase } from '../api';
 import { useAuth } from '../auth';
+import { useBalancePrivacy } from '../balance-privacy';
 import { RootStackParamList } from '../navigation';
 import { colors } from '../theme';
 import { useTheme } from '../theme-mode';
 import { themes, ThemeMode } from '../themes';
 import { Backdrop, Btn, Field, FadeIn, Press, TopBar, useToast } from '../ui';
 import { UpdatePanel, currentVersionName } from '../update';
-import { UserBadges } from '../user-badge';
 
 type Nav = NativeStackNavigationProp<RootStackParamList>;
 
@@ -62,6 +62,7 @@ export function SettingsScreen() {
   const { user, logout, banned } = useAuth();
   const { mode, t, setMode } = useTheme();
   const soft = t.mode === 'soft';
+  const { hideByDefault } = useBalancePrivacy();
   const cardChrome = {
     backgroundColor: t.card,
     borderRadius: t.radius.card,
@@ -173,65 +174,46 @@ export function SettingsScreen() {
         keyboardShouldPersistTaps="handled"
         showsVerticalScrollIndicator={false}
       >
-        <FadeIn>
-          <View style={[styles.card, cardChrome, soft ? t.cardShadow : null]}>
+        <FadeIn delay={30}>
+          <View style={[styles.card, styles.listCard, cardChrome, soft ? t.cardShadow : null]}>
+            <View style={styles.sectionHead}>
+              <Text style={[styles.sectionTitle, { color: t.muted }]}>账号与安全</Text>
+              {user ? <Text style={[styles.sectionHint, { color: t.faint }]}>@{user.username}</Text> : null}
+            </View>
             {user ? (
               <>
-                <View style={styles.accountHead}>
-                  <View style={[styles.avatarWrap, { backgroundColor: t.sunken }]}>
-                    {user.avatar ? (
-                      <Image source={{ uri: user.avatar }} style={styles.avatar} contentFit="cover" />
-                    ) : (
-                      <Text style={[styles.avatarText, { color: t.muted }]}>{user.nickname.slice(0, 1)}</Text>
-                    )}
-                  </View>
-                  <View style={{ flex: 1 }}>
-                    <View style={styles.nameRow}>
-                      <Text style={[styles.name, { color: t.text }]} numberOfLines={1}>
-                        {user.nickname}
-                      </Text>
-                      <UserBadges user={user} size="md" />
-                    </View>
-                    <Text style={[styles.username, { color: t.faint }]} numberOfLines={1}>
-                      @{user.username}
-                      {user.email ? ` · ${user.email}` : ''}
-                    </Text>
-                  </View>
-                  <Press onPress={() => navigation.navigate('EditProfile')} hitSlop={8}>
-                    <View style={[styles.editBtn, { backgroundColor: t.accentSoft }]}>
-                      <Text style={[styles.editText, { color: t.accent }]}>编辑</Text>
-                    </View>
-                  </Press>
-                </View>
-
                 {banned ? (
                   <View style={styles.banBar}>
                     <Ionicons name="ban-outline" size={15} color="#b91c1c" />
                     <Text style={styles.banText}>账号已被封禁，暂时无法发布、评论与交易</Text>
                   </View>
                 ) : null}
-
-                <View style={[styles.group, { borderTopColor: t.line }]}>
-                  <Row
-                    icon="key-outline"
-                    label="修改登录密码"
-                    sub={getToken() ? '修改后其它设备需要重新登录' : '登录后才能修改'}
-                    onPress={() => {
-                      if (!getToken()) {
-                        navigation.navigate('Login');
-                        return;
-                      }
-                      setShowPassword((prev) => !prev);
-                    }}
-                  />
-                  {showPassword ? (
-                    <View style={styles.passwordBox}>
-                      <Field label="原密码" value={oldPassword} onChangeText={setOldPassword} placeholder="当前使用的密码" secure />
-                      <Field label="新密码" value={newPassword} onChangeText={setNewPassword} placeholder="至少 6 位" secure />
-                      <Btn label="保存新密码" variant="soft" onPress={changePassword} loading={changing} />
-                    </View>
-                  ) : null}
-                </View>
+                <Row
+                  icon="person-outline"
+                  label="编辑个人资料"
+                  sub="昵称、头像与简介"
+                  onPress={() => navigation.navigate('EditProfile')}
+                />
+                <Row
+                  icon="key-outline"
+                  label="修改登录密码"
+                  sub={getToken() ? '修改后其它设备需要重新登录' : '登录后才能修改'}
+                  onPress={() => {
+                    if (!getToken()) {
+                      navigation.navigate('Login');
+                      return;
+                    }
+                    setShowPassword((prev) => !prev);
+                  }}
+                  last={!showPassword}
+                />
+                {showPassword ? (
+                  <View style={styles.passwordBox}>
+                    <Field label="原密码" value={oldPassword} onChangeText={setOldPassword} placeholder="当前使用的密码" secure />
+                    <Field label="新密码" value={newPassword} onChangeText={setNewPassword} placeholder="至少 6 位" secure />
+                    <Btn label="保存新密码" variant="soft" onPress={changePassword} loading={changing} />
+                  </View>
+                ) : null}
               </>
             ) : (
               <View>
@@ -317,6 +299,22 @@ export function SettingsScreen() {
               onPress={clearCache}
             />
             <UpdatePanel />
+          </View>
+        </FadeIn>
+
+        <FadeIn delay={125}>
+          <View style={[styles.card, styles.listCard, cardChrome, soft ? t.cardShadow : null]}>
+            <View style={styles.sectionHead}>
+              <Text style={[styles.sectionTitle, { color: t.muted }]}>安全</Text>
+            </View>
+            <Row
+              icon="shield-checkmark-outline"
+              label="安全中心"
+              sub="余额隐私与支付保护"
+              value={hideByDefault ? '余额默认隐藏' : '余额直接显示'}
+              onPress={() => navigation.navigate('Security')}
+              last
+            />
           </View>
         </FadeIn>
 

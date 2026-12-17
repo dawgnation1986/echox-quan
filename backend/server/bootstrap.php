@@ -391,11 +391,14 @@ function source_public(array $row, bool $withDetail = false): array
         ]),
         'favorited' => !empty($row['favorited']),
         'file_size' => (int)$row['file_size'],
+        'delivery' => trim((string)($row['link_url'] ?? '')) !== '' ? 'link' : 'file',
     ];
     if ($withDetail) {
         $item['detail'] = (string)$row['detail'];
         $item['screenshots'] = array_map('upload_url', is_array($screens) ? $screens : []);
         $item['file_name'] = $row['file_name'];
+        // 链接发布的源码不在这里下发外链，统一走 /download 接口（保留购买校验与下载计数）
+        $item['link_trusted'] = !empty($row['link_trusted']);
         $item['download_url'] = $row['file_path'] === '' ? '' : upload_url($row['file_path']);
     }
     return $item;

@@ -132,17 +132,46 @@ function api_source_create(): void
         json_fail('请选择分类');
     }
     $kind = (string)input('kind', 'source') === 'app' ? 'app' : 'source';
-    if (!isset($_FILES['file']) || $_FILES['file']['error'] !== UPLOAD_ERR_OK) {
-        json_fail($kind === 'app' ? '请上传 APP 安装包（.apk）' : '请上传源码压缩包');
+    // 交付方式：file=上传压缩包/APK；link=填写外部链接（需发布者确认来源可信）
+    $delivery = (string)input('delivery', 'file') === 'link' ? 'link' : 'file';
+    $filePath = '';
+    $fileName = '';
+    $fileSize = 0;
+    $linkUrl = '';
+    $linkTrusted = 0;
+    if ($delivery === 'link') {
+        $linkUrl = trim((string)input('link_url'));
+        if ($linkUrl === '') {
+            json_fail('请填写下载链接');
+        }
+        if (mb_strlen($linkUrl) > 500) {
+            json_fail('链接过长，最多 500 个字符');
+        }
+        $parts = parse_url($linkUrl);
+        $scheme = strtolower((string)($parts['scheme'] ?? ''));
+        if (!in_array($scheme, ['http', 'https'], true) || empty($parts['host'])) {
+            json_fail('链接需以 http:// 或 https:// 开头');
+        }
+        if ((string)input('link_trusted') !== '1') {
+            json_fail('请先确认该链接来源可信、且你拥有合法分享权利');
+        }
+        $fileName = (string)($parts['host'] ?? '外部链接');
+        $linkTrusted = 1;
+    } else {
+        if (!isset($_FILES['file']) || $_FILES['file']['error'] !== UPLOAD_ERR_OK) {
+            json_fail($kind === 'app' ? '请上传 APP 安装包（.apk）' : '请上传源码压缩包');
+        }
+        $fileExt = strtolower(pathinfo((string)$_FILES['file']['name'], PATHINFO_EXTENSION));
+        if ($kind === 'app' && $fileExt !== 'apk') {
+            json_fail('APP 类型只支持 .apk 安装包');
+        }
+        if ($kind === 'source' && $fileExt === 'apk') {
+            json_fail('APK 安装包请把发布类型切换为 APP');
+        }
+        $filePath = save_upload($_FILES['file'], 'sources', ['zip', 'rar', '7z', 'tar', 'gz', 'txt', 'pdf', 'apk']);
+        $fileName = (string)$_FILES['file']['name'];
+        $fileSize = (int)$_FILES['file']['size'];
     }
-    $fileExt = strtolower(pathinfo((string)$_FILES['file']['name'], PATHINFO_EXTENSION));
-    if ($kind === 'app' && $fileExt !== 'apk') {
-        json_fail('APP 类型只支持 .apk 安装包');
-    }
-    if ($kind === 'source' && $fileExt === 'apk') {
-        json_fail('APK 安装包请把发布类型切换为 APP');
-    }
-    $filePath = save_upload($_FILES['file'], 'sources', ['zip', 'rar', '7z', 'tar', 'gz', 'txt', 'pdf', 'apk']);
     $coverPath = '';
     if (isset($_FILES['cover']) && $_FILES['cover']['error'] === UPLOAD_ERR_OK) {
         $coverPath = save_upload($_FILES['cover'], 'covers', ['jpg', 'jpeg', 'png', 'webp'], 8 * 1024 * 1024);
@@ -171,8 +200,8 @@ function api_source_create(): void
         $priceCurrency = 'coin';
     }
     $stmt = db()->prepare(
-        'INSERT INTO sources (user_id, type_id, kind, title, pkg, version, intro, detail, cover, screenshots, file_path, file_name, file_size, price, price_currency, price_balance, tags, status, created_at)
-         VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,1,NOW())'
+        'INSERT INTO sources (user_id, type_id, kind, title, pkg, version, intro, detail, cover, screenshots, file_path, file_name, file_size, link_url, link_trusted, price, price_currency, price_balance, tags, status, created_at)
+         VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,1,NOW())'
     );
     $stmt->execute([
         (int)$user['id'],
@@ -186,8 +215,10 @@ function api_source_create(): void
         $coverPath,
         json_encode($screens, JSON_UNESCAPED_SLASHES),
         $filePath,
-        $_FILES['file']['name'],
-        (int)$_FILES['file']['size'],
+        $fileName,
+        $fileSize,
+        $linkUrl,
+        $linkTrusted,
         $priceCoin,
         $priceCurrency,
         $priceBalance,
@@ -270,10 +301,12 @@ function api_source_download(int $id): void
     if ($user) {
         db()->prepare('UPDATE users SET heat = heat + 1 WHERE id = ?')->execute([(int)$row['user_id']]);
     }
+    $linkUrl = trim((string)($row['link_url'] ?? ''));
     json_ok([
-        'url' => asset_url('uploads/' . ltrim($row['file_path'], '/')),
+        'url' => $linkUrl !== '' ? $linkUrl : asset_url('uploads/' . ltrim($row['file_path'], '/')),
         'file_name' => $row['file_name'] ?: ($row['title'] . '.zip'),
         'downloads' => (int)$row['download_count'] + 1,
+        'delivery' => $linkUrl !== '' ? 'link' : 'file',
     ], '开始下载');
 }
 

@@ -96,9 +96,10 @@ export function SourceDetailScreen() {
     try {
       const data = await Api.downloadSource(source.id);
       setSource({ ...source, downloads: data.downloads });
+      const doneText = data.delivery === 'link' ? '已打开外部下载链接' : '已开始下载 ' + data.file_name;
       try {
         await WebBrowser.openBrowserAsync(data.url);
-        toast.show('已开始下载 ' + data.file_name);
+        toast.show(doneText);
       } catch {
         const can = await Linking.canOpenURL(data.url).catch(() => false);
         if (!can) {
@@ -106,7 +107,7 @@ export function SourceDetailScreen() {
           return;
         }
         await Linking.openURL(data.url);
-        toast.show('已开始下载 ' + data.file_name);
+        toast.show(doneText);
       }
     } catch (error) {
       toast.show(error instanceof ApiError ? error.message : '下载失败');
@@ -356,7 +357,9 @@ export function SourceDetailScreen() {
             ) : null}
             <ActionBtn icon="share-social-outline" label="分享" onPress={share} />
             <View style={styles.actionMeta}>
-              <Text style={styles.actionMetaText}>{formatSize(source.file_size)}</Text>
+              <Text style={styles.actionMetaText}>
+                {source.delivery === 'link' ? '外部链接' : formatSize(source.file_size)}
+              </Text>
               <Text style={styles.actionMetaText}>{timeAgo(source.created_at)}</Text>
             </View>
           </View>

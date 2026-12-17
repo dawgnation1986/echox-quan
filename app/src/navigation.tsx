@@ -42,6 +42,7 @@ import { PurchasesScreen } from './screens/PurchasesScreen';
 import { PublishScreen } from './screens/PublishScreen';
 import { RankScreen } from './screens/RankScreen';
 import { RechargeScreen } from './screens/RechargeScreen';
+import { SecurityScreen } from './screens/SecurityScreen';
 import { SettingsScreen } from './screens/SettingsScreen';
 import { ShopScreen } from './screens/ShopScreen';
 import { SourceDetailScreen } from './screens/SourceDetailScreen';
@@ -80,6 +81,7 @@ export type RootStackParamList = {
   Follows: { id?: number; type?: 'following' | 'fans' | 'friends' } | undefined;
   Purchases: undefined;
   Settings: undefined;
+  Security: undefined;
   Notifications: undefined;
   NoticeDetail: { id: number; item?: NoticeItem };
   AdminPanel: undefined;
@@ -276,6 +278,7 @@ export function AppNavigator() {
         <Stack.Screen name="Follows" component={FollowsScreen} />
         <Stack.Screen name="Purchases" component={PurchasesScreen} />
         <Stack.Screen name="Settings" component={SettingsScreen} />
+        <Stack.Screen name="Security" component={SecurityScreen} />
         <Stack.Screen name="Notifications" component={NotificationsScreen} options={{ animation: 'fade_from_bottom' }} />
         <Stack.Screen name="NoticeDetail" component={NoticeDetailScreen} />
         <Stack.Screen name="AdminPanel" component={AdminPanelScreen} />

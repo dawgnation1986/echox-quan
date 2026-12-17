@@ -47,6 +47,9 @@ export function PublishScreen() {
   const [cover, setCover] = useState<PickedImage | null>(null);
   const [screens, setScreens] = useState<PickedImage[]>([]);
   const [file, setFile] = useState<{ uri: string; name: string; type: string; size: number } | null>(null);
+  const [delivery, setDelivery] = useState<'file' | 'link'>('file');
+  const [linkUrl, setLinkUrl] = useState('');
+  const [linkTrusted, setLinkTrusted] = useState(false);
   const [submitting, setSubmitting] = useState(false);
   const [commissionPercent, setCommissionPercent] = useState(0);
 
@@ -173,10 +176,25 @@ export function PublishScreen() {
     }
     if (title.trim().length < 2) return toast.show(kind === 'app' ? '请填写应用名称' : '请填写源码名称');
     if (!typeId) return toast.show(types.length === 0 ? '暂时没有可用分类，请联系管理员' : '请选择分类');
-    if (!file) return toast.show(kind === 'app' ? '请上传 APP 安装包（.apk）' : '请上传源码压缩包');
+    const isLink = delivery === 'link';
+    if (isLink) {
+      if (!/^https?:\/\/[^\s]+$/i.test(linkUrl.trim())) {
+        return toast.show('请填写以 http:// 或 https:// 开头的下载链接');
+      }
+      if (!linkTrusted) return toast.show('请先勾选确认链接来源可信、拥有合法分享权利');
+    } else if (!file) {
+      return toast.show(kind === 'app' ? '请上传 APP 安装包（.apk）' : '请上传源码压缩包');
+    }
 
     const form = new FormData();
     form.append('kind', kind);
+    form.append('delivery', delivery);
+    if (isLink) {
+      form.append('link_url', linkUrl.trim());
+      form.append('link_trusted', '1');
+    } else if (file) {
+      form.append('file', { uri: file.uri, name: file.name, type: file.type } as any);
+    }
     form.append('title', title.trim());
     form.append('type_id', String(typeId));
     form.append('pkg', pkg.trim());
@@ -187,7 +205,6 @@ export function PublishScreen() {
     form.append('price', String(Math.max(0, Number(price) || 0)));
     form.append('price_currency', priceCurrency);
     form.append('price_balance', priceCurrency === 'balance' ? String(Math.max(0, Number(price) || 0)) : '0');
-    form.append('file', { uri: file.uri, name: file.name, type: file.type } as any);
     if (cover) {
       form.append('cover', { uri: cover.uri, name: cover.name, type: cover.type } as any);
     }
@@ -209,6 +226,9 @@ export function PublishScreen() {
       setCover(null);
       setScreens([]);
       setFile(null);
+      setDelivery('file');
+      setLinkUrl('');
+      setLinkTrusted(false);
       setTypeId(0);
       navigation.navigate('SourceDetail', { id: data.id });
     } catch (error) {
@@ -465,37 +485,90 @@ export function PublishScreen() {
 
             <FadeIn delay={140}>
               <View style={styles.section}>
-                <Text style={styles.sectionLabel}>{kind === 'app' ? 'APP 安装包' : '源码文件'}</Text>
-                <Press onPress={pickFile}>
-                  <View style={[styles.fileBox, file && styles.fileBoxActive]}>
-                    <View style={styles.fileIcon}>
-                      <Ionicons
-                        name={file ? 'document-attach-outline' : kind === 'app' ? 'phone-portrait-outline' : 'cloud-upload-outline'}
-                        size={20}
-                        color={colors.blueDark}
-                      />
-                    </View>
-                    <View style={{ flex: 1 }}>
-                      <Text style={styles.fileName} numberOfLines={1}>
-                        {file ? file.name : kind === 'app' ? '选择 APP 安装包（.apk）' : '选择源码压缩包'}
-                      </Text>
-                      <Text style={styles.fileHint}>
-                        {file
-                          ? formatSize(file.size)
-                          : kind === 'app'
-                            ? '只支持 .apk，最大 60MB'
-                            : '支持 zip / rar / 7z / tar.gz，最大 60MB'}
-                      </Text>
-                    </View>
-                    {file ? (
-                      <Press onPress={() => setFile(null)} hitSlop={8}>
-                        <Ionicons name="close-circle" size={20} color={colors.faint} />
+                <Text style={styles.sectionLabel}>{kind === 'app' ? 'APP 交付方式' : '源码交付方式'}</Text>
+                <View style={styles.deliveryRow}>
+                  {([
+                    { key: 'file' as const, label: '上传文件', desc: kind === 'app' ? 'APK 安装包' : '压缩包' },
+                    { key: 'link' as const, label: '填写链接', desc: '已有下载地址' },
+                  ]).map((item) => {
+                    const on = delivery === item.key;
+                    return (
+                      <Press key={item.key} onPress={() => setDelivery(item.key)} style={{ flex: 1 }}>
+                        <View style={[styles.deliveryChip, on && styles.deliveryChipOn]}>
+                          <Ionicons
+                            name={item.key === 'file' ? 'cloud-upload-outline' : 'link-outline'}
+                            size={17}
+                            color={on ? colors.white : colors.blueDark}
+                          />
+                          <View style={{ flex: 1 }}>
+                            <Text style={[styles.deliveryLabel, on && styles.deliveryLabelOn]}>{item.label}</Text>
+                            <Text style={[styles.deliveryDesc, on && styles.deliveryDescOn]}>{item.desc}</Text>
+                          </View>
+                        </View>
                       </Press>
-                    ) : (
-                      <Ionicons name="chevron-forward" size={18} color={colors.faint} />
-                    )}
-                  </View>
-                </Press>
+                    );
+                  })}
+                </View>
+
+                {delivery === 'link' ? (
+                  <>
+                    <Field
+                      label="下载链接（http:// 或 https://）"
+                      value={linkUrl}
+                      onChangeText={setLinkUrl}
+                      onFocus={handleFieldFocus}
+                      placeholder="https://example.com/download/demo.zip"
+                      keyboardType="url"
+                      maxLength={500}
+                    />
+                    <Press onPress={() => setLinkTrusted((prev) => !prev)} hitSlop={6}>
+                      <View style={styles.trustRow}>
+                        <Ionicons
+                          name={linkTrusted ? 'checkbox' : 'square-outline'}
+                          size={18}
+                          color={linkTrusted ? colors.blueDark : colors.faint}
+                        />
+                        <Text style={styles.trustText}>
+                          我确认该链接来源可信，且我拥有该内容的合法分享权利；链接失效或被举报由我负责
+                        </Text>
+                      </View>
+                    </Press>
+                    <Text style={styles.linkHint}>
+                      链接发布不会上传压缩包或 APK，下载时会直接打开你填写的外部地址。
+                    </Text>
+                  </>
+                ) : (
+                  <Press onPress={pickFile}>
+                    <View style={[styles.fileBox, file && styles.fileBoxActive]}>
+                      <View style={styles.fileIcon}>
+                        <Ionicons
+                          name={file ? 'document-attach-outline' : kind === 'app' ? 'phone-portrait-outline' : 'cloud-upload-outline'}
+                          size={20}
+                          color={colors.blueDark}
+                        />
+                      </View>
+                      <View style={{ flex: 1 }}>
+                        <Text style={styles.fileName} numberOfLines={1}>
+                          {file ? file.name : kind === 'app' ? '选择 APP 安装包（.apk）' : '选择源码压缩包'}
+                        </Text>
+                        <Text style={styles.fileHint}>
+                          {file
+                            ? formatSize(file.size)
+                            : kind === 'app'
+                              ? '只支持 .apk，最大 60MB'
+                              : '支持 zip / rar / 7z / tar.gz，最大 60MB'}
+                        </Text>
+                      </View>
+                      {file ? (
+                        <Press onPress={() => setFile(null)} hitSlop={8}>
+                          <Ionicons name="close-circle" size={20} color={colors.faint} />
+                        </Press>
+                      ) : (
+                        <Ionicons name="chevron-forward" size={18} color={colors.faint} />
+                      )}
+                    </View>
+                  </Press>
+                )}
               </View>
             </FadeIn>
 
@@ -689,6 +762,26 @@ const styles = StyleSheet.create({
   },
   fileName: { fontSize: 13, fontWeight: '700', color: colors.ink },
   fileHint: { fontSize: 10.5, color: colors.faint, marginTop: 3 },
+  deliveryRow: { flexDirection: 'row', gap: 10, marginBottom: 12 },
+  deliveryChip: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+    paddingHorizontal: 12,
+    paddingVertical: 10,
+    borderRadius: radius.lg,
+    borderWidth: 1,
+    borderColor: colors.line,
+    backgroundColor: colors.white,
+  },
+  deliveryChipOn: { backgroundColor: colors.blueDark, borderColor: colors.blueDark },
+  deliveryLabel: { fontSize: 12.5, fontWeight: '800', color: colors.ink },
+  deliveryLabelOn: { color: colors.white },
+  deliveryDesc: { fontSize: 10, color: colors.faint, marginTop: 2 },
+  deliveryDescOn: { color: 'rgba(255,255,255,0.75)' },
+  trustRow: { flexDirection: 'row', alignItems: 'flex-start', gap: 8, paddingVertical: 4 },
+  trustText: { flex: 1, fontSize: 11, lineHeight: 16, color: colors.muted },
+  linkHint: { fontSize: 10.5, color: colors.faint, lineHeight: 15, marginTop: 8 },
 
   agree: { fontSize: 10.5, color: colors.faint, textAlign: 'center', marginTop: 12, marginHorizontal: 30, lineHeight: 16 },
   commissionBox: {

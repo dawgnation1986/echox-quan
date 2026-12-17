@@ -413,6 +413,8 @@ export type SourceItem = {
   screenshots?: string[];
   file_name?: string;
   download_url?: string;
+  delivery?: 'link' | 'file';
+  link_trusted?: boolean;
   rank?: number;
 };
 
@@ -974,7 +976,7 @@ export const Api = {
   dmSend: (userId: number, content: string) =>
     request<{ id: number }>(`/dm/${userId}/messages`, { method: 'POST', body: { content } }),
 
-  purchases: () => request<{ list: PurchaseItem[] }>('/purchases'),
+  purchases: () => request<{ list: PurchaseItem[]; orders: Order[] }>('/purchases'),
 
   buySource: (id: number, couponId = 0) =>
     request<{
@@ -1020,7 +1022,10 @@ export const Api = {
     request<{ id: number }>('/sources', { method: 'POST', form, timeout: 180000 }),
 
   downloadSource: (id: number) =>
-    request<{ url: string; file_name: string; downloads: number }>(`/sources/${id}/download`, { method: 'POST' }),
+    request<{ url: string; file_name: string; downloads: number; delivery?: 'link' | 'file' }>(
+      `/sources/${id}/download`,
+      { method: 'POST' },
+    ),
 
   comments: (id: number, page = 1) =>
     request<{ list: Comment[]; total: number; has_more: boolean }>(`/sources/${id}/comments?page=${page}&per=20`),

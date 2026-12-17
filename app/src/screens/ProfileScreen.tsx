@@ -7,6 +7,7 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { Api, ApiError, AppVersion, Stats } from '../api';
 import { useAuth } from '../auth';
+import { useBalancePrivacy, useBalanceReveal } from '../balance-privacy';
 import { RootStackParamList } from '../navigation';
 import { colors, radius } from '../theme';
 import { useTheme } from '../theme-mode';
@@ -47,6 +48,7 @@ const menuGroups: { title: string; items: { key: string; label: string; icon: Ic
       { key: 'Express', label: '快递查询', icon: 'cube-outline' },
       { key: 'Chat', label: '加入群聊', icon: 'chatbubbles-outline' },
       { key: 'Feedback', label: '意见反馈', icon: 'chatbox-ellipses-outline' },
+      { key: 'Security', label: '安全中心', icon: 'shield-checkmark-outline' },
       { key: 'Settings', label: '设置', icon: 'settings-outline' },
     ],
   },
@@ -59,6 +61,8 @@ export function ProfileScreen() {
   const { user, logout, applyUser, banned } = useAuth();
   const { t } = useTheme();
   const soft = t.mode === 'soft';
+  const { hideByDefault, setHideByDefault } = useBalancePrivacy();
+  const { visible: balanceVisible, toggle: toggleBalance, reset: resetBalance } = useBalanceReveal(hideByDefault);
   const cardChrome = {
     backgroundColor: t.card,
     borderRadius: t.radius.card,
@@ -100,6 +104,7 @@ export function ProfileScreen() {
   useFocusEffect(
     useCallback(() => {
       let alive = true;
+      resetBalance();
       if (!user) {
         setStats(null);
         return () => {
@@ -124,7 +129,7 @@ export function ProfileScreen() {
       return () => {
         alive = false;
       };
-    }, [user?.id, applyUser]),
+    }, [user?.id, applyUser, resetBalance]),
   );
 
   const signin = async () => {
@@ -209,7 +214,7 @@ export function ProfileScreen() {
       >
         <View style={styles.topRow}>
           <Text style={[styles.pageTitle, { color: t.text }]}>我的</Text>
-          <Press onPress={() => navigation.navigate('Settings')} hitSlop={10}>
+          <Press onPress={() => navigation.navigate('Settings')} hitSlop={12}>
             <Ionicons name="settings-outline" size={20} color={t.text} />
           </Press>
         </View>
@@ -322,8 +327,15 @@ export function ProfileScreen() {
                     </View>
                     <View style={styles.coinValueRow}>
                       <Text style={[styles.coinValue, { color: t.text }]}>
-                        ￥{Number(user.balance ?? 0).toFixed(2)}
+                        {balanceVisible ? `￥${Number(user.balance ?? 0).toFixed(2)}` : '￥••••'}
                       </Text>
+                      <Press onPress={toggleBalance} hitSlop={10}>
+                        <Ionicons
+                          name={balanceVisible ? 'eye-outline' : 'eye-off-outline'}
+                          size={17}
+                          color={t.muted}
+                        />
+                      </Press>
                       <Text style={[styles.coinSecondary, { color: t.muted }]}>
                         {formatCount(user.coin)} 回生点
                       </Text>
@@ -423,6 +435,7 @@ export function ProfileScreen() {
             </Press>
           </FadeIn>
         )}
+
 
         <FadeIn delay={80}>
           <View

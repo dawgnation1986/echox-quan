@@ -15,6 +15,7 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { Api, ApiError, BalanceLog, CoinLog, WalletInfo } from '../api';
 import { useAuth } from '../auth';
+import { useBalancePrivacy, useBalanceReveal } from '../balance-privacy';
 import { RootStackParamList } from '../navigation';
 import { colors, radius } from '../theme';
 import { useTheme } from '../theme-mode';
@@ -52,6 +53,8 @@ export function CoinScreen() {
   const { user, applyUser } = useAuth();
   const { t } = useTheme();
   const soft = t.mode === 'soft';
+  const { hideByDefault } = useBalancePrivacy();
+  const { visible: balanceVisible, toggle: toggleBalance, reset: resetBalance } = useBalanceReveal(hideByDefault);
   const cardChrome = {
     backgroundColor: t.card,
     borderRadius: t.radius.card,
@@ -87,6 +90,13 @@ export function CoinScreen() {
     useCallback(() => {
       load();
     }, [load]),
+  );
+
+  // 单独重置眼睛状态：load 会更新用户对象，不能和重置放在同一个回调里
+  useFocusEffect(
+    useCallback(() => {
+      resetBalance();
+    }, [resetBalance]),
   );
 
   const signin = async () => {
@@ -239,8 +249,19 @@ export function CoinScreen() {
               <View style={[styles.balanceCard, cardChrome, soft ? t.cardShadow : null]}>
                 <View style={styles.balanceRow}>
                   <View style={{ flex: 1 }}>
-                    <Text style={[styles.balanceLabel, { color: t.muted }]}>现金余额</Text>
-                    <Text style={[styles.balanceValue, { color: t.text }]}>￥{wallet?.balance ?? '0.00'}</Text>
+                    <View style={styles.balanceLabelRow}>
+                      <Text style={[styles.balanceLabel, { color: t.muted }]}>现金余额</Text>
+                      <Press onPress={toggleBalance} hitSlop={10}>
+                        <Ionicons
+                          name={balanceVisible ? 'eye-outline' : 'eye-off-outline'}
+                          size={15}
+                          color={t.muted}
+                        />
+                      </Press>
+                    </View>
+                    <Text style={[styles.balanceValue, { color: t.text }]}>
+                      {balanceVisible ? `￥${wallet?.balance ?? '0.00'}` : '￥••••'}
+                    </Text>
                     <Text style={[styles.balanceSub, { color: t.faint }]}>可购买按余额定价的内容</Text>
                   </View>
                   <View style={[styles.balanceSplit, { backgroundColor: t.line }]} />
@@ -403,6 +424,7 @@ const styles = StyleSheet.create({
   balanceCard: { padding: 18 },
   balanceRow: { flexDirection: 'row', alignItems: 'flex-start' },
   balanceSplit: { width: StyleSheet.hairlineWidth, alignSelf: 'stretch', marginHorizontal: 14 },
+  balanceLabelRow: { flexDirection: 'row', alignItems: 'center', gap: 5 },
   balanceLabel: { fontSize: 11.5, fontWeight: '600' },
   balanceValue: { fontSize: 26, fontWeight: '800', letterSpacing: -0.8, marginTop: 6 },
   balanceSub: { fontSize: 10.5, marginTop: 4 },

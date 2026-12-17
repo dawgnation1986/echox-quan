@@ -15,8 +15,9 @@ import {
 } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
-import { Api, ApiError, RechargeConfig, RechargeOrder } from '../api';
+import { Api, ApiError, RechargeConfig, RechargeOrder, apiBase } from '../api';
 import { useAuth } from '../auth';
+import { useBalancePrivacy, useBalanceReveal } from '../balance-privacy';
 import { RootStackParamList } from '../navigation';
 import { PAY_SUPPORTED, openCheckout, payPlatformHint, payStatus, retryPay } from '../pay';
 import { colors, radius, shadow } from '../theme';
@@ -35,6 +36,9 @@ export function RechargeScreen() {
   const { user, applyUser, refresh } = useAuth();
   const { t } = useTheme();
   const soft = t.mode === 'soft';
+  const { hideByDefault } = useBalancePrivacy();
+  const { visible: balanceVisible, toggle: toggleBalance, reset: resetBalance } = useBalanceReveal(hideByDefault);
+  const secureBase = apiBase().startsWith('https://');
   const cardChrome = {
     backgroundColor: t.card,
     borderRadius: t.radius.card,
@@ -53,6 +57,7 @@ export function RechargeScreen() {
   const [submitting, setSubmitting] = useState(false);
   const [syncing, setSyncing] = useState(false);
   const [result, setResult] = useState<RechargeOrder | null>(null);
+  const [agreed, setAgreed] = useState(false);
   const aliveRef = useRef(true);
 
   const load = useCallback(async () => {
@@ -80,6 +85,13 @@ export function RechargeScreen() {
         aliveRef.current = false;
       };
     }, [load]),
+  );
+
+  // 单独重置眼睛状态：load 更新用户后会重建回调，不能和重置绑在一起
+  useFocusEffect(
+    useCallback(() => {
+      resetBalance();
+    }, [resetBalance]),
   );
 
   const packages = useMemo(
@@ -167,6 +179,7 @@ export function RechargeScreen() {
   const submit = async () => {
     if (!user) return navigation.navigate('Login');
     if (!config?.enabled) return toast.show('充值通道暂时关闭');
+    if (!agreed) return toast.show('请先阅读并同意《用户协议》和《隐私政策》');
     if (!canSubmit) return toast.show('请选择套餐或输入充值金额');
     if (!activePackage) {
       const min = config.min;
@@ -301,12 +314,71 @@ export function RechargeScreen() {
                 style={styles.hero}
               >
                 <View style={styles.heroGlow} />
-                <Text style={styles.heroLabel}>当前余额</Text>
-                <Text style={styles.heroValue}>￥{Number(user?.balance ?? 0).toFixed(2)}</Text>
+                <View style={styles.heroLabelRow}>
+                  <Text style={styles.heroLabel}>当前余额</Text>
+                  <Press onPress={toggleBalance} hitSlop={10}>
+                    <Ionicons
+                      name={balanceVisible ? 'eye-outline' : 'eye-off-outline'}
+                      size={16}
+                      color="rgba(255,255,255,0.92)"
+                    />
+                  </Press>
+                </View>
+                <Text style={styles.heroValue}>
+                  {balanceVisible ? `￥${Number(user?.balance ?? 0).toFixed(2)}` : '￥••••'}
+                </Text>
                 <Text style={styles.heroHint}>
                   回生点 {formatCount(user?.coin ?? 0)} · 1 元 = {ratio} 回生点
                 </Text>
               </LinearGradient>
+            </FadeIn>
+
+            <FadeIn delay={35}>
+              <View style={[styles.safetyCard, cardChrome, soft ? t.cardShadow : null]}>
+                <View style={styles.safetyHead}>
+                  <View style={[styles.safetyIcon, { backgroundColor: secureBase ? '#e7f7ee' : '#fdf3e3' }]}>
+                    <Ionicons
+                      name={secureBase ? 'shield-checkmark' : 'shield-outline'}
+                      size={16}
+                      color={secureBase ? '#047857' : '#b45309'}
+                    />
+                  </View>
+                  <View style={{ flex: 1 }}>
+                    <Text style={[styles.safetyTitle, { color: t.text }]}>
+                      {secureBase ? '支付环境安全检测通过' : '当前为明文连接，请注意环境安全'}
+                    </Text>
+                    <Text style={[styles.safetyDesc, { color: t.faint }]}>
+                      全程加密传输；平台不会向你索要支付密码或短信验证码，请只在官方收银台付款。
+                    </Text>
+                  </View>
+                </View>
+                <View style={[styles.safetyDivider, { backgroundColor: t.line }]} />
+                <View style={styles.agreeRow}>
+                  <Press onPress={() => setAgreed((prev) => !prev)} hitSlop={8}>
+                    <Ionicons
+                      name={agreed ? 'checkbox' : 'square-outline'}
+                      size={17}
+                      color={agreed ? t.accent : t.faint}
+                    />
+                  </Press>
+                  <Text style={[styles.agreeText, { color: t.muted }]}>
+                    我已阅读并同意
+                    <Text
+                      style={[styles.agreeLink, { color: t.accent }]}
+                      onPress={() => navigation.navigate('Legal', { doc: 'terms' })}
+                    >
+                      《用户协议》
+                    </Text>
+                    和
+                    <Text
+                      style={[styles.agreeLink, { color: t.accent }]}
+                      onPress={() => navigation.navigate('Legal', { doc: 'privacy' })}
+                    >
+                      《隐私政策》
+                    </Text>
+                  </Text>
+                </View>
+              </View>
             </FadeIn>
 
             {!user ? (
@@ -721,9 +793,20 @@ const styles = StyleSheet.create({
     borderRadius: 90,
     backgroundColor: 'rgba(255,255,255,0.16)',
   },
+  heroLabelRow: { flexDirection: 'row', alignItems: 'center', gap: 5 },
   heroLabel: { fontSize: 12, color: 'rgba(255,255,255,0.82)', fontWeight: '600' },
   heroValue: { fontSize: 38, fontWeight: '800', color: colors.white, letterSpacing: -1, marginTop: 4 },
   heroHint: { fontSize: 11.5, color: 'rgba(255,255,255,0.82)', marginTop: 4 },
+
+  safetyCard: { padding: 13, marginTop: 12 },
+  safetyHead: { flexDirection: 'row', alignItems: 'flex-start', gap: 10 },
+  safetyIcon: { width: 30, height: 30, borderRadius: 10, alignItems: 'center', justifyContent: 'center' },
+  safetyTitle: { fontSize: 12.5, fontWeight: '700' },
+  safetyDesc: { fontSize: 10.5, lineHeight: 16, marginTop: 3 },
+  safetyDivider: { height: StyleSheet.hairlineWidth, marginVertical: 10 },
+  agreeRow: { flexDirection: 'row', alignItems: 'center', gap: 7 },
+  agreeText: { flex: 1, fontSize: 11, lineHeight: 16 },
+  agreeLink: { fontSize: 11, fontWeight: '700' },
 
   noteCard: {
     flexDirection: 'row',

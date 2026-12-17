@@ -284,7 +284,13 @@ function api_purchase_list(): void
             'created_at' => $r['created_at'],
         ];
     }
-    json_ok(['list' => $list]);
+    $orderStmt = db()->prepare('SELECT * FROM orders WHERE user_id = ? ORDER BY id DESC LIMIT 50');
+    $orderStmt->execute([(int)$user['id']]);
+    $orders = [];
+    foreach ($orderStmt->fetchAll() as $r) {
+        $orders[] = order_public($r);
+    }
+    json_ok(['list' => $list, 'orders' => $orders]);
 }
 
 function api_source_buy(int $id): void
