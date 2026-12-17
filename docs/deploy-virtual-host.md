@@ -89,29 +89,17 @@
 ],
 ```
 
-3. 导入 SQL，顺序如下（phpMyAdmin 逐个导入）：
+3. 建表方式（二选一）：
 
-```text
-schema.sql
-upgrade_20261212.sql
-upgrade_20261213.sql
-upgrade_20261213_admin_roles.sql
-upgrade_20261213_chat.sql
-upgrade_20261213_coin_address.sql
-upgrade_20261213_orders.sql
-upgrade_20261213_recharge.sql
-upgrade_20261213_reward.sql
-upgrade_20261213_service_dm_migrate.sql
-upgrade_20261213_service_sessions.sql
-upgrade_20261213_types.sql
-upgrade_20261213_vip.sql
-```
+**推荐：浏览器打开后台安装向导** `https://admin.example.com/install.php`，填数据库与管理员账号。向导会自动执行 `schema.sql`（空库时）以及 `backend/database/` 下**全部** `upgrade_*.sql`（有依赖的脚本会自动补跑一轮，重复对象自动跳过），装完把 `public/install.php` 删掉。
+
+**手动（phpMyAdmin 逐个导入）**：先导入 `schema.sql`（仅空库；它带 DROP TABLE，**已有数据的库千万别再跑**），再把 `backend/database/upgrade_*.sql` 按文件名顺序全部导入；`upgrade_20261217_chat_images.sql` 依赖 `forum_replies`，如提示表不存在放到 `upgrade_20261217_forum*.sql` 之后再导一次即可。
 
 注意：
 
-- `schema.sql` 只是早期的基础快照（19 张表），不包含 `app_config`、`notifications`、`login_days`、客服会话等，所以 **所有升级脚本都要导入**。
-- 如果库名不叫 `echox`，导入前把 SQL 文件里的 `USE \`echox\`;` 改成你的库名或直接删掉这一行。
-- 升级脚本带列存在性判断，可重复执行；若个别语句提示 `Duplicate column` 可跳过，说明该字段已存在。
+- `schema.sql` 只是早期的基础快照（19 张表），不包含 `app_config`、`notifications`、论坛社区、首页横幅、客服会话等，所以 **所有升级脚本都要导入**。
+- 如果库名不叫 `echox`，导入前把 SQL 文件里的 `USE \`echox\`;` 改成你的库名或直接删掉这一行（安装向导会自动去掉这行）。
+- 新版本升级后，登录后台进 **设置 → 数据检查**，能看到哪些升级表/字段还没装；缺了直接点「一键补装缺失的升级」，只跑缺失项对应的脚本，不会动已有数据。
 
 ### 3.3 重写规则
 

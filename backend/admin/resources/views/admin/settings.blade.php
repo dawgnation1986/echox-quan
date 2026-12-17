@@ -237,6 +237,20 @@
         </form>
 
         <div class="card">
+            <div class="card-head">
+                <h2>数据检查</h2>
+                <span class="hint">论坛 / 横幅 / 图片消息等升级表与字段</span>
+            </div>
+            <p class="muted data-check-desc">
+                部署新版本后如果漏跑了 upgrade_*.sql，对应功能会报错。点「检查数据」可以看到哪些表、字段还没装，
+                并在页面上直接补装（只执行缺失项对应的升级脚本，不会动已有数据）。
+            </p>
+            <div class="data-check-actions">
+                <a class="btn btn-soft" href="/admin/settings/data-check">检查数据</a>
+            </div>
+        </div>
+
+        <div class="card">
             <div class="card-head"><h2>部署信息</h2></div>
             <div class="kv"><span>后台目录</span><span class="mono">admin/</span></div>
             <div class="kv"><span>框架</span><span>Laravel {{ app()->version() }}</span></div>

@@ -1,0 +1,148 @@
+<?php
+/**
+ * 数据库结构检查清单（后台「设置 → 数据检查」与安装向导共用）
+ * tables：表名 => 创建它的脚本；columns：表 => [字段 => 添加它的脚本]
+ * 新增升级脚本时，把新表/新字段登记到这里，检查页才能发现漏装。
+ */
+return [
+    'tables' => [
+        'activities' => 'upgrade_20261215_activities.sql',
+        'activity_logs' => 'upgrade_20261215_activities.sql',
+        'activity_prizes' => 'upgrade_20261215_activities.sql',
+        'addresses' => 'schema.sql',
+        'admin_logs' => 'upgrade_20261212.sql',
+        'admin_roles' => 'upgrade_20261213_admin_roles.sql',
+        'admin_sso' => 'upgrade_20261214_admin_sso.sql',
+        'admin_users' => 'upgrade_20261212.sql',
+        'announcements' => 'schema.sql',
+        'app_config' => 'upgrade_20261212.sql',
+        'app_releases' => 'upgrade_20261212.sql',
+        'balance_logs' => 'upgrade_20261214_wallet.sql',
+        'captchas' => 'schema.sql',
+        'coin_logs' => 'schema.sql',
+        'comment_likes' => 'schema.sql',
+        'comments' => 'schema.sql',
+        'coupons' => 'upgrade_20261214_coupons.sql',
+        'direct_messages' => 'upgrade_20261213.sql',
+        'downloads' => 'schema.sql',
+        'express_cache' => 'upgrade_20261215_express.sql',
+        'favorites' => 'schema.sql',
+        'feedbacks' => 'schema.sql',
+        'follows' => 'upgrade_20261213.sql',
+        'forum_banners' => 'upgrade_20261217_forum_banners.sql',
+        'forum_favorites' => 'upgrade_20261217_forum_v2.sql',
+        'forum_likes' => 'upgrade_20261217_forum.sql',
+        'forum_nodes' => 'upgrade_20261217_forum.sql',
+        'forum_replies' => 'upgrade_20261217_forum.sql',
+        'forum_topics' => 'upgrade_20261217_forum.sql',
+        'goods' => 'schema.sql',
+        'login_days' => 'upgrade_20261213_vip.sql',
+        'message_likes' => 'upgrade_20261213_chat.sql',
+        'messages' => 'schema.sql',
+        'notes' => 'schema.sql',
+        'notifications' => 'upgrade_20261212.sql',
+        'orders' => 'schema.sql',
+        'recharge_orders' => 'upgrade_20261213_recharge.sql',
+        'recharge_packages' => 'upgrade_20261213_recharge.sql',
+        'rewards' => 'schema.sql',
+        'service_messages' => 'upgrade_20261213_service_sessions.sql',
+        'service_sessions' => 'upgrade_20261213_service_sessions.sql',
+        'source_orders' => 'upgrade_20261213.sql',
+        'sources' => 'schema.sql',
+        'tokens' => 'schema.sql',
+        'types' => 'schema.sql',
+        'user_coupons' => 'upgrade_20261214_coupons.sql',
+        'users' => 'schema.sql',
+        'websites' => 'schema.sql',
+    ],
+    'columns' => [
+        'activities' => [
+            'audience_user_id' => 'upgrade_20261217_activity_audience.sql',
+        ],
+        'admin_users' => [
+            'user_id' => 'upgrade_20261214_roles.sql',
+        ],
+        'comments' => [
+            'images' => 'upgrade_20261217_chat_images.sql',
+        ],
+        'direct_messages' => [
+            'images' => 'upgrade_20261217_chat_images.sql',
+        ],
+        'forum_replies' => [
+            'images' => 'upgrade_20261217_chat_images.sql',
+            'parent_id' => 'upgrade_20261217_chat_images.sql',
+        ],
+        'forum_topics' => [
+            'images' => 'upgrade_20261217_forum_v2.sql',
+            'essence' => 'upgrade_20261217_forum_v2.sql',
+            'audit_status' => 'upgrade_20261217_forum_v2.sql',
+            'audit_reason' => 'upgrade_20261217_forum_v2.sql',
+        ],
+        'goods' => [
+            'price_currency' => 'upgrade_20261214_shop_balance.sql',
+            'price_balance' => 'upgrade_20261214_shop_balance.sql',
+        ],
+        'messages' => [
+            'images' => 'upgrade_20261217_chat_images.sql',
+        ],
+        'notifications' => [
+            'order_id' => 'upgrade_20261213_orders.sql',
+            'attach_type' => 'upgrade_20261214_coupons.sql',
+            'attach_value' => 'upgrade_20261214_coupons.sql',
+            'attach_coupon' => 'upgrade_20261214_coupons.sql',
+            'attach_text' => 'upgrade_20261214_coupons.sql',
+            'images' => 'upgrade_20261215_notice_images.sql',
+        ],
+        'orders' => [
+            'express_company' => 'upgrade_20261213_orders.sql',
+            'tracking_no' => 'upgrade_20261213_orders.sql',
+            'coupon_id' => 'upgrade_20261214_coupons.sql',
+            'coupon_discount' => 'upgrade_20261214_coupons.sql',
+            'price_currency' => 'upgrade_20261214_shop_balance.sql',
+            'price_balance' => 'upgrade_20261214_shop_balance.sql',
+            'amount_balance' => 'upgrade_20261214_shop_balance.sql',
+        ],
+        'recharge_orders' => [
+            'pay_type' => 'upgrade_20261214_pay.sql',
+            'trade_no' => 'upgrade_20261214_pay.sql',
+            'notify_raw' => 'upgrade_20261214_pay.sql',
+            'pay_source' => 'upgrade_20261214_pay.sql',
+            'refund_status' => 'upgrade_20261214_pay.sql',
+            'refund_at' => 'upgrade_20261214_pay.sql',
+            'refund_reason' => 'upgrade_20261214_pay.sql',
+            'credit_type' => 'upgrade_20261214_wallet.sql',
+            'balance_amount' => 'upgrade_20261214_wallet.sql',
+        ],
+        'recharge_packages' => [
+            'credit_type' => 'upgrade_20261214_wallet.sql',
+        ],
+        'rewards' => [
+            'message' => 'upgrade_20261213_reward.sql',
+        ],
+        'service_messages' => [
+            'images' => 'upgrade_20261217_chat_images.sql',
+        ],
+        'source_orders' => [
+            'coupon_id' => 'upgrade_20261214_coupons.sql',
+            'coupon_discount' => 'upgrade_20261214_coupons.sql',
+            'price_currency' => 'upgrade_20261214_wallet.sql',
+            'price_balance' => 'upgrade_20261214_wallet.sql',
+        ],
+        'sources' => [
+            'kind' => 'upgrade_20261213_orders.sql',
+            'price_currency' => 'upgrade_20261214_wallet.sql',
+            'price_balance' => 'upgrade_20261214_wallet.sql',
+            'link_url' => 'upgrade_20261218_source_link.sql',
+            'link_trusted' => 'upgrade_20261218_source_link.sql',
+        ],
+        'types' => [
+            'active' => 'upgrade_20261213_types.sql',
+        ],
+        'users' => [
+            'role' => 'upgrade_20261214_roles.sql',
+            'balance' => 'upgrade_20261214_wallet.sql',
+            'invite_code' => 'upgrade_20261216_invite_signin.sql',
+            'invited_by' => 'upgrade_20261216_invite_signin.sql',
+        ],
+    ],
+];

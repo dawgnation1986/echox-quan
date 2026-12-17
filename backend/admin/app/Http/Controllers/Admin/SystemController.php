@@ -198,6 +198,55 @@ class SystemController extends Controller
         return back()->with('ok', '设置已保存，APP 下次检查更新时生效');
     }
 
+    /** 数据检查：对照 schema_manifest 检查升级脚本要建的表与字段是否都装过 */
+    public function dataCheck(Request $request)
+    {
+        $sqlDir = dirname(base_path()) . '/database';
+        require_once $sqlDir . '/sql_tools.php';
+
+        $result = null;
+        $error = '';
+        try {
+            $pdo = DB::connection()->getPdo();
+            $result = echox_schema_check($pdo, DB::connection()->getDatabaseName());
+        } catch (Throwable $e) {
+            $error = $e->getMessage();
+        }
+        return view('admin.data-check', compact('result', 'error'));
+    }
+
+    /** 一键补装：只执行缺失项对应的升级脚本，可反复点击 */
+    public function dataCheckRepair(Request $request)
+    {
+        $sqlDir = dirname(base_path()) . '/database';
+        require_once $sqlDir . '/sql_tools.php';
+
+        try {
+            $pdo = DB::connection()->getPdo();
+            $check = echox_schema_check($pdo, DB::connection()->getDatabaseName());
+            if ($check['ok']) {
+                return redirect('/admin/settings/data-check')->with('ok', '数据表与字段都齐全，不需要补装');
+            }
+            if (empty($check['files'])) {
+                $names = [];
+                foreach ($check['manual'] as $item) {
+                    $names[] = ($item['table'] ?? '') . (isset($item['name']) ? '.' . $item['name'] : '');
+                }
+                return redirect('/admin/settings/data-check')->with('err', '缺失的内容来自初始 schema.sql，不能自动覆盖，请手动导入或重新初始化数据库：' . implode('、', array_slice(array_unique($names), 0, 8)));
+            }
+            $run = echox_run_upgrade_set($pdo, $sqlDir, $check['files'], 4);
+            if (!$run['ok']) {
+                $first = (string)reset($run['errors']);
+                $this->logAction($request, '补装数据库升级失败', mb_substr($first, 0, 400));
+                return redirect('/admin/settings/data-check')->with('err', '补装中断：' . $first);
+            }
+            $this->logAction($request, '补装数据库升级', '执行 ' . $run['files'] . ' 个脚本，' . $run['executed'] . ' 条语句，跳过已存在 ' . $run['skipped'] . ' 条');
+            return redirect('/admin/settings/data-check')->with('ok', '补装完成：已执行 ' . $run['files'] . ' 个升级脚本（执行 ' . $run['executed'] . ' 条，跳过已存在 ' . $run['skipped'] . ' 条）');
+        } catch (Throwable $e) {
+            return redirect('/admin/settings/data-check')->with('err', '补装失败：' . $e->getMessage());
+        }
+    }
+
     public function admins(Request $request)
     {
         $rows = DB::table('admin_users')->orderBy('id')->get();

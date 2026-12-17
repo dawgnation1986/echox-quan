@@ -140,6 +140,8 @@ Route::prefix('admin')->middleware('admin.auth')->name('admin.')->group(function
 
     Route::get('/settings', [SystemController::class, 'settings'])->name('settings');
     Route::post('/settings', [SystemController::class, 'settingsSave'])->name('settings.save');
+    Route::get('/settings/data-check', [SystemController::class, 'dataCheck'])->name('settings.data-check');
+    Route::post('/settings/data-check/repair', [SystemController::class, 'dataCheckRepair'])->name('settings.data-check.repair');
 
     Route::get('/admins', [SystemController::class, 'admins'])->name('admins');
     Route::post('/admins', [SystemController::class, 'adminStore'])->name('admins.store');

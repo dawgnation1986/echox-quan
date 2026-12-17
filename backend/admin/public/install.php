@@ -13,8 +13,9 @@ $examplePath = $baseDir . '/.env.example';
 $lockPath    = $baseDir . '/storage/installed.lock';
 $sqlDir      = dirname($baseDir) . '/database';        // backend/database
 $schemaPath  = $sqlDir . '/schema.sql';
-$upgradePath = $sqlDir . '/upgrade_20261212.sql';
 $selfName    = basename(__FILE__);
+
+require_once $sqlDir . '/sql_tools.php';
 
 function e($value): string
 {
@@ -118,134 +119,6 @@ function detectUrl(): string
         $host = 'localhost';
     }
     return $scheme . '://' . $host;
-}
-
-/** 去掉 CREATE DATABASE / USE 语句，避免把表建到固定的 echox 库上 */
-function stripDatabaseSwitch(string $sql): string
-{
-    $sql = preg_replace('/^[ \t]*CREATE[ \t]+DATABASE\b[^;]*;/im', '', $sql) ?? $sql;
-    $sql = preg_replace('/^[ \t]*USE[ \t]+`?[A-Za-z0-9_]+`?[ \t]*;/im', '', $sql) ?? $sql;
-    return $sql;
-}
-
-/** 整段执行失败时的兜底：按分号切分（跳过注释与引号内的分号） */
-function splitSqlStatements(string $sql): array
-{
-    $out = [];
-    $buf = '';
-    $len = strlen($sql);
-    $inSingle = $inDouble = $inBacktick = false;
-    $inLineComment = $inBlockComment = false;
-
-    for ($i = 0; $i < $len; $i++) {
-        $ch   = $sql[$i];
-        $next = $i + 1 < $len ? $sql[$i + 1] : '';
-
-        if ($inLineComment) {
-            if ($ch === "\n") {
-                $inLineComment = false;
-                $buf .= $ch;
-            }
-            continue;
-        }
-        if ($inBlockComment) {
-            if ($ch === '*' && $next === '/') {
-                $inBlockComment = false;
-                $i++;
-            }
-            continue;
-        }
-        if (!$inSingle && !$inDouble && !$inBacktick) {
-            if ($ch === '-' && $next === '-') {
-                $inLineComment = true;
-                $i++;
-                continue;
-            }
-            if ($ch === '#') {
-                $inLineComment = true;
-                continue;
-            }
-            if ($ch === '/' && $next === '*') {
-                $inBlockComment = true;
-                $i++;
-                continue;
-            }
-        }
-        if ($ch === "'" && !$inDouble && !$inBacktick) {
-            if ($inSingle && $next === "'") {   // '' 转义
-                $buf .= "''";
-                $i++;
-                continue;
-            }
-            $inSingle = !$inSingle;
-            $buf .= $ch;
-            continue;
-        }
-        if ($ch === '\\' && $inSingle) {        // \' 转义
-            $buf .= $ch . $next;
-            $i++;
-            continue;
-        }
-        if ($ch === '"' && !$inSingle && !$inBacktick) {
-            $inDouble = !$inDouble;
-            $buf .= $ch;
-            continue;
-        }
-        if ($ch === '`' && !$inSingle && !$inDouble) {
-            $inBacktick = !$inBacktick;
-            $buf .= $ch;
-            continue;
-        }
-        if ($ch === ';' && !$inSingle && !$inDouble && !$inBacktick) {
-            $stmt = trim($buf);
-            if ($stmt !== '') {
-                $out[] = $stmt;
-            }
-            $buf = '';
-            continue;
-        }
-        $buf .= $ch;
-    }
-    $stmt = trim($buf);
-    if ($stmt !== '') {
-        $out[] = $stmt;
-    }
-    return $out;
-}
-
-/** 执行一个 SQL 文件：先整段 exec，失败再逐条执行以定位错误 */
-function runSqlFile(PDO $pdo, string $path): void
-{
-    if (!is_file($path)) {
-        throw new RuntimeException('缺少 SQL 文件：' . h($path));
-    }
-    $sql = file_get_contents($path);
-    if ($sql === false) {
-        throw new RuntimeException('无法读取 SQL 文件：' . h($path));
-    }
-    $sql = stripDatabaseSwitch($sql);
-
-    try {
-        $pdo->exec($sql);
-        return;
-    } catch (PDOException $e) {
-        // 整段失败后逐条重试，方便给出精确到语句的错误
-    }
-
-    $statements = splitSqlStatements($sql);
-    foreach ($statements as $idx => $stmt) {
-        try {
-            $pdo->exec($stmt);
-        } catch (PDOException $e) {
-            $snippet = preg_replace('/\s+/', ' ', substr($stmt, 0, 200));
-            throw new RuntimeException(
-                '执行 ' . basename($path) . ' 第 ' . ($idx + 1) . ' 条语句失败：' . $e->getMessage()
-                . ' | 语句片段：' . $snippet,
-                0,
-                $e
-            );
-        }
-    }
 }
 
 /** 基于 .env.example 生成 .env 内容 */
@@ -388,12 +261,18 @@ if (!$installed && strtoupper((string)($_SERVER['REQUEST_METHOD'] ?? 'GET')) ===
             if ($hasUsers) {
                 $steps[] = ['ok' => true, 'text' => '检测到已有 users 表，跳过 schema.sql（不覆盖现有数据）'];
             } else {
-                runSqlFile($pdo, $schemaPath);
+                echox_run_sql_file($pdo, $schemaPath, true);
                 $steps[] = ['ok' => true, 'text' => '建表脚本 schema.sql 执行完成'];
             }
 
-            runSqlFile($pdo, $upgradePath);
-            $steps[] = ['ok' => true, 'text' => '升级脚本 upgrade_20261212.sql 执行完成'];
+            // 执行全部升级脚本（论坛、横幅、图片消息、楼中楼等都在里面；重复对象自动跳过，有依赖的脚本下一轮自动补跑）
+            $upgradeNames = array_map('basename', echox_upgrade_files($sqlDir));
+            $upgradeRun = echox_run_upgrade_set($pdo, $sqlDir, $upgradeNames, 4);
+            if (!$upgradeRun['ok']) {
+                $firstError = reset($upgradeRun['errors']);
+                throw new RuntimeException('升级脚本执行失败：' . (string)$firstError);
+            }
+            $steps[] = ['ok' => true, 'text' => '升级脚本 ' . $upgradeRun['files'] . ' 个已全部执行（共执行 ' . $upgradeRun['executed'] . ' 条语句，跳过已存在 ' . $upgradeRun['skipped'] . ' 条）'];
 
             /* 4. 写入管理员 */
             $hash = password_hash($input['admin_pass'], PASSWORD_DEFAULT);
