@@ -242,6 +242,7 @@ CREATE TABLE `messages` (
   `images` text COLLATE utf8mb4_unicode_ci COMMENT '图片 JSON 数组',
   `type` varchar(16) COLLATE utf8mb4_unicode_ci NOT NULL DEFAULT 'text',
   `red_packet_id` int(10) unsigned NOT NULL DEFAULT '0' COMMENT '关联红包ID，0 为普通消息',
+  `gift_id` int(10) unsigned NOT NULL DEFAULT '0' COMMENT '关联礼物ID，0 为普通消息',
   `created_at` datetime NOT NULL DEFAULT CURRENT_TIMESTAMP,
   PRIMARY KEY (`id`),
   KEY `idx_created` (`created_at`)
@@ -475,7 +476,8 @@ CREATE TABLE `direct_messages` (
   `content` varchar(500) COLLATE utf8mb4_unicode_ci NOT NULL,
   `images` text COLLATE utf8mb4_unicode_ci COMMENT '图片 JSON 数组',
   `red_packet_id` int(10) unsigned NOT NULL DEFAULT '0' COMMENT '关联红包ID，0 为普通消息',
-  `type` varchar(16) COLLATE utf8mb4_unicode_ci NOT NULL DEFAULT 'text' COMMENT '消息类型：text 普通 / red_packet 红包 / red_packet_tip 领取提示',
+  `gift_id` int(10) unsigned NOT NULL DEFAULT '0' COMMENT '关联礼物ID，0 为普通消息',
+  `type` varchar(16) COLLATE utf8mb4_unicode_ci NOT NULL DEFAULT 'text' COMMENT '消息类型：text 普通 / red_packet 红包 / red_packet_tip 领取提示 / gift 礼物',
   `read_at` datetime DEFAULT NULL,
   `created_at` datetime NOT NULL DEFAULT CURRENT_TIMESTAMP,
   PRIMARY KEY (`id`),
@@ -719,6 +721,7 @@ CREATE TABLE `red_packets` (
   `to_id` int(10) unsigned NOT NULL DEFAULT '0' COMMENT '私信接收人，群聊为 0',
   `amount` decimal(10,2) NOT NULL DEFAULT '0.00' COMMENT '红包金额（余额，元）',
   `greeting` varchar(60) COLLATE utf8mb4_unicode_ci NOT NULL DEFAULT '恭喜发财，大吉大利' COMMENT '红包祝福语',
+  `cover` varchar(255) COLLATE utf8mb4_unicode_ci NOT NULL DEFAULT 'default' COMMENT '红包封面：default/gold/rose/ocean 或自定义封面图片路径',
   `status` tinyint(4) NOT NULL DEFAULT '0' COMMENT '0 待领取 1 已领取 2 已过期退回',
   `claimed_by` int(10) unsigned NOT NULL DEFAULT '0',
   `claimed_at` datetime DEFAULT NULL,
@@ -884,5 +887,30 @@ INSERT INTO `app_config` (`k`, `v`, `updated_at`) VALUES
   ('wallet_exchange_min', '1', NOW()),
   ('wallet_exchange_ratio', '5', NOW());
 INSERT INTO `app_config` (`k`, `v`, `updated_at`) VALUES ('admin_api_key', MD5(CONCAT(RAND(), UUID(), NOW())), NOW());
+
+DROP TABLE IF EXISTS `gifts`;
+CREATE TABLE `gifts` (
+  `id` int(10) unsigned NOT NULL AUTO_INCREMENT,
+  `from_id` int(10) unsigned NOT NULL COMMENT '赠送人',
+  `to_id` int(10) unsigned NOT NULL COMMENT '收礼人',
+  `goods_id` int(10) unsigned NOT NULL COMMENT '商城商品ID',
+  `goods_name` varchar(80) COLLATE utf8mb4_unicode_ci NOT NULL DEFAULT '',
+  `cover` varchar(255) COLLATE utf8mb4_unicode_ci NOT NULL DEFAULT '',
+  `description` varchar(255) COLLATE utf8mb4_unicode_ci NOT NULL DEFAULT '',
+  `price` int(11) NOT NULL DEFAULT '0' COMMENT '原价（回生点，余额商品为 0）',
+  `price_currency` varchar(8) COLLATE utf8mb4_unicode_ci NOT NULL DEFAULT 'coin' COMMENT 'coin 回生点 / balance 余额',
+  `price_balance` decimal(10,2) NOT NULL DEFAULT '0.00' COMMENT '原价（余额）',
+  `note` varchar(60) COLLATE utf8mb4_unicode_ci NOT NULL DEFAULT '送你一份心意' COMMENT '附言',
+  `status` tinyint(4) NOT NULL DEFAULT '0' COMMENT '0 待收下 1 已收下 2 过期退回',
+  `address` varchar(255) COLLATE utf8mb4_unicode_ci NOT NULL DEFAULT '',
+  `contact` varchar(60) COLLATE utf8mb4_unicode_ci NOT NULL DEFAULT '',
+  `order_id` int(10) unsigned NOT NULL DEFAULT '0' COMMENT '收下后生成的商城订单ID',
+  `claimed_at` datetime DEFAULT NULL,
+  `created_at` datetime NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  PRIMARY KEY (`id`),
+  KEY `idx_from` (`from_id`),
+  KEY `idx_to` (`to_id`),
+  KEY `idx_status` (`status`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci COMMENT='私信礼物';
 
 SET FOREIGN_KEY_CHECKS = 1;

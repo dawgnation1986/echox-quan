@@ -593,6 +593,33 @@ export type RedPacketInfo = {
   from_name?: string;
   claimed_by?: number;
   claimer_name?: string;
+  cover?: string;
+  cover_url?: string;
+};
+
+export type GiftInfo = {
+  id: number;
+  goods_id: number;
+  goods_name: string;
+  cover: string;
+  description: string;
+  price: number;
+  price_currency: 'coin' | 'balance';
+  price_balance: string;
+  note: string;
+  status: 0 | 1 | 2;
+  from_id: number;
+  to_id: number;
+  from_name?: string;
+  from_avatar?: string;
+  to_name?: string;
+  is_sender: boolean;
+  is_receiver: boolean;
+  created_at?: string;
+  claimed_at?: string | null;
+  order_id?: number;
+  address?: string;
+  contact?: string;
 };
 
 export type ChatMessage = {
@@ -602,6 +629,8 @@ export type ChatMessage = {
   type: string;
   red_packet_id?: number;
   red_packet?: RedPacketInfo | null;
+  gift_id?: number;
+  gift?: GiftInfo | null;
   created_at: string;
   likes: number;
   liked: boolean;
@@ -630,6 +659,8 @@ export type DMMessage = {
   images?: string[];
   red_packet_id?: number;
   red_packet?: RedPacketInfo | null;
+  gift_id?: number;
+  gift?: GiftInfo | null;
   created_at: string;
   read: boolean;
 };
@@ -1008,10 +1039,10 @@ export const Api = {
   dmSend: (userId: number, content: string, images: string[] = []) =>
     request<{ id: number }>(`/dm/${userId}/messages`, { method: 'POST', body: { content, images } }),
 
-  sendRedPacket: (scene: 'dm' | 'group', amount: string, greeting: string, toId = 0) =>
+  sendRedPacket: (scene: 'dm' | 'group', amount: string, greeting: string, toId = 0, cover = 'default') =>
     request<{ id: number; message_id: number; balance: string }>('/redpackets', {
       method: 'POST',
-      body: { scene, to_id: toId, amount, greeting },
+      body: { scene, to_id: toId, amount, greeting, cover },
     }),
 
   openRedPacket: (id: number) =>
@@ -1019,6 +1050,20 @@ export const Api = {
       `/redpackets/${id}/open`,
       { method: 'POST' },
     ),
+
+  sendGift: (toId: number, goodsId: number, note: string) =>
+    request<{ gift_id: number; message_id: number; coin?: number }>('/gifts', {
+      method: 'POST',
+      body: { to_id: toId, goods_id: goodsId, note },
+    }),
+
+  giftDetail: (id: number) => request<{ gift: GiftInfo }>(`/gifts/${id}`),
+
+  claimGift: (id: number, addressId: number) =>
+    request<{ gift: GiftInfo; order_id: number; order_no: string; already?: boolean }>(`/gifts/${id}/claim`, {
+      method: 'POST',
+      body: { address_id: addressId },
+    }),
 
   purchases: () => request<{ list: PurchaseItem[]; orders: Order[] }>('/purchases'),
 

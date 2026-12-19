@@ -96,6 +96,10 @@ export function NoticeDetailScreen() {
       navigation.navigate('CustomerService', item.order_id > 0 ? { orderId: item.order_id } : undefined);
       return;
     }
+    if (item.type === 'gift' && item.source_id > 0) {
+      navigation.navigate('Gift', { id: item.source_id });
+      return;
+    }
     if ((item.type === 'message' || item.type === 'red_packet') && item.actor?.id) {
       navigation.navigate('DM', {
         id: item.actor.id,
@@ -121,6 +125,7 @@ export function NoticeDetailScreen() {
       item.type === 'service' ||
       item.type === 'message' ||
       item.type === 'red_packet' ||
+      item.type === 'gift' ||
       item.type === 'order');
 
   return (

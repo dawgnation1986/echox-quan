@@ -37,6 +37,8 @@ type Props = {
   autoFocus?: boolean;
   /** 群聊/私信：点 ＋ 面板里的「红包」入口（不传则不显示红包格子） */
   onRedPacket?: () => void;
+  /** 私信：点 ＋ 面板里的「礼物」入口（不传则不显示礼物格子） */
+  onGift?: () => void;
   /**
    * simple：论坛回复 / 源码评论 —— [输入框][表情][＋][发送圆钮]（表情以 token 插入文本，图片先待发再一起发送）
    * wechat：群聊 / 私信 / 客服 —— 1:1 微信输入栏 [语音][输入框][表情][＋/发送]（表情在输入框内预览，选图直接发送）
@@ -64,6 +66,7 @@ export function MessageComposer({
   style,
   autoFocus,
   onRedPacket,
+  onGift,
   variant = 'simple',
 }: Props) {
   const { t } = useTheme();
@@ -228,6 +231,22 @@ export function MessageComposer({
               <RedPacketIcon size={27} />
             </View>
             <Text style={[styles.plusLabel, { color: t.muted }]}>红包</Text>
+          </View>
+        </Press>
+      ) : null}
+      {isWechat && onGift ? (
+        <Press
+          onPress={() => {
+            setPanel(null);
+            onGift();
+          }}
+          hitSlop={4}
+        >
+          <View style={styles.plusTileWrap}>
+            <View style={[styles.plusTile, { backgroundColor: soft ? t.sunken : '#ffffff' }]}>
+              <Ionicons name="gift-outline" size={26} color="#b45309" />
+            </View>
+            <Text style={[styles.plusLabel, { color: t.muted }]}>礼物</Text>
           </View>
         </Press>
       ) : null}

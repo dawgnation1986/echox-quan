@@ -25,6 +25,7 @@ require __DIR__ . '/api/activity.php';
 require __DIR__ . '/api/express.php';
 require __DIR__ . '/api/forum.php';
 require __DIR__ . '/api/redpacket.php';
+require __DIR__ . '/api/gift.php';
 
 header('Access-Control-Allow-Origin: *');
 header('Access-Control-Allow-Headers: Content-Type, Authorization, X-Requested-With');
@@ -138,6 +139,10 @@ $routes = [
     // 私信 / 群聊红包
     ['POST', '/redpackets', 'api_red_packet_create'],
     ['POST', '/redpackets/{id}/open', 'api_red_packet_open'],
+
+    ['POST', '/gifts', 'api_gift_send'],
+    ['GET', '/gifts/{id}', 'api_gift_detail'],
+    ['POST', '/gifts/{id}/claim', 'api_gift_claim'],
 
     ['GET', '/rank/users', 'api_rank_users'],
     ['GET', '/rank/sources', 'api_rank_sources'],

@@ -16,6 +16,7 @@ export const noticeMeta: Record<
   service: { icon: 'headset-outline', label: '客服', tint: '#1d4ed8', soft: '#eef4ff' },
   message: { icon: 'mail-outline', label: '私信', tint: '#0f766e', soft: '#e8f7f4' },
   red_packet: { icon: 'gift-outline', label: '红包', tint: '#e5483a', soft: '#fdecea' },
+  gift: { icon: 'gift-outline', label: '礼物', tint: '#b45309', soft: '#fdf3e6' },
   forum_reply: { icon: 'chatbubble-ellipses-outline', label: '论坛回复', tint: '#2563eb', soft: '#eef4ff' },
   forum_like: { icon: 'heart-outline', label: '论坛点赞', tint: '#e11d48', soft: '#fdeef1' },
   forum_mention: { icon: 'at-outline', label: '提到我', tint: '#7c3aed', soft: '#f2edfd' },

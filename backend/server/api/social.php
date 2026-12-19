@@ -152,7 +152,7 @@ function api_dm_conversations(): void
     $user = require_user();
     $uid = (int)$user['id'];
     $stmt = db()->prepare(
-        'SELECT m.id, m.content, m.red_packet_id, m.created_at,
+        'SELECT m.id, m.content, m.red_packet_id, m.gift_id, m.type, m.created_at,
                 u.id AS user_id, u.username AS user_username, u.nickname AS user_nickname,
                 u.avatar AS user_avatar, u.bio AS user_bio, u.coin AS user_coin,
                 u.heat AS user_heat, u.vip_level AS user_vip
@@ -192,7 +192,7 @@ function api_dm_conversations(): void
                 'heat' => $r['user_heat'],
                 'vip_level' => $r['user_vip'],
             ]),
-            'last_message' => ((int)($r['red_packet_id'] ?? 0) > 0 ? '[红包] ' : '') . body_preview((string)$r['content'], 60),
+            'last_message' => ((int)($r['red_packet_id'] ?? 0) > 0 ? '[红包] ' : '') . (($r['type'] ?? '') === 'gift' || (int)($r['gift_id'] ?? 0) > 0 ? '[礼物] ' : '') . body_preview((string)$r['content'], 60),
             'unread' => $unread[$otherId] ?? 0,
             'updated_at' => $r['created_at'],
         ];
@@ -218,9 +218,11 @@ function api_dm_messages(int $userId): void
     $stmt->execute([$uid, $userId, $userId, $uid, $afterId]);
     $rows = $stmt->fetchAll();
     $rpMap = red_packets_map(array_map(fn($r) => (int)($r['red_packet_id'] ?? 0), $rows), $uid);
+    $giftMap = gifts_map(array_map(fn($r) => (int)($r['gift_id'] ?? 0), $rows), $uid);
     $list = [];
     foreach ($rows as $r) {
         $rpId = (int)($r['red_packet_id'] ?? 0);
+        $giftId = (int)($r['gift_id'] ?? 0);
         $list[] = [
             'id' => (int)$r['id'],
             'from_id' => (int)$r['from_id'],
@@ -232,6 +234,8 @@ function api_dm_messages(int $userId): void
             'read' => $r['read_at'] !== null,
             'red_packet_id' => $rpId,
             'red_packet' => $rpId > 0 ? ($rpMap[$rpId] ?? null) : null,
+            'gift_id' => $giftId,
+            'gift' => $giftId > 0 ? ($giftMap[$giftId] ?? null) : null,
         ];
     }
     json_ok(['list' => $list, 'user' => user_brief($other)]);

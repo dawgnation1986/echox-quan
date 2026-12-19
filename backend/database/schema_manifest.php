@@ -33,6 +33,7 @@ return [
         'forum_banners' => 'upgrade_20261217_forum_banners.sql',
         'forum_favorites' => 'upgrade_20261217_forum_v2.sql',
         'forum_likes' => 'upgrade_20261217_forum.sql',
+        'gifts' => 'upgrade_20261220_gift.sql',
         'forum_nodes' => 'upgrade_20261217_forum.sql',
         'forum_replies' => 'upgrade_20261217_forum.sql',
         'forum_topics' => 'upgrade_20261217_forum.sql',
@@ -72,6 +73,7 @@ return [
             'images' => 'upgrade_20261217_chat_images.sql',
             'red_packet_id' => 'upgrade_20261217_red_packet.sql',
             'type' => 'upgrade_20261218_red_packet_tip.sql',
+            'gift_id' => 'upgrade_20261220_gift.sql',
         ],
         'forum_replies' => [
             'images' => 'upgrade_20261217_chat_images.sql',
@@ -90,6 +92,7 @@ return [
         'messages' => [
             'images' => 'upgrade_20261217_chat_images.sql',
             'red_packet_id' => 'upgrade_20261217_red_packet.sql',
+            'gift_id' => 'upgrade_20261220_gift.sql',
         ],
         'notifications' => [
             'order_id' => 'upgrade_20261213_orders.sql',
@@ -107,6 +110,9 @@ return [
             'price_currency' => 'upgrade_20261214_shop_balance.sql',
             'price_balance' => 'upgrade_20261214_shop_balance.sql',
             'amount_balance' => 'upgrade_20261214_shop_balance.sql',
+        ],
+        'red_packets' => [
+            'cover' => 'upgrade_20261220_gift.sql',
         ],
         'recharge_orders' => [
             'pay_type' => 'upgrade_20261214_pay.sql',

@@ -18,6 +18,8 @@ import { CustomerServiceScreen } from './screens/support/CustomerServiceScreen';
 import { ServiceSessionsScreen } from './screens/support/ServiceSessionsScreen';
 import { DebugScreen } from './screens/system/DebugScreen';
 import { DMScreen } from '../forum/screens/DMScreen';
+import { GiftPickerScreen } from '../forum/screens/GiftPickerScreen';
+import { GiftScreen } from '../forum/screens/GiftScreen';
 import { DownloadsScreen } from '../source/screens/market/DownloadsScreen';
 import { EditProfileScreen } from './screens/account/EditProfileScreen';
 import { FavoritesScreen } from '../source/screens/market/FavoritesScreen';
@@ -85,6 +87,8 @@ export type RootStackParamList = {
   Chat: undefined;
   Conversations: undefined;
   DM: { id: number; nickname?: string };
+  Gift: { id: number };
+  GiftPicker: { toId: number; toName: string };
   Follows: { id?: number; type?: 'following' | 'fans' | 'friends'; scene?: 'source' | 'forum' } | undefined;
   Purchases: undefined;
   Settings: undefined;
@@ -291,6 +295,8 @@ export function AppNavigator() {
           component={DMScreen}
           options={({ route }) => ({ title: route.params.nickname || '私信' })}
         />
+        <Stack.Screen name="Gift" component={GiftScreen} />
+        <Stack.Screen name="GiftPicker" component={GiftPickerScreen} />
         <Stack.Screen name="Follows" component={FollowsScreen} />
         <Stack.Screen name="Purchases" component={PurchasesScreen} />
         <Stack.Screen name="Settings" component={SettingsScreen} />

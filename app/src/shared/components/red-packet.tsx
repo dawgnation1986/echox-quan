@@ -19,10 +19,28 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Api, ApiError, RedPacketInfo } from '../lib/api';
 import { emojiToken, getEmoji } from '../lib/emoji';
 import { redPacketFlipHaptic, redPacketRevealFeedback } from '../lib/feedback';
+import { pickImages, uploadImageAsset, UploadedImage } from '../lib/upload';
 import { useTheme } from '../theme/theme-mode';
 import { Avatar, Press, useToast } from './ui';
 
 const STICKER_REPLY_TOKEN = emojiToken('aru', '001');
+
+export type RedPacketCover = { key: string; name: string; colors: [string, string]; seal: string; sealText: string; url?: string };
+
+/** 发红包可选封面（键值需与后端白名单一致：default / gold / rose / ocean） */
+export const RED_PACKET_COVERS: RedPacketCover[] = [
+  { key: 'default', name: '经典红', colors: ['#f56a54', '#de4334'], seal: '#f6d489', sealText: '#a63a1f' },
+  { key: 'gold', name: '鎏金', colors: ['#f3bd4b', '#d98a1c'], seal: '#fff3cf', sealText: '#9a5b00' },
+  { key: 'rose', name: '玫瑰', colors: ['#e4678b', '#b93c66'], seal: '#ffe1ea', sealText: '#9d2d4c' },
+  { key: 'ocean', name: '深海', colors: ['#5a8ff0', '#2f5cc7'], seal: '#dfeaff', sealText: '#23439c' },
+];
+
+export function coverOf(key?: string, url?: string): RedPacketCover {
+  if (key === 'custom' && url) {
+    return { key: 'custom', name: '自定义封面', colors: ['#f56a54', '#de4334'], seal: '#f6d489', sealText: '#a63a1f', url };
+  }
+  return RED_PACKET_COVERS.find((c) => c.key === key) || RED_PACKET_COVERS[0];
+}
 
 /* ------------------------------------------------------------------ 小红包图标（气泡 / 面板格子共用） */
 
@@ -89,7 +107,7 @@ export function RedPacketBubble({
             {packet.greeting}
           </Text>
           <View style={styles.bubbleFoot}>
-            <Text style={styles.bubbleLabel}>微信红包</Text>
+            <Text style={styles.bubbleLabel}>社区红包</Text>
             {statusText ? <Text style={styles.bubbleStatus}>{statusText}</Text> : null}
           </View>
         </View>
@@ -160,18 +178,27 @@ export function RedPacketSendModal({
   toName?: string;
   balance?: string;
   onClose: () => void;
-  onSent: (amount: string, greeting: string) => Promise<void>;
+  onSent: (amount: string, greeting: string, cover: string) => Promise<void>;
 }) {
   const toast = useToast();
   const insets = useSafeAreaInsets();
   const [amount, setAmount] = useState('');
   const [greeting, setGreeting] = useState('');
+  const [coverKey, setCoverKey] = useState('default');
+  const [customCover, setCustomCover] = useState<UploadedImage | null>(null);
+  const [uploadingCover, setUploadingCover] = useState(false);
+  const [coverOpen, setCoverOpen] = useState(false);
   const [busy, setBusy] = useState(false);
+  const cover = coverKey === 'custom' && customCover ? coverOf('custom', customCover.url) : coverOf(coverKey);
 
   useEffect(() => {
     if (visible) {
       setAmount('');
       setGreeting('');
+      setCoverKey('default');
+      setCustomCover(null);
+      setUploadingCover(false);
+      setCoverOpen(false);
       setBusy(false);
     }
   }, [visible]);
@@ -197,7 +224,11 @@ export function RedPacketSendModal({
     }
     setBusy(true);
     try {
-      await onSent(amountTrim, greeting.trim() || '恭喜发财，大吉大利');
+      await onSent(
+        amountTrim,
+        greeting.trim() || '恭喜发财，大吉大利',
+        coverKey === 'custom' && customCover ? customCover.path : coverKey,
+      );
       onClose();
     } catch (err: any) {
       toast.show(err?.message || '发红包失败');
@@ -209,6 +240,25 @@ export function RedPacketSendModal({
   // 祝福语右边的笑脸加号：点一下追加一个表情（最多 30 字）
   const addSmiley = () => {
     setGreeting((prev) => ((prev || '恭喜发财，大吉大利') + '😊').slice(0, 30));
+  };
+
+  // 从相册选一张图作自定义封面：复用聊天图片上传，拿到相对路径存进红包
+  const chooseCustomCover = async () => {
+    if (uploadingCover) return;
+    try {
+      const assets = await pickImages(1);
+      if (!assets.length) return;
+      setUploadingCover(true);
+      const data = await uploadImageAsset(assets[0]);
+      setCustomCover(data);
+      setCoverKey('custom');
+      setCoverOpen(false);
+      toast.show('已设为自定义封面');
+    } catch (err: any) {
+      toast.show(err?.message || '封面上传失败');
+    } finally {
+      setUploadingCover(false);
+    }
   };
 
   // 群聊 / 私信页面标题都叫「发红包」，只在发送接口里区分 scene / 收件人
@@ -267,32 +317,38 @@ export function RedPacketSendModal({
           </View>
         </View>
 
-        <View style={[styles.rpCard, styles.rpCoverCard]}>
-          <View style={styles.rpCoverInfo}>
+        <Press onPress={() => setCoverOpen(true)} hitSlop={4}>
+          <View style={[styles.rpCard, styles.rpCoverCard]}>
+            <View style={styles.rpCoverInfo}>
             <Text style={styles.rpLabel}>红包封面</Text>
-            <Text style={styles.rpCoverSub}>默认封面</Text>
+            <Text style={styles.rpCoverSub}>{cover.name}</Text>
           </View>
-          <Press onPress={() => toast.show('当前使用默认红包封面')} hitSlop={6}>
-            <View style={styles.rpCoverRow}>
+          <View style={styles.rpCoverRow}>
               <View style={styles.rpCoverThumb}>
-                <LinearGradient
-                  colors={['#f56a54', '#de4334']}
-                  start={{ x: 0.1, y: 0 }}
-                  end={{ x: 0.9, y: 1 }}
-                  style={StyleSheet.absoluteFill}
-                />
-                <View style={styles.rpCoverArc} />
-                <View style={styles.rpCoverArc2} />
-                <View style={styles.rpCoverBand}>
-                  <View style={styles.rpCoverSeal}>
-                    <Text style={styles.rpCoverSealText}>¥</Text>
-                  </View>
-                </View>
+                {cover.url ? (
+                  <Image source={{ uri: cover.url }} style={StyleSheet.absoluteFill} contentFit="cover" />
+                ) : (
+                  <>
+                    <LinearGradient
+                      colors={cover.colors}
+                      start={{ x: 0.1, y: 0 }}
+                      end={{ x: 0.9, y: 1 }}
+                      style={StyleSheet.absoluteFill}
+                    />
+                    <View style={styles.rpCoverArc} />
+                    <View style={styles.rpCoverArc2} />
+                    <View style={styles.rpCoverBand}>
+                      <View style={[styles.rpCoverSeal, { backgroundColor: cover.seal }]}>
+                        <Text style={[styles.rpCoverSealText, { color: cover.sealText }]}>¥</Text>
+                      </View>
+                    </View>
+                  </>
+                )}
               </View>
               <Ionicons name="chevron-forward" size={18} color="#c2c2c2" />
             </View>
-          </Press>
-        </View>
+          </View>
+        </Press>
 
         <View style={styles.rpBigWrap}>
           <Text style={styles.rpBigYen}>¥</Text>
@@ -310,6 +366,74 @@ export function RedPacketSendModal({
         </Press>
 
         <Text style={[styles.rpFoot, { bottom: Math.max(insets.bottom, 12) + 16 }]}>可直接使用余额发红包</Text>
+
+        {coverOpen ? (
+          <View style={[styles.coverSheet, { paddingTop: insets.top }]}>
+            <View style={styles.rpHead}>
+              <Press onPress={() => setCoverOpen(false)} hitSlop={10} style={styles.rpHeadBtn}>
+                <Ionicons name="chevron-back" size={26} color="#191919" />
+              </Press>
+              <Text style={styles.rpTitle}>选择红包封面</Text>
+              <View style={styles.rpHeadBtn} />
+            </View>
+            <Press onPress={chooseCustomCover} hitSlop={4} style={styles.uploadCoverWrap}>
+              <View style={styles.uploadCoverBtn}>
+                {uploadingCover ? (
+                  <ActivityIndicator size="small" color="#ec6355" />
+                ) : (
+                  <Ionicons name="image-outline" size={19} color="#ec6355" />
+                )}
+                <Text style={styles.uploadCoverText}>
+                  {uploadingCover ? '封面上传中…' : customCover ? '更换相册里的自定义封面' : '从相册上传自定义封面'}
+                </Text>
+              </View>
+            </Press>
+            <View style={styles.coverGrid}>
+              {(customCover ? [{ ...coverOf('custom', customCover.url), url: customCover.url }, ...RED_PACKET_COVERS] : RED_PACKET_COVERS).map((c) => {
+                const active = c.key === coverKey;
+                return (
+                  <Press
+                    key={c.key}
+                    onPress={() => {
+                      setCoverKey(c.key);
+                      setCoverOpen(false);
+                    }}
+                    style={styles.coverOptWrap}
+                  >
+                    <View style={[styles.coverOpt, active && styles.coverOptActive]}>
+                      <View style={styles.coverOptPreview}>
+                        {c.url ? (
+                          <Image source={{ uri: c.url }} style={StyleSheet.absoluteFill} contentFit="cover" />
+                        ) : (
+                          <>
+                            <LinearGradient
+                              colors={c.colors}
+                              start={{ x: 0.1, y: 0 }}
+                              end={{ x: 0.9, y: 1 }}
+                              style={StyleSheet.absoluteFill}
+                            />
+                            <View style={styles.rpCoverArc} />
+                            <View style={styles.rpCoverArc2} />
+                            <View style={[styles.coverOptCoin, { backgroundColor: c.seal }]}>
+                              <Text style={[styles.coverOptCoinText, { color: c.sealText }]}>¥</Text>
+                            </View>
+                          </>
+                        )}
+                      </View>
+                      <Text style={styles.coverOptName}>{c.name}</Text>
+                      {active ? (
+                        <View style={styles.coverOptCheck}>
+                          <Ionicons name="checkmark" size={13} color="#ffffff" />
+                        </View>
+                      ) : null}
+                    </View>
+                  </Press>
+                );
+              })}
+            </View>
+            <Text style={styles.coverSheetHint}>可选内置封面，或从相册上传自己的图片作封面</Text>
+          </View>
+        ) : null}
       </View>
     </Modal>
   );
@@ -439,6 +563,7 @@ export function RedPacketModal({
   if (!packet) return null;
   const coinRotate = spin.interpolate({ inputRange: [0, 1], outputRange: ['0deg', '720deg'] });
   const sticker = getEmoji('aru', '001');
+  const rpCover = coverOf(packet.cover, packet.cover_url);
   const resultTranslate = reveal.interpolate({ inputRange: [0, 1], outputRange: [26, 0] });
   const resultScale = reveal.interpolate({ inputRange: [0, 1], outputRange: [0.94, 1] });
 
@@ -453,12 +578,19 @@ export function RedPacketModal({
               { width: cardW, height: cardH, opacity: cardFade, transform: [{ scale: cardScale }] },
             ]}
           >
-            <LinearGradient
-              colors={['#f3614f', '#e44b3b']}
-              start={{ x: 0.2, y: 0 }}
-              end={{ x: 0.8, y: 1 }}
-              style={StyleSheet.absoluteFill}
-            />
+            {rpCover.url ? (
+              <>
+                <Image source={{ uri: rpCover.url }} style={StyleSheet.absoluteFill} contentFit="cover" />
+                <View style={styles.cardShade} />
+              </>
+            ) : (
+              <LinearGradient
+                colors={rpCover.colors}
+                start={{ x: 0.2, y: 0 }}
+                end={{ x: 0.8, y: 1 }}
+                style={StyleSheet.absoluteFill}
+              />
+            )}
             <View style={styles.cardBody}>
               <View style={styles.cardFrom}>
                 <Avatar uri={fromAvatar} name={fromName} size={26} />
@@ -505,12 +637,16 @@ export function RedPacketModal({
       ) : (
         <View style={[styles.resultPage, { backgroundColor: t.card }]}>
           <View style={[styles.resultArcWrap, { height: Math.max(136, topPad + 116) }]} pointerEvents="none">
-            <LinearGradient
-              colors={['#f3614f', '#e44b3b']}
-              start={{ x: 0.1, y: 0 }}
-              end={{ x: 0.9, y: 1 }}
-              style={styles.resultArc}
-            />
+            {rpCover.url ? (
+              <Image source={{ uri: rpCover.url }} style={styles.resultArc} contentFit="cover" />
+            ) : (
+              <LinearGradient
+                colors={rpCover.colors}
+                start={{ x: 0.1, y: 0 }}
+                end={{ x: 0.9, y: 1 }}
+                style={styles.resultArc}
+              />
+            )}
           </View>
           <Press onPress={onClose} hitSlop={10} style={[styles.resultBack, { top: topPad + 4 }]}>
             <Ionicons name="chevron-back" size={22} color="#ffffff" />
@@ -789,4 +925,49 @@ const styles = StyleSheet.create({
   replyStickerImg: { width: 34, height: 34 },
   replyBtn: { height: 46, borderRadius: 6, paddingHorizontal: 18, alignItems: 'center', justifyContent: 'center' },
   replyBtnText: { fontSize: 12.5, fontWeight: '700', color: '#c08a3e' },
+
+  /* 红包封面选择页 */
+  coverSheet: { position: 'absolute', top: 0, left: 0, right: 0, bottom: 0, backgroundColor: '#f2f2f2', zIndex: 30 },
+  uploadCoverWrap: { paddingHorizontal: 16, paddingTop: 10 },
+  uploadCoverBtn: {
+    height: 46,
+    borderRadius: 12,
+    borderWidth: 1.5,
+    borderStyle: 'dashed',
+    borderColor: '#ec6355',
+    backgroundColor: '#fff5f4',
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 7,
+  },
+  uploadCoverText: { fontSize: 13.5, fontWeight: '600', color: '#c24a3e' },
+  cardShade: { ...StyleSheet.absoluteFillObject, backgroundColor: 'rgba(20,8,8,0.22)' },
+  coverGrid: { flexDirection: 'row', flexWrap: 'wrap', justifyContent: 'space-between', paddingHorizontal: 16, paddingTop: 12 },
+  coverOptWrap: { width: '47%', marginBottom: 14 },
+  coverOpt: {
+    backgroundColor: '#ffffff',
+    borderRadius: 12,
+    paddingVertical: 14,
+    alignItems: 'center',
+    borderWidth: 2,
+    borderColor: 'transparent',
+  },
+  coverOptActive: { borderColor: '#ec6355' },
+  coverOptPreview: { width: 66, height: 88, borderRadius: 6, overflow: 'hidden', alignItems: 'center', justifyContent: 'flex-end', paddingBottom: 12 },
+  coverOptCoin: { width: 22, height: 22, borderRadius: 11, alignItems: 'center', justifyContent: 'center' },
+  coverOptCoinText: { fontSize: 11, fontWeight: '800' },
+  coverOptName: { fontSize: 13.5, fontWeight: '600', color: '#191919', marginTop: 10 },
+  coverOptCheck: {
+    position: 'absolute',
+    top: 8,
+    right: 8,
+    width: 20,
+    height: 20,
+    borderRadius: 10,
+    backgroundColor: '#ec6355',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  coverSheetHint: { textAlign: 'center', fontSize: 12, color: '#9c9c9c', marginTop: 6, paddingHorizontal: 24 },
 });

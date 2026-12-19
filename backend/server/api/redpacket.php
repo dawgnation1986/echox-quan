@@ -28,16 +28,22 @@ function red_packet_public(array $row, int $viewerId): array
     }
     $claimedBy = (int)($row['claimed_by'] ?? 0);
     $mine = $status === 1 && $claimedBy > 0 && $claimedBy === $viewerId;
+    $rawCover = trim((string)($row['cover'] ?? 'default')) ?: 'default';
+    $builtinCover = in_array($rawCover, ['default', 'gold', 'rose', 'ocean'], true);
     $out = [
         'id' => (int)$row['id'],
         'scene' => (string)($row['scene'] ?? 'dm'),
         'greeting' => (string)($row['greeting'] ?? ''),
+        'cover' => $builtinCover ? $rawCover : 'custom',
         'status' => $status,
         'mine' => $mine,
         'is_sender' => (int)($row['from_id'] ?? 0) === $viewerId,
         'from_id' => (int)($row['from_id'] ?? 0),
         'from_name' => red_packet_user_name($row['from_nickname'] ?? '', $row['from_username'] ?? ''),
     ];
+    if (!$builtinCover) {
+        $out['cover_url'] = upload_url($rawCover);
+    }
     if ($status === 1 && $claimedBy > 0) {
         $out['claimed_by'] = $claimedBy;
         $out['claimer_name'] = red_packet_user_name($row['claimer_nickname'] ?? '', $row['claimer_username'] ?? '');
@@ -133,6 +139,14 @@ function api_red_packet_create(): void
     if (mb_strlen($greeting, 'UTF-8') > 30) {
         json_fail('红包祝福语最多 30 字');
     }
+    $coverRaw = trim((string)input('cover', 'default'));
+    $cover = 'default';
+    if (in_array($coverRaw, ['default', 'gold', 'rose', 'ocean'], true)) {
+        $cover = $coverRaw;
+    } elseif (preg_match('#^[A-Za-z0-9_-]+/[A-Za-z0-9_.-]+\.(jpg|jpeg|png|gif|webp)$#i', $coverRaw)) {
+        // 客户端上传的自定义封面：/upload/image 返回的 path（如 forum/2026...jpg）
+        $cover = substr($coverRaw, 0, 200);
+    }
 
     $pdo = db();
     $packetId = 0;
@@ -146,9 +160,9 @@ function api_red_packet_create(): void
             json_fail('余额不足，请先充值');
         }
         $pdo->prepare(
-            'INSERT INTO red_packets (scene, from_id, to_id, amount, greeting, status, created_at)
-             VALUES (?,?,?,?,?,0,NOW())'
-        )->execute([$scene, $uid, $toId, number_format($amount, 2, '.', ''), $greeting]);
+            'INSERT INTO red_packets (scene, from_id, to_id, amount, greeting, cover, status, created_at)
+             VALUES (?,?,?,?,?,?,0,NOW())'
+        )->execute([$scene, $uid, $toId, number_format($amount, 2, '.', ''), $greeting, $cover]);
         $packetId = (int)$pdo->lastInsertId();
 
         if ($scene === 'dm') {

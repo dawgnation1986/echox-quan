@@ -1,12 +1,12 @@
 import { Ionicons } from '@expo/vector-icons';
-import { RouteProp, useNavigation, useRoute } from '@react-navigation/native';
+import { RouteProp, useFocusEffect, useNavigation, useRoute } from '@react-navigation/native';
 import { NativeStackNavigationProp } from '@react-navigation/native-stack';
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { ActivityIndicator, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
 import { KeyboardAvoidingView } from 'react-native-keyboard-controller';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
-import { Api, ApiError, DMMessage, RedPacketInfo, User } from '../../shared/lib/api';
+import { Api, ApiError, DMMessage, GiftInfo, RedPacketInfo, User } from '../../shared/lib/api';
 import { useAuth } from '../../shared/lib/auth';
 import { useKeyboardHeight } from '../../shared/lib/keyboard';
 import { RootStackParamList } from '../../shared/navigation';
@@ -19,6 +19,7 @@ import { RichText } from '../../shared/components/rich-text';
 import { MessageImages } from '../../shared/components/message-images';
 import { MessageComposer } from '../../shared/components/message-composer';
 import { RedPacketBubble, RedPacketModal, RedPacketSendModal, RedPacketTip } from '../../shared/components/red-packet';
+import { GiftBubble } from '../../shared/components/gift';
 import { timeAgo } from '../../shared/lib/utils';
 
 type Nav = NativeStackNavigationProp<RootStackParamList>;
@@ -59,9 +60,12 @@ export function DMScreen() {
     }
   }, [id, toast, user]);
 
-  useEffect(() => {
-    load();
-  }, [load]);
+  // 从选礼物页 / 地址页返回时重新拉消息，礼物状态与气泡能及时更新
+  useFocusEffect(
+    useCallback(() => {
+      load();
+    }, [load]),
+  );
 
   // 键盘弹出后消息列表可视区域变小，重新贴到最后一条
   useEffect(() => {
@@ -143,6 +147,11 @@ export function DMScreen() {
                           })
                         }
                       />
+                    ) : item.gift ? (
+                      <GiftBubble
+                        gift={item.gift}
+                        onPress={() => navigation.navigate('Gift', { id: (item.gift as GiftInfo).id })}
+                      />
                     ) : (
                       <View
                         style={[
@@ -184,6 +193,11 @@ export function DMScreen() {
           bottomInset={bottomPad}
           variant="wechat"
           onRedPacket={user ? () => setRedSendOpen(true) : () => navigation.navigate('Login')}
+          onGift={
+            user
+              ? () => navigation.navigate('GiftPicker', { toId: id, toName: nickname })
+              : () => navigation.navigate('Login')
+          }
         />
       </KeyboardAvoidingView>
 
@@ -193,8 +207,8 @@ export function DMScreen() {
         toName={nickname}
         balance={user?.cash ?? ''}
         onClose={() => setRedSendOpen(false)}
-        onSent={async (amount, greeting) => {
-          await Api.sendRedPacket('dm', amount, greeting, id);
+        onSent={async (amount, greeting, cover) => {
+          await Api.sendRedPacket('dm', amount, greeting, id, cover);
           await load();
           refresh();
         }}

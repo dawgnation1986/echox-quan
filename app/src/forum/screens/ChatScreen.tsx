@@ -229,8 +229,8 @@ export function ChatScreen() {
         scene="group"
         balance={user?.cash ?? ''}
         onClose={() => setRedSendOpen(false)}
-        onSent={async (amount, greeting) => {
-          await Api.sendRedPacket('group', amount, greeting);
+        onSent={async (amount, greeting, cover) => {
+          await Api.sendRedPacket('group', amount, greeting, 0, cover);
           await load();
           refresh();
           setTimeout(() => scrollRef.current?.scrollToEnd({ animated: true }), 80);
