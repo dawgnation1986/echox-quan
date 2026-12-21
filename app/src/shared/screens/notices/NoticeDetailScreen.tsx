@@ -100,11 +100,15 @@ export function NoticeDetailScreen() {
       navigation.navigate('Gift', { id: item.source_id });
       return;
     }
-    if ((item.type === 'message' || item.type === 'red_packet') && item.actor?.id) {
-      navigation.navigate('DM', {
-        id: item.actor.id,
-        nickname: item.actor.nickname || item.actor.username,
-      });
+    if (item.type === 'message' || item.type === 'red_packet') {
+      // 正常走 actor（发/领红包的人）；旧数据曾把对方 ID 错写进 order_id，这里兜底当私信对象
+      const peerId = item.actor?.id || item.order_id || 0;
+      if (peerId > 0) {
+        navigation.navigate('DM', {
+          id: peerId,
+          nickname: item.actor?.nickname || item.actor?.username,
+        });
+      }
       return;
     }
     if (item.order_id > 0) {

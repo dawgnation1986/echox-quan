@@ -10,6 +10,7 @@ import { KeyboardAvoidingView } from 'react-native-keyboard-controller';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { Api, ApiError } from '../../lib/api';
+import { hasNativeLocation, nativeGetLocation } from '../../lib/native';
 import { RootStackParamList } from '../../navigation';
 import { colors, radius } from '../../theme/theme';
 import { Backdrop, Btn, Press, TopBar, useToast } from '../../components/ui';
@@ -161,15 +162,26 @@ export function AddressEditScreen() {
       }
 
       let coords: { latitude: number; longitude: number } | null = null;
-      // 先用缓存定位快速出结果，拿不到再等实时定位
-      try {
-        const last = await withTimeout(
-          Location.getLastKnownPositionAsync({ maxAge: 600000, requiredAccuracy: 5000 }),
-          2500,
-        );
-        if (last) coords = last.coords;
-      } catch {
-        // 忽略，继续走实时定位
+      // Android 优先走内置原生定位（LocationManager，不依赖 Google 服务）；
+      // 没有原生模块（旧 APK / Expo Go / iOS）再退回 expo-location。
+      if (Platform.OS === 'android' && hasNativeLocation) {
+        try {
+          const loc = await nativeGetLocation(12000);
+          coords = { latitude: loc.latitude, longitude: loc.longitude };
+        } catch {
+          // 原生定位超时/失败时继续用 expo-location 试一次
+        }
+      }
+      if (!coords) {
+        try {
+          const last = await withTimeout(
+            Location.getLastKnownPositionAsync({ maxAge: 600000, requiredAccuracy: 5000 }),
+            2500,
+          );
+          if (last) coords = last.coords;
+        } catch {
+          // 忽略，继续走实时定位
+        }
       }
       if (!coords) {
         try {
@@ -179,41 +191,45 @@ export function AddressEditScreen() {
           );
           coords = position.coords;
         } catch {
-          // 定位服务没开或信号差
+          // 无 Google 服务的机型实时定位会失败，下面给出明确提示
         }
       }
       if (!coords) {
-        toast.show('没能获取到定位，请确认手机定位已开启后重试');
+        toast.show('没能获取到定位，请确认手机定位已开启，并已允许本应用使用定位权限');
         return;
       }
 
       let region: Region | null = null;
-      try {
-        const result = await withTimeout(
-          Location.reverseGeocodeAsync({ latitude: coords.latitude, longitude: coords.longitude }),
-          4000,
-        );
-        const place = result[0];
-        if (place) {
-          const street = [place.street, place.streetNumber].filter(Boolean).join(' ');
-          region = {
-            province: place.region || place.subregion || '',
-            city: place.city || place.subregion || '',
-            district: place.district || place.name || '',
-            detail: street || place.name || '',
-          };
+      // 逆地理：国内可直连的 BigDataCloud 与 OSM 并行，谁先成功用谁
+      const [bc, osm] = await Promise.all([
+        reverseByBigDataCloud(coords.latitude, coords.longitude),
+        reverseByOsm(coords.latitude, coords.longitude),
+      ]);
+      region = bc || osm;
+      if (!region) {
+        try {
+          const result = await withTimeout(
+            Location.reverseGeocodeAsync({ latitude: coords.latitude, longitude: coords.longitude }),
+            4000,
+          );
+          const place = result[0];
+          if (place) {
+            const street = [place.street, place.streetNumber].filter(Boolean).join(' ');
+            region = {
+              province: place.region || place.subregion || '',
+              city: place.city || place.subregion || '',
+              district: place.district || place.name || '',
+              detail: street || place.name || '',
+            };
+          }
+        } catch {
+          // 逆地理都失败时下面给坐标提示
         }
-      } catch {
-        // 国内设备多数没有 Google 服务，交给 OSM 兜底
       }
       if (!region) {
-        region = await reverseByBigDataCloud(coords.latitude, coords.longitude);
-      }
-      if (!region) {
-        region = await reverseByOsm(coords.latitude, coords.longitude);
-      }
-      if (!region) {
-        toast.show('已定位到坐标，但地址解析失败，请手动填写省市区');
+        toast.show(
+          `已定位到坐标（${coords.latitude.toFixed(4)}, ${coords.longitude.toFixed(4)}），地址解析失败，请手动填写省市区`,
+        );
         return;
       }
 

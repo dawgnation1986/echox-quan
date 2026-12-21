@@ -191,7 +191,7 @@ function api_red_packet_create(): void
         if (function_exists('service_bridge_dm')) {
             service_bridge_dm($uid, $toId, '[红包] ' . $greeting);
         }
-        notify($toId, 'message', $senderName . ' 给你发了私信', '[红包] ' . $greeting, 0, 0, 0, $uid);
+        notify($toId, 'message', $senderName . ' 给你发了私信', '[红包] ' . $greeting, 0, 0, $uid, 0);
     }
 
     json_ok([
@@ -297,8 +297,8 @@ function api_red_packet_open(int $id): void
         '¥' . $amountText . ' · ' . $packet['greeting'],
         0,
         0,
-        0,
-        $uid
+        $uid,
+        0
     );
 
     json_ok([

@@ -9,6 +9,7 @@ import {
   Dimensions,
   Linking,
   Modal,
+  Platform,
   ScrollView,
   Share,
   StyleSheet,
@@ -31,6 +32,7 @@ import { RichText } from '../../../shared/components/rich-text';
 import { MessageImages } from '../../../shared/components/message-images';
 import { MessageComposer } from '../../../shared/components/message-composer';
 import { formatCount, formatSize, timeAgo } from '../../../shared/lib/utils';
+import { saveArchiveToLocal } from '../../../shared/lib/storage';
 
 type Nav = NativeStackNavigationProp<RootStackParamList>;
 type DetailRoute = RouteProp<RootStackParamList, 'SourceDetail'>;
@@ -59,6 +61,7 @@ export function SourceDetailScreen() {
   const [buyOpen, setBuyOpen] = useState(false);
   const [buying, setBuying] = useState(false);
   const [busy, setBusy] = useState(false);
+  const [saving, setSaving] = useState(false);
   const { height: windowHeight } = useWindowDimensions();
   const scrollRef = useRef<ScrollView>(null);
   const previewRef = useRef<ScrollView>(null);
@@ -95,10 +98,24 @@ export function SourceDetailScreen() {
   };
 
   const download = async () => {
-    if (!source) return;
+    if (!source || saving) return;
     try {
       const data = await Api.downloadSource(source.id);
       setSource({ ...source, downloads: data.downloads });
+      // APP：源码压缩包按「内置下载 / 外置下载」保存到 EchoxDownload/Source Code
+      if (Platform.OS !== 'web' && data.delivery !== 'link') {
+        setSaving(true);
+        try {
+          const saved = await saveArchiveToLocal(data.url, data.file_name);
+          if (saved.ok) {
+            toast.show(saved.message + (saved.name ? ' · ' + saved.name : ''));
+            return;
+          }
+          toast.show('本地保存失败，改用浏览器下载：' + saved.message);
+        } finally {
+          setSaving(false);
+        }
+      }
       const doneText = data.delivery === 'link' ? '已打开外部下载链接' : '已开始下载 ' + data.file_name;
       try {
         await WebBrowser.openBrowserAsync(data.url);

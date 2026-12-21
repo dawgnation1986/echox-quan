@@ -1,0 +1,180 @@
+import { requireOptionalNativeModule } from 'expo-modules-core';
+import { Platform } from 'react-native';
+
+export type NativeLocation = {
+  latitude: number;
+  longitude: number;
+  accuracy?: number;
+  provider?: string;
+  time?: number;
+};
+
+export type NativeSshConnectParams = {
+  host: string;
+  port: number;
+  username: string;
+  password?: string;
+  privateKey?: string;
+  passphrase?: string;
+  timeoutMs?: number;
+};
+
+type EchoxNativeEvents = {
+  onSshData: (event: { data: string }) => void;
+  onSshClose: (event: { reason?: string }) => void;
+  onLocalData: (event: { data: string }) => void;
+  onLocalClose: (event: { reason?: string }) => void;
+};
+
+type EchoxNativeModule = {
+  addListener<K extends keyof EchoxNativeEvents>(event: K, listener: EchoxNativeEvents[K]): { remove: () => void };
+  getLocation(timeoutMs: number): Promise<NativeLocation>;
+  sshConnect(
+    host: string,
+    port: number,
+    username: string,
+    password: string,
+    privateKey: string,
+    passphrase: string,
+    timeoutMs: number,
+  ): Promise<{ ok: boolean; server?: string }>;
+  sshOpenShell(cols: number, rows: number): Promise<{ ok: boolean }>;
+  sshWrite(data: string): Promise<boolean>;
+  sshDisconnect(): Promise<boolean>;
+  localShellOpen(cwd: string): Promise<{ ok: boolean }>;
+  localShellWrite(data: string): Promise<boolean>;
+  localShellClose(): Promise<boolean>;
+  isTermuxInstalled(): boolean;
+  openTermux(): Promise<boolean>;
+  runTermuxCommand(command: string, timeoutMs: number): Promise<{ stdout: string; stderr: string; exitCode: number }>;
+  runBuiltinCommand(command: string, cwd: string, timeoutMs: number): Promise<{ stdout: string; exitCode: number; timedOut?: boolean }>;
+};
+
+/**
+ * EchoxNative（modules/echox-native，Android 本地原生模块）：
+ * - getLocation：LocationManager 直接定位，不依赖 Google Play 服务
+ * - ssh*：JSch 实现的 SSH 客户端
+ * 用 optional 加载，Web / Expo Go / 尚未装新版 APK 时返回 null，由调用方走兜底。
+ */
+let nativeModule: EchoxNativeModule | null = null;
+if (Platform.OS === 'android') {
+  try {
+    nativeModule = requireOptionalNativeModule<EchoxNativeModule>('EchoxNative');
+  } catch {
+    nativeModule = null;
+  }
+}
+
+export const hasNativeLocation = !!nativeModule;
+export const hasNativeSsh = !!nativeModule;
+export const hasNativeTerminal = !!nativeModule;
+
+/** 原生定位（Android）：失败抛 Error（message 为可读原因） */
+export async function nativeGetLocation(timeoutMs = 12000): Promise<NativeLocation> {
+  if (!nativeModule) throw new Error('原生定位模块不可用');
+  return nativeModule.getLocation(timeoutMs);
+}
+
+export const nativeSsh = {
+  available: !!nativeModule,
+  async connect(params: NativeSshConnectParams): Promise<{ ok: boolean; server?: string }> {
+    if (!nativeModule) throw new Error('SSH 模块不可用，请安装新版 Echox APK');
+    return nativeModule.sshConnect(
+      params.host,
+      params.port || 22,
+      params.username,
+      params.password || '',
+      params.privateKey || '',
+      params.passphrase || '',
+      params.timeoutMs || 12000,
+    );
+  },
+  async openShell(cols = 80, rows = 30): Promise<void> {
+    if (!nativeModule) throw new Error('SSH 模块不可用');
+    await nativeModule.sshOpenShell(cols, rows);
+  },
+  async write(data: string): Promise<void> {
+    if (!nativeModule) throw new Error('SSH 模块不可用');
+    await nativeModule.sshWrite(data);
+  },
+  async disconnect(): Promise<void> {
+    if (!nativeModule) return;
+    try {
+      await nativeModule.sshDisconnect();
+    } catch {
+      // 忽略
+    }
+  },
+  onData(callback: (base64: string) => void) {
+    if (!nativeModule) return { remove: () => undefined };
+    return nativeModule.addListener('onSshData', (event) => callback(String(event?.data || '')));
+  },
+  onClose(callback: (reason: string) => void) {
+    if (!nativeModule) return { remove: () => undefined };
+    return nativeModule.addListener('onSshClose', (event) => callback(String(event?.reason || '连接已断开')));
+  },
+};
+
+
+/** 内置本地终端（/system/bin/sh，应用权限；非 Termux 沙箱外的独立 APK） */
+export const localTerminal = {
+  available: !!nativeModule,
+  async open(cwd = ''): Promise<void> {
+    if (!nativeModule) throw new Error('本地终端模块不可用，请安装新版 Echox APK');
+    await nativeModule.localShellOpen(cwd);
+  },
+  async write(data: string): Promise<void> {
+    if (!nativeModule) throw new Error('本地终端模块不可用');
+    await nativeModule.localShellWrite(data);
+  },
+  async close(): Promise<void> {
+    if (!nativeModule) return;
+    try {
+      await nativeModule.localShellClose();
+    } catch {
+      // 忽略
+    }
+  },
+  onData(callback: (base64: string) => void) {
+    if (!nativeModule) return { remove: () => undefined };
+    return nativeModule.addListener('onLocalData', (event) => callback(String(event?.data || '')));
+  },
+  onClose(callback: (reason: string) => void) {
+    if (!nativeModule) return { remove: () => undefined };
+    return nativeModule.addListener('onLocalClose', (event) => callback(String(event?.reason || '终端已退出')));
+  },
+};
+
+
+/** Termux 集成检测（Android，装了 com.termux 才 true） */
+export function isTermuxInstalled(): boolean {
+  try {
+    return !!nativeModule?.isTermuxInstalled();
+  } catch {
+    return false;
+  }
+}
+
+export async function openTermuxApp(): Promise<void> {
+  if (!nativeModule) throw new Error('当前安装包不含原生模块');
+  await nativeModule.openTermux();
+}
+
+/** 通过 Termux RUN_COMMAND 执行一次 bash -lc 命令（需要安装 Termux 并在 termux.properties 打开 allow-external-apps=true） */
+export async function runTermuxCommand(
+  command: string,
+  timeoutMs = 30000,
+): Promise<{ stdout: string; stderr: string; exitCode: number }> {
+  if (!nativeModule) throw new Error('原生模块不可用，请安装新版 Echox APK');
+  return nativeModule.runTermuxCommand(command, timeoutMs);
+}
+
+/** 内置 /system/bin/sh -c 执行一次命令（应用权限，cwd 传工作空间路径） */
+export async function runBuiltinCommand(
+  command: string,
+  cwd = '',
+  timeoutMs = 30000,
+): Promise<{ stdout: string; exitCode: number; timedOut?: boolean }> {
+  if (!nativeModule) throw new Error('原生模块不可用，请安装新版 Echox APK');
+  return nativeModule.runBuiltinCommand(command, cwd, timeoutMs);
+}

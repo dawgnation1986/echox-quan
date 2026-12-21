@@ -111,7 +111,7 @@ const styles = StyleSheet.create({
   },
   brand: { flexDirection: 'row', alignItems: 'center', gap: 14 },
   mark: { width: 88, height: 88 },
-  word: { width: 115, height: 30 },
+  word: { width: 123, height: 41 },
   tagline: {
     marginTop: 18,
     fontSize: 10.5,

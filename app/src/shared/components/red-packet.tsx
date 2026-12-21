@@ -7,6 +7,7 @@ import {
   Animated,
   Easing,
   Modal,
+  PanResponder,
   Pressable,
   StyleSheet,
   Text,
@@ -22,6 +23,7 @@ import { redPacketFlipHaptic, redPacketRevealFeedback } from '../lib/feedback';
 import { pickImages, uploadImageAsset, UploadedImage } from '../lib/upload';
 import { useTheme } from '../theme/theme-mode';
 import { Avatar, Press, useToast } from './ui';
+import { ImageViewer } from './image-viewer';
 
 const STICKER_REPLY_TOKEN = emojiToken('aru', '001');
 
@@ -460,7 +462,7 @@ export function RedPacketModal({
 }) {
   const { t } = useTheme();
   const insets = useSafeAreaInsets();
-  const { width } = useWindowDimensions();
+  const { width, height } = useWindowDimensions();
   const [stage, setStage] = useState<'card' | 'result'>('card');
   const [amountText, setAmountText] = useState('');
   const [blockMsg, setBlockMsg] = useState('');
@@ -470,6 +472,13 @@ export function RedPacketModal({
   const cardScale = useRef(new Animated.Value(1)).current;
   const reveal = useRef(new Animated.Value(0)).current;
   const mounted = useRef(true);
+  const [viewerOpen, setViewerOpen] = useState(false);
+  const [coverAspect, setCoverAspect] = useState(1);
+  const pull = useRef(new Animated.Value(0)).current;
+  const pullRef = useRef(0);
+  const dragStartRef = useRef(0);
+  const rangeRef = useRef(240);
+  const coverImageRef = useRef(false);
 
   useEffect(
     () => () => {
@@ -485,6 +494,10 @@ export function RedPacketModal({
     cardFade.setValue(1);
     cardScale.setValue(1);
     reveal.setValue(0);
+    pull.setValue(0);
+    pullRef.current = 0;
+    setViewerOpen(false);
+    setCoverAspect(1);
     setOpening(false);
     if (packet.status === 1 && packet.mine && packet.amount) {
       setAmountText(packet.amount);
@@ -560,10 +573,46 @@ export function RedPacketModal({
     });
   };
 
+  const baseCoverH = Math.max(136, topPad + 116);
+  const fullCoverH = Math.round(
+    Math.max(baseCoverH + 90, Math.min(height * 0.82, width / Math.min(2.5, Math.max(0.35, coverAspect)))),
+  );
+  rangeRef.current = Math.max(120, fullCoverH - baseCoverH);
+  coverImageRef.current = !!packet && !!coverOf(packet.cover, packet.cover_url).url;
+  const pan = useRef(
+    PanResponder.create({
+      onMoveShouldSetPanResponder: (_evt, g) => {
+        if (!coverImageRef.current) return false;
+        if (Math.abs(g.dy) < 6 || Math.abs(g.dy) < Math.abs(g.dx) * 1.2) return false;
+        const p = pullRef.current;
+        return (g.dy > 0 && p < 0.99) || (g.dy < 0 && p > 0.01);
+      },
+      onPanResponderGrant: () => {
+        dragStartRef.current = pullRef.current;
+      },
+      onPanResponderMove: (_evt, g) => {
+        const next = Math.min(1, Math.max(0, dragStartRef.current + g.dy / rangeRef.current));
+        pullRef.current = next;
+        pull.setValue(next);
+      },
+      onPanResponderRelease: (_evt, g) => {
+        const target = g.vy > 0.4 || (g.vy > -0.4 && pullRef.current >= 0.3) ? 1 : 0;
+        pullRef.current = target;
+        Animated.spring(pull, { toValue: target, useNativeDriver: false, friction: 8, tension: 70 }).start();
+      },
+      onPanResponderTerminate: () => {
+        const target = pullRef.current >= 0.3 ? 1 : 0;
+        pullRef.current = target;
+        Animated.spring(pull, { toValue: target, useNativeDriver: false, friction: 8, tension: 70 }).start();
+      },
+    }),
+  ).current;
+
   if (!packet) return null;
   const coinRotate = spin.interpolate({ inputRange: [0, 1], outputRange: ['0deg', '720deg'] });
   const sticker = getEmoji('aru', '001');
   const rpCover = coverOf(packet.cover, packet.cover_url);
+  const hasCoverImage = !!rpCover.url;
   const resultTranslate = reveal.interpolate({ inputRange: [0, 1], outputRange: [26, 0] });
   const resultScale = reveal.interpolate({ inputRange: [0, 1], outputRange: [0.94, 1] });
 
@@ -635,25 +684,70 @@ export function RedPacketModal({
           </Press>
         </View>
       ) : (
-        <View style={[styles.resultPage, { backgroundColor: t.card }]}>
-          <View style={[styles.resultArcWrap, { height: Math.max(136, topPad + 116) }]} pointerEvents="none">
-            {rpCover.url ? (
-              <Image source={{ uri: rpCover.url }} style={styles.resultArc} contentFit="cover" />
-            ) : (
+        <View
+          style={[styles.resultPage, { backgroundColor: t.card }]}
+          {...(hasCoverImage ? pan.panHandlers : {})}
+        >
+          {hasCoverImage ? (
+            <Animated.View
+              style={[
+                styles.resultCoverFlow,
+                {
+                  height: pull.interpolate({ inputRange: [0, 1], outputRange: [baseCoverH, fullCoverH] }),
+                  borderBottomLeftRadius: pull.interpolate({ inputRange: [0, 1], outputRange: [210, 22] }),
+                  borderBottomRightRadius: pull.interpolate({ inputRange: [0, 1], outputRange: [210, 22] }),
+                },
+              ]}
+            >
+              <Animated.Image
+                source={{ uri: rpCover.url }}
+                resizeMode="cover"
+                onLoad={(e: any) => {
+                  const sw = e?.source?.width;
+                  const sh = e?.source?.height;
+                  if (sw > 0 && sh > 0) setCoverAspect(sw / sh);
+                }}
+                style={[
+                  styles.resultCoverImg,
+                  {
+                    top: pull.interpolate({ inputRange: [0, 1], outputRange: [-70, 0] }),
+                    left: pull.interpolate({ inputRange: [0, 1], outputRange: [-50, 0] }),
+                    right: pull.interpolate({ inputRange: [0, 1], outputRange: [-50, 0] }),
+                    height: pull.interpolate({ inputRange: [0, 1], outputRange: [210, fullCoverH] }),
+                  },
+                ]}
+              />
+              <Pressable style={StyleSheet.absoluteFill} onPress={() => setViewerOpen(true)} />
+              <Animated.View
+                pointerEvents="none"
+                style={[
+                  styles.resultCoverHintWrap,
+                  { opacity: pull.interpolate({ inputRange: [0, 0.35, 1], outputRange: [1, 0.15, 0] }) },
+                ]}
+              >
+                <View style={styles.resultCoverHint}>
+                  <Ionicons name="chevron-down" size={12} color="#ffffff" />
+                  <Text style={styles.resultCoverHintText}>下拉查看完整封面 · 点击看大图</Text>
+                </View>
+              </Animated.View>
+            </Animated.View>
+          ) : (
+            <View style={[styles.resultArcWrap, { height: Math.max(136, topPad + 116) }]} pointerEvents="none">
               <LinearGradient
                 colors={rpCover.colors}
                 start={{ x: 0.1, y: 0 }}
                 end={{ x: 0.9, y: 1 }}
                 style={styles.resultArc}
               />
-            )}
-          </View>
+            </View>
+          )}
           <Press onPress={onClose} hitSlop={10} style={[styles.resultBack, { top: topPad + 4 }]}>
             <Ionicons name="chevron-back" size={22} color="#ffffff" />
           </Press>
           <Animated.View
             style={[
               styles.resultBody,
+              { paddingTop: hasCoverImage ? 16 : 126 },
               { opacity: reveal, transform: [{ translateY: resultTranslate }, { scale: resultScale }] },
             ]}
           >
@@ -690,6 +784,7 @@ export function RedPacketModal({
               </View>
             ) : null}
           </Animated.View>
+          <ImageViewer uri={rpCover.url || ''} visible={viewerOpen && hasCoverImage} onClose={() => setViewerOpen(false)} />
         </View>
       )}
     </Modal>
@@ -892,6 +987,19 @@ const styles = StyleSheet.create({
 
   /* 领取成功页 */
   resultPage: { flex: 1 },
+  resultCoverFlow: { width: '100%', overflow: 'hidden', backgroundColor: '#0f172a' },
+  resultCoverImg: { position: 'absolute' },
+  resultCoverHintWrap: { position: 'absolute', left: 0, right: 0, bottom: 10, alignItems: 'center' },
+  resultCoverHint: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 3,
+    backgroundColor: 'rgba(15,23,42,0.42)',
+    paddingHorizontal: 10,
+    paddingVertical: 5,
+    borderRadius: 999,
+  },
+  resultCoverHintText: { color: '#ffffff', fontSize: 10, fontWeight: '600' },
   resultArcWrap: { position: 'absolute', top: 0, left: 0, right: 0, overflow: 'hidden' },
   resultArc: {
     position: 'absolute',

@@ -1,0 +1,212 @@
+import { ApiChatMessage, chatCompletion } from './model';
+import { executeTool, TOOL_DEFS, toolLabel } from './tools';
+import { buildSkillsPrompt } from './skills';
+import { estimateTokens } from './tokens';
+import { AgentMessage, AgentStep, ModelConfig } from './types';
+import { aiReviewTool, isReadOnlyTool, toolRuleFor } from './approval';
+
+export type RunOptions = {
+  config: ModelConfig;
+  /** 含最新一条用户消息的历史 */
+  history: AgentMessage[];
+  workspace: string;
+  /** 每次状态变化回传当前 assistant 消息（浅拷贝） */
+  onUpdate: (assistant: AgentMessage) => void;
+  /** 需要用户确认时调用（手动审批 / 自动审批判定要问 / 自定义 ask）；未提供时视为拒绝 */
+  onApproval?: (request: { label: string; detail: string }) => Promise<boolean>;
+};
+
+let stepSeq = 0;
+function nextStepId(): string {
+  stepSeq += 1;
+  return `s${Date.now().toString(36)}${stepSeq}`;
+}
+
+/**
+ * 一轮 Agent 执行：模型（OpenAI 兼容）→ 工具调用 → 工具结果回填 → 直到给出最终答复或步数用完。
+ * 每个步骤都通过 onUpdate 实时回传，UI 可以展示「工作中」的步骤状态；
+ * 调用方负责持久化历史（运行中的状态落盘时会被置为中断）。
+ */
+export function runAgent(opts: RunOptions): { promise: Promise<AgentMessage>; abort: () => void } {
+  const { config, history, workspace, onUpdate, onApproval } = opts;
+  const controller = new AbortController();
+  const assistant: AgentMessage = {
+    id: `a${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`,
+    role: 'assistant',
+    content: '',
+    steps: [],
+    files: [],
+    ts: Date.now(),
+  };
+  const contentParts: string[] = [];
+
+  const emit = () => {
+    onUpdate({
+      ...assistant,
+      steps: (assistant.steps || []).map((step) => ({ ...step })),
+      files: (assistant.files || []).slice(),
+    });
+  };
+
+  const run = async (): Promise<AgentMessage> => {
+    try {
+      const skillsPrompt = await buildSkillsPrompt();
+      const system = [
+        String(config.systemPrompt || '').trim(),
+        '',
+        `当前工作空间：${workspace}（沙箱根目录 EchoxDownload/Agent/user/${workspace}，文件路径都相对于这个目录）`,
+        `当前时间：${new Date().toLocaleString()}`,
+        skillsPrompt,
+      ]
+        .filter((part) => part !== undefined && part !== null)
+        .join('\n');
+      const turns = Math.max(2, Math.min(40, Math.round(Number(config.contextTurns) || 8)));
+      const windowTokens = Math.max(2048, Math.round(Number(config.contextWindow) || 64000));
+      const reserve = Math.min(Math.max(512, Number(config.maxTokens) || 2048), Math.floor(windowTokens * 0.35));
+      const budget = Math.max(1024, windowTokens - reserve - estimateTokens(system));
+      const candidates = history.slice(-turns * 2);
+      const picked: AgentMessage[] = [];
+      let used = 0;
+      for (let i = candidates.length - 1; i >= 0; i -= 1) {
+        const msg = candidates[i];
+        if (msg.role === 'assistant' && (!msg.content || msg.error)) continue;
+        if (msg.role !== 'user' && msg.role !== 'assistant') continue;
+        const cost = estimateTokens(msg.content + (msg.context || '')) + 8;
+        if (picked.length && used + cost > budget) break;
+        picked.unshift(msg);
+        used += cost;
+      }
+      if (!picked.length || picked[picked.length - 1].role !== 'user') {
+        const lastUser = [...history].reverse().find((m) => m.role === 'user' && m.content.trim());
+        if (!lastUser) throw new Error('没有可发送的用户消息');
+        picked.length = 0;
+        picked.push(lastUser);
+      }
+      const apiMessages: ApiChatMessage[] = [{ role: 'system', content: system }];
+      picked.forEach((msg) => {
+        if (msg.role === 'user') {
+          apiMessages.push({
+            role: 'user',
+            content: msg.context ? msg.content + '\n\n' + msg.context : msg.content,
+          });
+        } else apiMessages.push({ role: 'assistant', content: msg.content });
+      });
+
+      const maxSteps = Math.max(1, Math.min(20, Math.round(Number(config.maxSteps) || 8)));
+      let hitLimit = false;
+
+      for (let round = 0; round < maxSteps; round += 1) {
+        if (controller.signal.aborted) break;
+        emit();
+        const result = await chatCompletion(config, apiMessages, TOOL_DEFS as any, controller.signal);
+        if (result.usage) assistant.usage = result.usage;
+        const text = (result.content || '').trim();
+        if (text) contentParts.push(text);
+        assistant.content = contentParts.join('\n\n');
+        emit();
+
+        if (!result.toolCalls.length) {
+          return assistant;
+        }
+
+        apiMessages.push({
+          role: 'assistant',
+          content: result.content || null,
+          tool_calls: result.toolCalls.map((call) => ({
+            id: call.id,
+            type: 'function' as const,
+            function: { name: call.name, arguments: call.rawArgs || JSON.stringify(call.args) },
+          })),
+        });
+
+        for (const call of result.toolCalls) {
+          if (controller.signal.aborted) break;
+          const meta = toolLabel(call.name, call.args);
+          const step: AgentStep = {
+            id: nextStepId(),
+            name: call.name,
+            label: meta.label,
+            detail: meta.detail,
+            status: 'running',
+          };
+          assistant.steps = [...(assistant.steps || []), step];
+          emit();
+
+          // —— 操作审批：full 直接放行；manual 每次询问；auto 只读放行其余 AI 审核；custom 按工具规则 ——
+          let decision: 'allow' | 'ask' | 'deny' = 'allow';
+          const mode = config.permissionMode || 'auto';
+          if (mode === 'full') {
+            decision = 'allow';
+          } else if (mode === 'manual') {
+            decision = 'ask';
+          } else if (mode === 'custom') {
+            decision = toolRuleFor(config, call.name, call.args);
+          } else if (isReadOnlyTool(call.name, call.args)) {
+            decision = 'allow';
+          } else {
+            step.detail = 'AI 审核中…';
+            emit();
+            decision = await aiReviewTool(config, call.name, call.args, controller.signal);
+          }
+          let allowed = decision !== 'deny';
+          let denyText = decision === 'deny' ? '已被自定义权限规则禁止' : '';
+          if (decision === 'ask') {
+            step.detail = '等待你批准…';
+            emit();
+            allowed = onApproval
+              ? await onApproval({ label: meta.label, detail: (meta.detail || call.name).slice(0, 120) })
+              : false;
+            if (!allowed) denyText = '你拒绝了此操作';
+          }
+
+          const outcome = !allowed
+            ? { ok: false, text: `操作未执行：${denyText}` }
+            : call.parseError
+              ? { ok: false, text: `工具参数错误：${call.parseError}` }
+              : await executeTool(call.name, call.args, {
+                  workspace,
+                  terminalBackend: config.terminalBackend || 'builtin',
+                });
+          step.detail = meta.detail;
+          step.status = outcome.ok ? 'done' : 'error';
+          const summary = (outcome.text || '').replace(/\s+/g, ' ').trim();
+          step.result = summary.slice(0, 180) || (outcome.ok ? '完成' : '失败');
+          if (outcome.files && outcome.files.length) {
+            assistant.files = [...(assistant.files || []), ...outcome.files];
+          }
+          emit();
+          apiMessages.push({
+            role: 'tool',
+            tool_call_id: call.id,
+            name: call.name,
+            content: (outcome.text || '').slice(0, 8000) || (outcome.ok ? 'OK' : '失败'),
+          });
+        }
+        if (round === maxSteps - 1) hitLimit = true;
+      }
+
+      if (controller.signal.aborted) {
+        assistant.aborted = true;
+        assistant.content = contentParts.join('\n\n') || '已停止本次运行。';
+      } else if (hitLimit) {
+        assistant.error = `已达到单轮工具步数上限（${maxSteps} 步），可在 Agent 设置里调大「最大步数」。`;
+        assistant.content = contentParts.join('\n\n') || '这一轮先停在这里：工具调用步数已用完。';
+      }
+      emit();
+      return assistant;
+    } catch (err: any) {
+      const message = String(err?.message || err || '运行出错');
+      if (controller.signal.aborted || message === '已停止') {
+        assistant.aborted = true;
+        assistant.content = contentParts.join('\n\n') || '已停止本次运行。';
+      } else {
+        assistant.error = message;
+        assistant.content = contentParts.join('\n\n');
+      }
+      emit();
+      return assistant;
+    }
+  };
+
+  return { promise: run(), abort: () => controller.abort() };
+}

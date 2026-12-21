@@ -10,6 +10,7 @@ import { Api, ApiError, apiBase, clearApiLogs, getToken, isDebugMode, setApiBase
 import { useAuth } from '../../lib/auth';
 import { useBalancePrivacy } from '../../lib/balance-privacy';
 import { clearDataCache } from '../../lib/cache';
+import { useDownloadMode } from '../../lib/storage';
 import { useForumSkin } from '../../lib/forum-skin';
 import { RootStackParamList } from '../../navigation';
 import { colors } from '../../theme/theme';
@@ -66,6 +67,7 @@ export function SettingsScreen() {
   const [forumSkin, changeForumSkin] = useForumSkin();
   const soft = t.mode === 'soft';
   const { hideByDefault } = useBalancePrivacy();
+  const downloadMode = useDownloadMode();
   const cardChrome = {
     backgroundColor: t.card,
     borderRadius: t.radius.card,
@@ -356,6 +358,13 @@ export function SettingsScreen() {
             <View style={styles.sectionHead}>
               <Text style={[styles.sectionTitle, { color: t.muted }]}>通用</Text>
             </View>
+            <Row
+              icon="cloud-download-outline"
+              label="下载方式"
+              sub={downloadMode === 'external' ? '源码压缩包保存到公共 Download/EchoxDownload' : '源码压缩包保存到应用内置 EchoxDownload'}
+              value={downloadMode === 'external' ? '外置下载' : '内置下载'}
+              onPress={() => navigation.navigate('DownloadSettings')}
+            />
             <Row
               icon="trash-outline"
               label="清理缓存"

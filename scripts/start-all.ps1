@@ -32,9 +32,6 @@ if (-not (Test-Port 8091)) {
 Write-Host '启动 Cloudflare 命名隧道（https://api.miyuku.dpdns.org · https://admin.miyuku.dpdns.org）…' -ForegroundColor Cyan
 Start-Win @('-File', "$PSScriptRoot\start-tunnel.ps1")
 
-Write-Host '启动 Expo APP 前端（新窗口里扫码）…' -ForegroundColor Cyan
-Start-Win @('-File', "$PSScriptRoot\start-app.ps1")
-
 Write-Host ''
 Write-Host '已拉起：本地 API http://127.0.0.1:8090 · 后台 http://127.0.0.1:8091/admin/login' -ForegroundColor Green
 Write-Host '公网：API https://api.miyuku.dpdns.org · 后台 https://admin.miyuku.dpdns.org/admin/login' -ForegroundColor Green

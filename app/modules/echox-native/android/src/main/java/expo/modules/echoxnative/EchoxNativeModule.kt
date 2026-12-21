@@ -1,0 +1,558 @@
+package expo.modules.echoxnative
+
+import android.Manifest
+import android.app.PendingIntent
+import android.content.BroadcastReceiver
+import android.content.Context
+import android.content.Intent
+import android.content.IntentFilter
+import android.content.pm.PackageManager
+import android.location.Location
+import android.location.LocationListener
+import android.location.LocationManager
+import android.os.Bundle
+import android.os.Handler
+import android.os.Looper
+import android.util.Base64
+import androidx.core.content.ContextCompat
+import com.jcraft.jsch.ChannelShell
+import com.jcraft.jsch.JSch
+import com.jcraft.jsch.Session
+import com.jcraft.jsch.UIKeyboardInteractive
+import com.jcraft.jsch.UserInfo
+import expo.modules.kotlin.Promise
+import expo.modules.kotlin.exception.Exceptions
+import expo.modules.kotlin.modules.Module
+import expo.modules.kotlin.modules.ModuleDefinition
+import java.io.File
+import java.io.OutputStream
+import java.util.Collections
+import java.util.Properties
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
+
+/**
+ * Echox 原生小工具模块：
+ * 1) getLocation：直接用 Android LocationManager（GPS / 网络 / 被动），不依赖 Google Play 服务，
+ *    解决国内无 GMS 机型上 expo-location 拿不到实时定位的问题；
+ * 2) sshConnect / sshOpenShell / sshWrite / sshDisconnect：基于 JSch 的 SSH 客户端，
+ *    输出按 Base64 分块通过 onSshData 事件发给 JS（避免 UTF-8 断字）。
+ */
+class EchoxNativeModule : Module() {
+  private val context: Context
+    get() = appContext.reactContext ?: throw Exceptions.ReactContextLost()
+
+  @Volatile
+  private var sshSession: Session? = null
+
+  @Volatile
+  private var sshChannel: ChannelShell? = null
+
+  @Volatile
+  private var sshInput: OutputStream? = null
+
+  @Volatile
+  private var localProcess: Process? = null
+
+  @Volatile
+  private var localInput: OutputStream? = null
+
+  private val mainHandler = Handler(Looper.getMainLooper())
+
+  private val termuxPending = Collections.synchronizedMap(HashMap<String, Promise>())
+  @Volatile
+  private var termuxReceiverRegistered = false
+
+  private val termuxResultReceiver = object : BroadcastReceiver() {
+    override fun onReceive(ctx: Context?, intent: Intent?) {
+      val reqId = intent?.getStringExtra("echox_req_id") ?: return
+      val promise = termuxPending.remove(reqId) ?: return
+      val result = intent.getBundleExtra("result")
+      val stdout = result?.getString("stdout") ?: ""
+      val stderr = result?.getString("stderr") ?: ""
+      val exitCode = result?.getInt("exitCode", -1) ?: -1
+      val errmsg = result?.getString("errmsg") ?: ""
+      val errCode = result?.getInt("errCode", 0) ?: 0
+      if (errCode != 0) {
+        promise.reject("E_TERMUX_$errCode", errmsg.ifEmpty { "Termux 返回错误码 $errCode" }, null)
+      } else {
+        promise.resolve(mapOf("stdout" to stdout, "stderr" to stderr, "exitCode" to exitCode))
+      }
+    }
+  }
+
+  private fun ensureTermuxReceiver(ctx: Context) {
+    if (termuxReceiverRegistered) return
+    synchronized(this) {
+      if (termuxReceiverRegistered) return
+      try {
+        ContextCompat.registerReceiver(
+          ctx.applicationContext,
+          termuxResultReceiver,
+          IntentFilter("echox.termux.RESULT"),
+          ContextCompat.RECEIVER_NOT_EXPORTED
+        )
+        termuxReceiverRegistered = true
+      } catch (_: Exception) {
+      }
+    }
+  }
+
+  override fun definition() = ModuleDefinition {
+    Name("EchoxNative")
+    Events("onSshData", "onSshClose", "onLocalData", "onLocalClose")
+
+    AsyncFunction("getLocation") { timeoutMs: Int, promise: Promise ->
+      val ctx = context
+      val fine = ContextCompat.checkSelfPermission(ctx, Manifest.permission.ACCESS_FINE_LOCATION) == PackageManager.PERMISSION_GRANTED
+      val coarse = ContextCompat.checkSelfPermission(ctx, Manifest.permission.ACCESS_COARSE_LOCATION) == PackageManager.PERMISSION_GRANTED
+      if (!fine && !coarse) {
+        promise.reject("E_LOCATION_PERMISSION", "未获得定位权限", null)
+        return@AsyncFunction
+      }
+      val lm = ctx.getSystemService(Context.LOCATION_SERVICE) as? LocationManager
+      if (lm == null) {
+        promise.reject("E_LOCATION_SERVICE", "系统定位服务不可用", null)
+        return@AsyncFunction
+      }
+      val timeout = if (timeoutMs in 1000..30000) timeoutMs else 12000
+      val providers = listOf(
+        LocationManager.GPS_PROVIDER,
+        LocationManager.NETWORK_PROVIDER,
+        LocationManager.PASSIVE_PROVIDER
+      ).filter { p ->
+        try { lm.isProviderEnabled(p) } catch (_: Exception) { false }
+      }
+      if (providers.isEmpty()) {
+        promise.reject("E_LOCATION_SERVICE", "手机定位服务未开启", null)
+        return@AsyncFunction
+      }
+      var last: Location? = null
+      for (p in providers) {
+        try {
+          val l = lm.getLastKnownLocation(p)
+          if (l != null && (last == null || l.time > last!!.time)) last = l
+        } catch (_: SecurityException) {
+        } catch (_: Exception) {
+        }
+      }
+
+      val latch = CountDownLatch(1)
+      val lock = Any()
+      var fresh: Location? = null
+      val listener = object : LocationListener {
+        override fun onLocationChanged(location: Location) {
+          synchronized(lock) {
+            if (fresh == null || location.time > fresh!!.time) fresh = location
+          }
+          latch.countDown()
+        }
+      }
+
+      mainHandler.post {
+        for (p in providers) {
+          try {
+            lm.requestLocationUpdates(p, 0L, 0f, listener, Looper.getMainLooper())
+          } catch (_: SecurityException) {
+          } catch (_: Exception) {
+          }
+        }
+      }
+
+      Thread {
+        try {
+          latch.await(timeout.toLong(), TimeUnit.MILLISECONDS)
+        } catch (_: InterruptedException) {
+        }
+        mainHandler.post {
+          try { lm.removeUpdates(listener) } catch (_: Exception) {
+          }
+          val result = synchronized(lock) { fresh } ?: last
+          if (result == null) {
+            promise.reject("E_LOCATION_FAILED", "没能获取到定位，请确认已开启 GPS 或移动网络定位", null)
+          } else {
+            promise.resolve(
+              mapOf(
+                "latitude" to result.latitude,
+                "longitude" to result.longitude,
+                "accuracy" to result.accuracy.toDouble(),
+                "provider" to (result.provider ?: providers[0]),
+                "time" to result.time
+              )
+            )
+          }
+        }
+      }.start()
+    }
+
+    AsyncFunction("sshConnect") { host: String, port: Int, username: String, password: String, privateKey: String, passphrase: String, timeoutMs: Int, promise: Promise ->
+      val h = host.trim()
+      if (h.isEmpty()) {
+        promise.reject("E_SSH_PARAM", "主机地址不能为空", null)
+        return@AsyncFunction
+      }
+      if (username.trim().isEmpty()) {
+        promise.reject("E_SSH_PARAM", "用户名不能为空", null)
+        return@AsyncFunction
+      }
+      val p = if (port in 1..65535) port else 22
+      val ctx = context
+      Thread {
+        var keyFile: File? = null
+        try {
+          disconnectInternal()
+          val jsch = JSch()
+          if (privateKey.trim().isNotEmpty()) {
+            keyFile = File(ctx.cacheDir, "echox_ssh_key_${System.currentTimeMillis()}")
+            keyFile.writeText(privateKey.trim() + "\n")
+            if (passphrase.isNotEmpty()) jsch.addIdentity(keyFile.absolutePath, passphrase)
+            else jsch.addIdentity(keyFile.absolutePath)
+          }
+          val session = jsch.getSession(username.trim(), h, p)
+          if (password.isNotEmpty()) session.setPassword(password)
+          val config = Properties()
+          config["StrictHostKeyChecking"] = "no"
+          config["PreferredAuthentications"] = "publickey,password,keyboard-interactive"
+          session.setConfig(config)
+          session.setUserInfo(object : UserInfo, UIKeyboardInteractive {
+            override fun getPassphrase(): String? = null
+            override fun getPassword(): String? = password
+            override fun promptPassword(message: String?): Boolean = password.isNotEmpty()
+            override fun promptPassphrase(message: String?): Boolean = false
+            override fun promptYesNo(message: String?): Boolean = true
+            override fun showMessage(message: String?) {}
+            override fun promptKeyboardInteractive(
+              destination: String?,
+              name: String?,
+              instruction: String?,
+              prompt: Array<out String>?,
+              echo: BooleanArray?
+            ): Array<String>? = Array(prompt?.size ?: 0) { password }
+          })
+          val connectTimeout = if (timeoutMs in 3000..30000) timeoutMs else 12000
+          session.setTimeout(connectTimeout)
+          session.connect(connectTimeout)
+          sshSession = session
+          promise.resolve(mapOf("ok" to true, "server" to (session.serverVersion ?: "")))
+        } catch (e: Exception) {
+          promise.reject("E_SSH_CONNECT", e.message ?: "SSH 连接失败", e)
+        } finally {
+          try { keyFile?.delete() } catch (_: Exception) {
+          }
+        }
+      }.start()
+    }
+
+    AsyncFunction("sshOpenShell") { cols: Int, rows: Int, promise: Promise ->
+      val session = sshSession
+      if (session == null || !session.isConnected) {
+        promise.reject("E_SSH_STATE", "SSH 尚未连接", null)
+        return@AsyncFunction
+      }
+      Thread {
+        try {
+          val channel = session.openChannel("shell") as ChannelShell
+          channel.setPty(true)
+          channel.setPtyType(
+            "xterm-256color",
+            if (cols in 20..400) cols else 80,
+            if (rows in 5..200) rows else 30,
+            0,
+            0
+          )
+          channel.setEnv("LANG", "zh_CN.UTF-8")
+          channel.connect(15000)
+          sshChannel = channel
+          sshInput = channel.outputStream
+          promise.resolve(mapOf("ok" to true))
+          val input = channel.inputStream
+          val buf = ByteArray(8192)
+          try {
+            while (channel.isConnected) {
+              val n = input.read(buf)
+              if (n < 0) break
+              if (n > 0) {
+                val b64 = Base64.encodeToString(buf, 0, n, Base64.NO_WRAP)
+                mainHandler.post { sendEvent("onSshData", mapOf("data" to b64)) }
+              }
+            }
+          } catch (_: Exception) {
+          }
+          mainHandler.post { sendEvent("onSshClose", mapOf("reason" to "连接已断开")) }
+        } catch (e: Exception) {
+          promise.reject("E_SSH_SHELL", e.message ?: "打开终端失败", e)
+        }
+      }.start()
+    }
+
+    AsyncFunction("sshWrite") { data: String, promise: Promise ->
+      Thread {
+        try {
+          val out = sshInput
+          if (out == null) {
+            promise.reject("E_SSH_STATE", "终端尚未打开", null)
+          } else {
+            out.write(data.toByteArray(Charsets.UTF_8))
+            out.flush()
+            promise.resolve(true)
+          }
+        } catch (e: Exception) {
+          promise.reject("E_SSH_WRITE", e.message ?: "发送失败", e)
+        }
+      }.start()
+    }
+
+    AsyncFunction("sshDisconnect") { promise: Promise ->
+      Thread {
+        disconnectInternal()
+        promise.resolve(true)
+      }.start()
+    }
+
+    AsyncFunction("localShellOpen") { cwd: String, promise: Promise ->
+      Thread {
+        try {
+          closeLocalShell()
+          val pb = ProcessBuilder("/system/bin/sh")
+          pb.redirectErrorStream(true)
+          val env = pb.environment()
+          env["HOME"] = context.filesDir.absolutePath
+          env["TMPDIR"] = context.cacheDir.absolutePath
+          env["TERM"] = "xterm-256color"
+          env["LANG"] = "zh_CN.UTF-8"
+          env["PATH"] = "/product/bin:/apex/com.android.runtime/bin:/apex/com.android.art/bin:/system_ext/bin:/system/bin:/system/xbin:/odm/bin:/vendor/bin:/vendor/xbin"
+          val process = pb.start()
+          localProcess = process
+          val shellInput = process.outputStream
+          localInput = shellInput
+          val path = cwd.trim()
+          if (path.isNotEmpty()) {
+            try {
+              val quoted = path.replace("'", "'\\''")
+              shellInput.write("cd '$quoted' 2>/dev/null\n".toByteArray(Charsets.UTF_8))
+              shellInput.flush()
+            } catch (_: Exception) {
+            }
+          }
+          promise.resolve(mapOf("ok" to true))
+          val input = process.inputStream
+          val buf = ByteArray(8192)
+          try {
+            while (true) {
+              val n = input.read(buf)
+              if (n < 0) break
+              if (n > 0) {
+                val b64 = Base64.encodeToString(buf, 0, n, Base64.NO_WRAP)
+                mainHandler.post { sendEvent("onLocalData", mapOf("data" to b64)) }
+              }
+            }
+          } catch (_: Exception) {
+          }
+          mainHandler.post { sendEvent("onLocalClose", mapOf("reason" to "终端已退出")) }
+        } catch (e: Exception) {
+          promise.reject("E_LOCAL_SHELL", e.message ?: "启动本地终端失败", e)
+        }
+      }.start()
+    }
+
+    AsyncFunction("localShellWrite") { data: String, promise: Promise ->
+      Thread {
+        try {
+          val out = localInput
+          if (out == null) {
+            promise.reject("E_LOCAL_STATE", "本地终端未启动", null)
+          } else {
+            out.write(data.toByteArray(Charsets.UTF_8))
+            out.flush()
+            promise.resolve(true)
+          }
+        } catch (e: Exception) {
+          promise.reject("E_LOCAL_WRITE", e.message ?: "发送失败", e)
+        }
+      }.start()
+    }
+
+    AsyncFunction("localShellClose") { promise: Promise ->
+      Thread {
+        closeLocalShell()
+        promise.resolve(true)
+      }.start()
+    }
+
+    Function("isTermuxInstalled") {
+      try {
+        context.packageManager.getPackageInfo("com.termux", 0)
+        true
+      } catch (_: Exception) {
+        false
+      }
+    }
+
+    AsyncFunction("openTermux") { promise: Promise ->
+      try {
+        val ctx = context
+        val launch = ctx.packageManager.getLaunchIntentForPackage("com.termux")
+        if (launch == null) {
+          promise.reject("E_TERMUX_NOT_FOUND", "未安装 Termux（com.termux）", null)
+          return@AsyncFunction
+        }
+        launch.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        ctx.startActivity(launch)
+        promise.resolve(true)
+      } catch (e: Exception) {
+        promise.reject("E_TERMUX_OPEN", e.message ?: "无法打开 Termux", e)
+      }
+    }
+
+    AsyncFunction("runTermuxCommand") { command: String, timeoutMs: Int, promise: Promise ->
+      Thread {
+        runTermuxOnThread(command, timeoutMs, promise)
+      }.start()
+    }
+
+    AsyncFunction("runBuiltinCommand") { command: String, cwd: String, timeoutMs: Int, promise: Promise ->
+      Thread {
+        try {
+          val pb = ProcessBuilder("/system/bin/sh", "-c", command)
+          val env = pb.environment()
+          env["HOME"] = context.filesDir.absolutePath
+          env["TMPDIR"] = context.cacheDir.absolutePath
+          env["TERM"] = "xterm-256color"
+          env["LANG"] = "zh_CN.UTF-8"
+          env["PATH"] = "/product/bin:/apex/com.android.runtime/bin:/apex/com.android.art/bin:/system_ext/bin:/system/bin:/system/xbin:/odm/bin:/vendor/bin:/vendor/xbin"
+          val workdir = cwd.trim()
+          if (workdir.isNotEmpty()) {
+            val dir = File(workdir)
+            if (dir.isDirectory) pb.directory(dir)
+          }
+          pb.redirectErrorStream(true)
+          val process = pb.start()
+          val out = StringBuilder()
+          val reader = Thread {
+            try {
+              process.inputStream.bufferedReader().use { r ->
+                val buf = CharArray(4096)
+                while (true) {
+                  val n = r.read(buf)
+                  if (n < 0) break
+                  if (n > 0) {
+                    synchronized(out) {
+                      out.append(buf, 0, n)
+                      if (out.length > 48000) out.delete(0, out.length - 24000)
+                    }
+                  }
+                }
+              }
+            } catch (_: Exception) {
+            }
+          }
+          reader.start()
+          val timeout = if (timeoutMs in 1000..120000) timeoutMs else 30000
+          val deadline = System.currentTimeMillis() + timeout
+          while (process.isAlive && System.currentTimeMillis() < deadline) {
+            try { Thread.sleep(40) } catch (_: InterruptedException) { break }
+          }
+          var timedOut = false
+          if (process.isAlive) {
+            timedOut = true
+            try { process.destroyForcibly() } catch (_: Exception) {
+            }
+          }
+          try { reader.join(500) } catch (_: InterruptedException) {
+          }
+          val text = synchronized(out) { out.toString() }
+          val exitCode = if (timedOut) -1 else try { process.exitValue() } catch (_: Exception) { -1 }
+          promise.resolve(
+            mapOf(
+              "stdout" to (if (timedOut) "$text\n[超时已终止，${timeout / 1000}s]" else text),
+              "exitCode" to exitCode,
+              "timedOut" to timedOut
+            )
+          )
+        } catch (e: Exception) {
+          promise.reject("E_BUILTIN_SH", e.message ?: "命令执行失败", e)
+        }
+      }.start()
+    }
+
+    OnDestroy {
+      closeLocalShell()
+      disconnectInternal()
+    }
+  }
+
+  private fun closeLocalShell() {
+    try { localInput?.close() } catch (_: Exception) {
+    }
+    localInput = null
+    try { localProcess?.destroy() } catch (_: Exception) {
+    }
+    localProcess = null
+  }
+
+  private fun disconnectInternal() {
+    try { sshInput?.close() } catch (_: Exception) {
+    }
+    sshInput = null
+    try { sshChannel?.disconnect() } catch (_: Exception) {
+    }
+    sshChannel = null
+    try { sshSession?.disconnect() } catch (_: Exception) {
+    }
+    sshSession = null
+  }
+  private fun runTermuxOnThread(command: String, timeoutMs: Int, promise: Promise) {
+    try {
+      val ctx = context
+      val installed = try {
+        ctx.packageManager.getPackageInfo("com.termux", 0)
+        true
+      } catch (_: Exception) {
+        false
+      }
+      if (!installed) {
+        promise.reject("E_TERMUX_NOT_FOUND", "未安装 Termux（com.termux）", null)
+        return
+      }
+      ensureTermuxReceiver(ctx)
+      val reqId = "t${System.currentTimeMillis()}${(0..999).random()}"
+      val timeout = if (timeoutMs in 1000..120000) timeoutMs else 30000
+      val resultIntent = Intent("echox.termux.RESULT")
+        .setPackage(ctx.packageName)
+        .putExtra("echox_req_id", reqId)
+      val pendingIntent = PendingIntent.getBroadcast(
+        ctx,
+        reqId.hashCode(),
+        resultIntent,
+        PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_MUTABLE
+      )
+      termuxPending[reqId] = promise
+      mainHandler.postDelayed({
+        val pending = termuxPending.remove(reqId)
+        if (pending != null) {
+          pending.reject("E_TERMUX_TIMEOUT", "Termux 执行超时（检查 Termux 是否已开启 allow-external-apps，或命令是否卡在等待输入）", null)
+        }
+      }, timeout.toLong())
+      val intent = Intent().apply {
+        setClassName("com.termux", "com.termux.app.RunCommandService")
+        action = "com.termux.RUN_COMMAND"
+        putExtra("com.termux.RUN_COMMAND_PATH", "/data/data/com.termux/files/usr/bin/bash")
+        putExtra("com.termux.RUN_COMMAND_ARGUMENTS", arrayOf("-lc", command))
+        putExtra("com.termux.RUN_COMMAND_WORKDIR", "/data/data/com.termux/files/home")
+        putExtra("com.termux.RUN_COMMAND_BACKGROUND", false)
+        putExtra("com.termux.RUN_COMMAND_SESSION_ACTION", "0")
+        putExtra("com.termux.RUN_COMMAND_PENDING_INTENT", pendingIntent)
+        putExtra("com.termux.RUN_COMMAND_COMMAND_LABEL", "Echox")
+      }
+      try {
+        ctx.startService(intent)
+      } catch (e: Exception) {
+        termuxPending.remove(reqId)
+        promise.reject("E_TERMUX_START", "无法调用 Termux：${e.message ?: "请安装 Termux 并在 ~/.termux/termux.properties 设置 allow-external-apps=true"}", e)
+      }
+    } catch (e: Exception) {
+      promise.reject("E_TERMUX_RUN", e.message ?: "调用 Termux 失败", e)
+    }
+  }
+
+}

@@ -3,7 +3,7 @@ import { BottomTabBarProps, createBottomTabNavigator } from '@react-navigation/b
 import { DefaultTheme, NavigationContainer, NavigatorScreenParams } from '@react-navigation/native';
 import { createNativeStackNavigator } from '@react-navigation/native-stack';
 import React, { useEffect, useRef } from 'react';
-import { Animated, StyleSheet, Text, View } from 'react-native';
+import { Animated, Platform, StyleSheet, Text, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { Goods, NoticeItem } from './lib/api';
@@ -21,6 +21,15 @@ import { DMScreen } from '../forum/screens/DMScreen';
 import { GiftPickerScreen } from '../forum/screens/GiftPickerScreen';
 import { GiftScreen } from '../forum/screens/GiftScreen';
 import { DownloadsScreen } from '../source/screens/market/DownloadsScreen';
+import { ToolsScreen } from '../tools/screens/ToolsScreen';
+import { AgentScreen } from '../agent/screens/AgentScreen';
+import { AgentSettingsScreen } from '../agent/screens/AgentSettingsScreen';
+import { AgentSkillsScreen } from '../agent/screens/AgentSkillsScreen';
+import { AgentFileScreen } from '../agent/screens/AgentFileScreen';
+import { DownloadSettingsScreen } from './screens/system/DownloadSettingsScreen';
+import { SshScreen } from '../tools/ssh/SshScreen';
+import { SshTerminalScreen } from '../tools/ssh/SshTerminalScreen';
+import { LocalTerminalScreen } from '../tools/ssh/LocalTerminalScreen';
 import { EditProfileScreen } from './screens/account/EditProfileScreen';
 import { FavoritesScreen } from '../source/screens/market/FavoritesScreen';
 import { FeedbackScreen } from './screens/support/FeedbackScreen';
@@ -112,11 +121,20 @@ export type RootStackParamList = {
   ForumSearch: undefined;
   ForumMyTopics: { tab?: 'posts' | 'favorites' | 'replies' | 'following' | 'fans' } | undefined;
   ForumDynamics: undefined;
+  DownloadSettings: undefined;
+  AgentSettings: undefined;
+  AgentSkills: undefined;
+  AgentFile: { path: string };
+  Ssh: undefined;
+  SshTerminal: { hostId: string };
+  LocalTerminal: undefined;
 };
 
 export type TabParamList = {
   Home: undefined;
+  Tools: undefined;
   Publish: undefined;
+  Agent: undefined;
   Profile: undefined;
 };
 
@@ -125,7 +143,9 @@ const Tab = createBottomTabNavigator<TabParamList>();
 
 const tabMeta: Record<keyof TabParamList, { label: string; icon: keyof typeof Ionicons.glyphMap; active: keyof typeof Ionicons.glyphMap }> = {
   Home: { label: '主页', icon: 'home-outline', active: 'home' },
+  Tools: { label: '工具', icon: 'construct-outline', active: 'construct' },
   Publish: { label: '发布', icon: 'add', active: 'add' },
+  Agent: { label: 'Agent', icon: 'sparkles-outline', active: 'sparkles' },
   Profile: { label: '我的', icon: 'person-outline', active: 'person' },
 };
 
@@ -162,7 +182,8 @@ function TabBar({ state, navigation }: BottomTabBarProps) {
   const homeMode = useHomeMode();
   // 社区（论坛）模式使用论坛自己的胶囊底栏，隐藏外层底栏
   if (homeMode === 'community') return null;
-  const order: (keyof TabParamList)[] = ['Home', 'Publish', 'Profile'];
+  // 主页 | 工具 | 发布(+) | Agent | 我的 —— 以发布按钮为对称；Web 端 Agent 位置留空不显示
+  const order: (keyof TabParamList)[] = ['Home', 'Tools', 'Publish', 'Agent', 'Profile'];
 
   const go = (name: keyof TabParamList, routeIndex: number, focused: boolean) => {
     const event = navigation.emit({ type: 'tabPress', target: state.routes[routeIndex]?.key, canPreventDefault: true });
@@ -189,6 +210,11 @@ function TabBar({ state, navigation }: BottomTabBarProps) {
           const routeIndex = state.routes.findIndex((route) => route.name === name);
           const focused = state.index === routeIndex;
           const meta = tabMeta[name];
+
+          if (name === 'Agent' && Platform.OS === 'web') {
+            // 占位保持底栏对称（+ 仍在正中）；Web 端不提供 Agent
+            return <View key={name} style={styles.tabItem} />;
+          }
 
           if (name === 'Publish') {
             return (
@@ -245,7 +271,9 @@ function Tabs() {
       }}
     >
       <Tab.Screen name="Home" component={HomeScreen} />
+      <Tab.Screen name="Tools" component={ToolsScreen} />
       <Tab.Screen name="Publish" component={PublishScreen} />
+      <Tab.Screen name="Agent" component={AgentScreen} />
       <Tab.Screen name="Profile" component={ProfileScreen} />
     </Tab.Navigator>
   );
@@ -320,6 +348,13 @@ export function AppNavigator() {
         <Stack.Screen name="ForumSearch" component={ForumSearchScreen} />
         <Stack.Screen name="ForumMyTopics" component={ForumMyTopicsScreen} />
         <Stack.Screen name="ForumDynamics" component={ForumDynamicsScreen} />
+        <Stack.Screen name="DownloadSettings" component={DownloadSettingsScreen} />
+        <Stack.Screen name="AgentSettings" component={AgentSettingsScreen} />
+        <Stack.Screen name="AgentSkills" component={AgentSkillsScreen} />
+        <Stack.Screen name="AgentFile" component={AgentFileScreen} />
+        <Stack.Screen name="Ssh" component={SshScreen} />
+        <Stack.Screen name="SshTerminal" component={SshTerminalScreen} />
+        <Stack.Screen name="LocalTerminal" component={LocalTerminalScreen} />
       </Stack.Navigator>
     </NavigationContainer>
   );

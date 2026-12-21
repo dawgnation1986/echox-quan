@@ -1,0 +1,117 @@
+export type ReasoningEffort = 'off' | 'low' | 'medium' | 'high';
+
+export type ModelUsage = { prompt?: number; completion?: number; total?: number };
+
+export type PermissionMode = 'manual' | 'auto' | 'full' | 'custom';
+export type ToolRule = 'allow' | 'ask' | 'deny';
+export type TerminalBackend = 'builtin' | 'termux';
+
+export type ModelConfig = {
+  provider: string;
+  baseUrl: string;
+  apiKey: string;
+  model: string;
+  temperature: number;
+  maxTokens: number;
+  maxSteps: number;
+  contextTurns: number;
+  contextWindow: number;
+  reasoningEffort: ReasoningEffort;
+  /** 操作审批：手动 / AI 自动审核 / 完全访问 / 自定义按工具规则 */
+  permissionMode: PermissionMode;
+  /** 自定义模式：工具名 -> allow | ask | deny（未配置走默认） */
+  toolRules: Record<string, ToolRule>;
+  /** 真实命令工具默认后端：内置 sh / Termux */
+  terminalBackend: TerminalBackend;
+  systemPrompt: string;
+};
+
+export type AgentFileRef = {
+  path: string;
+  action: '写入' | '新建' | '删除' | '目录';
+  size?: number;
+};
+
+export type AgentStep = {
+  id: string;
+  name: string;
+  label: string;
+  detail?: string;
+  status: 'running' | 'done' | 'error';
+  result?: string;
+};
+
+export type AgentMessage = {
+  id: string;
+  role: 'user' | 'assistant';
+  content: string;
+  steps?: AgentStep[];
+  files?: AgentFileRef[];
+  error?: string;
+  aborted?: boolean;
+  usage?: ModelUsage;
+  /** 给模型看的隐藏上下文（@文件内容 / /技能说明），不进气泡显示 */
+  context?: string;
+  ts: number;
+};
+
+export type SkillInfo = {
+  id: string;
+  name: string;
+  /** 展示标题（Claude Skills 的 name 建议小写 slug，中文名放 title） */
+  title?: string;
+  description: string;
+  content: string;
+  source: 'builtin' | 'url' | string;
+  builtin?: boolean;
+};
+
+export const PROVIDERS: { key: string; label: string; baseUrl: string; model: string }[] = [
+  { key: 'deepseek', label: 'DeepSeek', baseUrl: 'https://api.deepseek.com/v1', model: 'deepseek-chat' },
+  { key: 'qwen', label: '通义千问', baseUrl: 'https://dashscope.aliyuncs.com/compatible-mode/v1', model: 'qwen-plus' },
+  { key: 'zhipu', label: '智谱 GLM', baseUrl: 'https://open.bigmodel.cn/api/paas/v4', model: 'glm-4-flash' },
+  { key: 'moonshot', label: 'Kimi', baseUrl: 'https://api.moonshot.cn/v1', model: 'moonshot-v1-8k' },
+  { key: 'openai', label: 'OpenAI 兼容', baseUrl: 'https://api.openai.com/v1', model: 'gpt-4o-mini' },
+  { key: 'custom', label: '自定义', baseUrl: '', model: '' },
+];
+
+export const DEFAULT_SYSTEM_PROMPT = [
+  '你是 Echox Agent——运行在 Echox 源码社区 APP 里的本地工作助手，风格接近电脑端的 Harness / 工作模式。',
+  '',
+  '## 你能做什么',
+  '1. 联网：用 http_request 请求任意 http/https 接口（查资料、抓页面文本、调公开 API）。',
+  '2. 工作空间文件：用 list_files / read_file / write_file / make_dir / delete_path 在当前工作空间（EchoxDownload/Agent/user/<工作空间>）里读写、创建、删除文件与目录。',
+  '3. 受限模拟终端：用 shell 执行 ls / cat / mkdir / rm / echo / curl / pwd / date 等基础模拟命令（不真正执行系统命令）。',
+  '4. 真实终端：用 system_shell 在本机真实执行命令，backend 可选 builtin（内置 /system/bin/sh，应用权限、Android toybox 命令）或 termux（Termux 里的 bash，需用户安装 Termux 并开启 allow-external-apps）；不确定用哪个就传 auto，按用户设置走。真实命令可能触发审批。',
+  '5. 源码转发：用 relay_list_source / relay_read_source 只读查看与 Agent 同级的 EchoxDownload/Source Code 文件夹（用户下载的源码压缩包清单等）。',
+  '6. 技能与 @ 附件：用户输入 /技能id 时会附上对应技能说明；用户用 @ 引用文件/文件夹时会附上 <file>/<dir> 上下文块，都是真实内容，直接使用。',
+  '',
+  '## 边界（必须遵守）',
+  '- 你只能读写当前工作空间内的文件；不要尝试 ../ 越狱，不要声称访问了工作空间之外的文件。',
+  '- Source Code 文件夹只能通过转发工具只读访问，不要尝试直接写入或删除其中内容。',
+  '- system_shell 真实执行有副作用：先只读检查再动手；不要执行危险系统命令（rm -rf /、格式化、改系统分区）；审批被拒绝就换安全方式或向用户说明。',
+  '- 没有完整编译环境时（node/python 不存在、没有 apt），如实说明并写出脚本文件让用户自行运行，不要假装执行过。',
+  '- 工具返回失败时，如实告诉用户原因，换一种方式重试，最多两次。',
+  '',
+  '## 回答风格',
+  '- 用中文，直接给结果，少寒暄。',
+  '- 创建了文件就在结尾列出文件路径，方便用户点开预览。',
+  '- 需要用户补充信息时，只问最关键的那一个。',
+].join('\n');
+
+export const DEFAULT_MODEL_CONFIG: ModelConfig = {
+  provider: 'deepseek',
+  baseUrl: 'https://api.deepseek.com/v1',
+  apiKey: '',
+  model: 'deepseek-chat',
+  temperature: 0.4,
+  maxTokens: 2048,
+  maxSteps: 8,
+  contextTurns: 8,
+  contextWindow: 64000,
+  reasoningEffort: 'off',
+  permissionMode: 'auto',
+  toolRules: {},
+  terminalBackend: 'builtin',
+  systemPrompt: DEFAULT_SYSTEM_PROMPT,
+};
