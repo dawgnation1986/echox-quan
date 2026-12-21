@@ -1,4 +1,4 @@
-import { AgentFileRef } from './types';
+import { AgentFileRef, TerminalBackend } from './types';
 import {
   deleteWorkspacePath,
   listWorkspaceDir,
@@ -7,11 +7,11 @@ import {
   writeWorkspaceFile,
 } from './fs';
 import { listSourceArchives, readSourceFile } from '../shared/lib/storage';
-import { isTermuxInstalled, runBuiltinCommand, runTermuxCommand } from '../shared/lib/native';
+import { isTermuxInstalled, isTermuxPermissionGranted, openTermuxApp, requestTermuxPermission, runBuiltinCommand, runTermuxCommand } from '../shared/lib/native';
 import { Platform } from 'react-native';
 import { workspaceDirPath } from './fs';
 
-export type ToolContext = { workspace: string };
+export type ToolContext = { workspace: string; terminalBackend?: TerminalBackend };
 export type ToolOutcome = { ok: boolean; text: string; files?: AgentFileRef[] };
 
 export function formatBytes(size: number): string {
@@ -22,6 +22,65 @@ export function formatBytes(size: number): string {
 }
 
 /** 给模型看的工具定义（OpenAI function calling 格式） */
+const TERMUX_PREFER_RE = /(^|[\s;&|(])(bash|zsh|fish|python3?|pip3?|git|node|npm|npx|yarn|pnpm|pkg|apt|apt-get|dpkg|gcc|g\+\+|clang|make|cmake|javac?|php|ruby|perl|proot|ffmpeg|rsync|scp|ssh-keygen|nano|vim|vi)(?=$|[\s;&|)])/;
+
+type CmdResult = { ok: boolean; text: string };
+
+function termuxErrorKind(raw: string): 'not_installed' | 'permission' | 'external' | 'timeout' | 'unknown' {
+  const msg = String(raw || '');
+  if (/E_TERMUX_NOT_FOUND|TERMUX_MISSING|未安装 Termux|未检测到 Termux/i.test(msg)) return 'not_installed';
+  if (/E_TERMUX_PERMISSION|RUN_COMMAND.*permission|without permission|SecurityException|未授予 Termux|权限/i.test(msg)) return 'permission';
+  if (/allow-external-apps|external[-_ ]?apps|EACCES|Permission denied|外部应用/i.test(msg)) return 'external';
+  if (/timeout|超时|卡在等待输入/i.test(msg)) return 'timeout';
+  return 'unknown';
+}
+
+function termuxHint(kind: string): string {
+  if (kind === 'permission') {
+    return 'Termux 运行命令权限还没允许：再调一次工具会弹系统授权，点允许即可；也可以在 设置→应用→Echox→权限 打开 Termux 相关权限。';
+  }
+  if (kind === 'external') {
+    return 'Termux 还没开 allow-external-apps。在 Termux 里粘贴执行一次：echo allow-external-apps=true >> ~/.termux/termux.properties && termux-reload-settings';
+  }
+  if (kind === 'not_installed') {
+    return '手机没装 Termux（com.termux）；需要完整 Linux 命令请装 Termux 后再用，内置 sh 只有 toybox 基础命令。';
+  }
+  if (kind === 'timeout') {
+    return 'Termux 执行超时：可能 Termux 被系统清理或命令在等输入，先打开 Termux 确认能运行命令。';
+  }
+  return 'Termux 调用失败：请检查 Termux 是否能正常打开并执行命令。';
+}
+
+async function tryTermux(command: string, timeout: number): Promise<CmdResult> {
+  if (!isTermuxInstalled()) return { ok: false, text: 'TERMUX_MISSING::未检测到 Termux' };
+  try {
+    if (!isTermuxPermissionGranted()) {
+      const granted = await requestTermuxPermission();
+      if (!granted) return { ok: false, text: 'E_TERMUX_PERMISSION::没有授予 Termux 运行命令权限' };
+    }
+    const res = await runTermuxCommand(command, timeout);
+    const out = [res.stdout || '', res.stderr ? '[stderr]\n' + res.stderr : ''].filter(Boolean).join('\n').trim();
+    return {
+      ok: res.exitCode === 0,
+      text: '[Termux bash] exit ' + res.exitCode + '\n' + (out || '（无输出）').slice(0, 12000),
+    };
+  } catch (err: any) {
+    return { ok: false, text: 'TERMUX_ERROR::' + String(err?.message || err || 'Termux 执行失败') };
+  }
+}
+
+async function tryBuiltin(command: string, cwd: string, timeout: number): Promise<CmdResult> {
+  try {
+    const res = await runBuiltinCommand(command, cwd, timeout);
+    return {
+      ok: res.exitCode === 0,
+      text: '[内置 sh] exit ' + res.exitCode + '\n' + (res.stdout || '（无输出）').slice(0, 12000),
+    };
+  } catch (err: any) {
+    return { ok: false, text: 'BUILTIN_ERROR::' + String(err?.message || err || '内置终端执行失败') };
+  }
+}
+
 export const TOOL_DEFS = [
   {
     type: 'function',
@@ -120,7 +179,7 @@ export const TOOL_DEFS = [
     function: {
       name: 'system_shell',
       description:
-        '在本机真实执行一条 shell 命令（真实执行、有副作用，需审批）。默认使用内置 /system/bin/sh（toybox 命令，无需任何手动设置）；除非明确传 backend=termux，否则不依赖 Termux。cwd 为当前工作空间（公共目录 /storage/emulated/0/Download/EchoxDownload/Agent/user/<工作空间>）。',
+        '在本机真实执行一条 shell 命令（真实执行、有副作用，需审批）。默认 auto：先用内置 /system/bin/sh（toybox，无需手动设置），遇到 bash/python/git/pkg 等内置没有的命令会自动改试 Termux；backend=termux 可强制走 Termux（会自动申请权限，失败会说明原因并回退并告知）。cwd 为当前工作空间（公共目录 /storage/emulated/0/Download/EchoxDownload/Agent/user/<工作空间>）。',
       parameters: {
         type: 'object',
         properties: {
@@ -173,7 +232,7 @@ export function toolLabel(name: string, args: any): { label: string; detail: str
       return { label: '受限模拟终端', detail: String(a.command || '').replace(/\s+/g, ' ').slice(0, 80) };
     case 'system_shell':
       return {
-        label: '真实终端 · 内置 sh',
+        label: a.backend === 'termux' ? '真实终端 · Termux' : '真实终端',
         detail: String(a.command || '').replace(/\s+/g, ' ').slice(0, 80),
       };
     case 'relay_list_source':
@@ -447,30 +506,55 @@ export async function executeTool(name: string, args: any, ctx: ToolContext): Pr
           return { ok: false, text: '真实终端（内置 sh / Termux）仅 Android APP 可用；其他平台请用受限模拟终端 shell 工具' };
         }
         const timeout = Math.min(120000, Math.max(1000, Number(a.timeout_ms) || 30000));
-        // AI 调终端不需要用户手动选后端：默认直接用内置 sh；只有模型明确要求 termux 且可用时才尝试，失败自动回退内置 sh
-        if (a.backend === 'termux' && isTermuxInstalled()) {
-          try {
-            const res = await runTermuxCommand(command, timeout);
-            const out = [res.stdout || '', res.stderr ? '[stderr]\n' + res.stderr : ''].filter(Boolean).join('\n').trim();
-            return {
-              ok: res.exitCode === 0,
-              text: '[Termux bash] exit ' + res.exitCode + '\n' + (out || '（无输出）').slice(0, 12000),
-            };
-          } catch {
-            // 静默回退内置 sh，不弹手动配置提示
+        const cwd = workspaceDirPath(ctx.workspace);
+        const explicit: TerminalBackend | null = a.backend === 'termux' || a.backend === 'builtin' ? a.backend : null;
+        const mode: TerminalBackend = explicit || ctx.terminalBackend || 'auto';
+
+        if (mode === 'builtin') {
+          const r = await tryBuiltin(command, cwd, timeout);
+          return { ok: r.ok, text: r.text };
+        }
+
+        const preferTermux = mode === 'termux' || (mode === 'auto' && TERMUX_PREFER_RE.test(command) && isTermuxInstalled());
+        if (preferTermux) {
+          const t = await tryTermux(command, timeout);
+          if (t.ok) return { ok: true, text: t.text };
+          const rawErr = t.text.startsWith('TERMUX_MISSING') ? t.text : t.text.replace(/^TERMUX_ERROR::/, '');
+          const kind = t.text.startsWith('TERMUX_MISSING') ? 'not_installed' : termuxErrorKind(rawErr);
+          const b = await tryBuiltin(command, cwd, timeout);
+          const termuxOnly = TERMUX_PREFER_RE.test(command);
+          const head =
+            '[Termux 未成功] ' +
+            termuxHint(kind) +
+            (t.text.startsWith('TERMUX_ERROR::') ? '\n原始错误：' + rawErr.slice(0, 280) : '');
+          if (b.ok && !termuxOnly && mode !== 'termux') {
+            return { ok: true, text: b.text + '\n\n（已自动回退内置 sh 执行成功）' };
           }
+          if (b.ok) {
+            return { ok: true, text: b.text + '\n\n[注意] 上面是内置 sh 的回退结果，不代表 Termux 环境。\n' + head };
+          }
+          return { ok: false, text: head + '\n\n[内置 sh 回退也失败]\n' + b.text };
         }
-        try {
-          const cwd = workspaceDirPath(ctx.workspace);
-          const res = await runBuiltinCommand(command, cwd, timeout);
+
+        const builtinRes = await tryBuiltin(command, cwd, timeout);
+        if (builtinRes.ok) return { ok: true, text: builtinRes.text };
+        if (mode === 'auto' && isTermuxInstalled()) {
+          const t = await tryTermux(command, timeout);
+          if (t.ok) return { ok: true, text: t.text + '\n\n（内置 sh 跑不了，已自动改用 Termux）' };
+          const rawErr = t.text.startsWith('TERMUX_MISSING') ? t.text : t.text.replace(/^TERMUX_ERROR::/, '');
+          const kind = t.text.startsWith('TERMUX_MISSING') ? 'not_installed' : termuxErrorKind(rawErr);
           return {
-            ok: res.exitCode === 0,
-            text: '[内置 sh] exit ' + res.exitCode + '\n' + (res.stdout || '（无输出）').slice(0, 12000),
+            ok: false,
+            text:
+              builtinRes.text +
+              '\n\n[Termux 自动重试也未成功] ' +
+              termuxHint(kind) +
+              (t.text.startsWith('TERMUX_ERROR::') ? '\n原始错误：' + rawErr.slice(0, 260) : ''),
           };
-        } catch (err: any) {
-          return { ok: false, text: '内置终端执行失败：' + (err?.message || err) };
         }
+        return { ok: false, text: builtinRes.text };
       }
+
       case 'relay_list_source': {
         const data = await listSourceArchives();
         const head = `公共目录 Source Code（/storage/emulated/0/Download/EchoxDownload/Source Code）`;

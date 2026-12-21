@@ -493,6 +493,59 @@ class EchoxNativeModule : Module() {
       }.start()
     }
 
+    Function("hasTermuxPermission") {
+      try {
+        Build.VERSION.SDK_INT < Build.VERSION_CODES.M ||
+          ContextCompat.checkSelfPermission(context, TERMUX_PERMISSION) == PackageManager.PERMISSION_GRANTED
+      } catch (_: Exception) {
+        false
+      }
+    }
+
+    AsyncFunction("requestTermuxPermission") { promise: Promise ->
+      try {
+        val ctx = context
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.M || termuxPermissionGranted(ctx)) {
+          promise.resolve(true)
+          return@AsyncFunction
+        }
+        val activity = appContext.currentActivity
+        if (activity == null) {
+          promise.reject("E_TERMUX_PERM_ACTIVITY", "当前没有可用界面，无法弹出 Termux 权限申请", null)
+          return@AsyncFunction
+        }
+        mainHandler.post {
+          try {
+            ActivityCompat.requestPermissions(activity, arrayOf(TERMUX_PERMISSION), 4202)
+          } catch (_: Exception) {
+          }
+        }
+        Thread {
+          val deadline = System.currentTimeMillis() + 30000
+          var waited = 0L
+          while (System.currentTimeMillis() < deadline) {
+            if (termuxPermissionGranted(ctx)) {
+              promise.resolve(true)
+              return@Thread
+            }
+            if (waited > 900) {
+              try {
+                if (ActivityCompat.shouldShowRequestPermissionRationale(activity, TERMUX_PERMISSION)) {
+                  promise.resolve(false)
+                  return@Thread
+                }
+              } catch (_: Exception) {
+              }
+            }
+            try { Thread.sleep(300); waited += 300 } catch (_: InterruptedException) { break }
+          }
+          promise.resolve(false)
+        }.start()
+      } catch (e: Exception) {
+        promise.reject("E_TERMUX_PERM", e.message ?: "申请 Termux 权限失败", e)
+      }
+    }
+
     Function("hasPublicStorageAccess") {
       try {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
@@ -614,6 +667,10 @@ class EchoxNativeModule : Module() {
         promise.reject("E_TERMUX_NOT_FOUND", "未安装 Termux（com.termux）", null)
         return
       }
+      if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M && !termuxPermissionGranted(ctx)) {
+        promise.reject("E_TERMUX_PERMISSION", "未授予 Termux 运行命令权限（com.termux.permission.RUN_COMMAND）", null)
+        return
+      }
       ensureTermuxReceiver(ctx)
       val reqId = "t${System.currentTimeMillis()}${(0..999).random()}"
       val timeout = if (timeoutMs in 1000..120000) timeoutMs else 30000
@@ -648,11 +705,25 @@ class EchoxNativeModule : Module() {
         ctx.startService(intent)
       } catch (e: Exception) {
         termuxPending.remove(reqId)
-        promise.reject("E_TERMUX_START", "无法调用 Termux：${e.message ?: "请安装 Termux 并在 ~/.termux/termux.properties 设置 allow-external-apps=true"}", e)
+        val msg = e.message ?: ""
+        if (e is SecurityException || msg.contains("permission", ignoreCase = true) && msg.contains("RUN_COMMAND", ignoreCase = true)) {
+          promise.reject("E_TERMUX_PERMISSION", "未授予 Termux 运行命令权限（请在系统弹窗点允许）", e)
+        } else {
+          promise.reject("E_TERMUX_START", "无法调用 Termux：$msg", e)
+        }
       }
     } catch (e: Exception) {
       promise.reject("E_TERMUX_RUN", e.message ?: "调用 Termux 失败", e)
     }
   }
 
+
+  private fun termuxPermissionGranted(ctx: Context): Boolean {
+    return Build.VERSION.SDK_INT < Build.VERSION_CODES.M ||
+      ContextCompat.checkSelfPermission(ctx, TERMUX_PERMISSION) == PackageManager.PERMISSION_GRANTED
+  }
+
+  companion object {
+    private const val TERMUX_PERMISSION = "com.termux.permission.RUN_COMMAND"
+  }
 }

@@ -329,7 +329,7 @@ export function AgentSettingsScreen() {
             <Text style={[styles.cardHint, { color: t.faint }]}>自动，无需手动设置</Text>
           </View>
           <Text style={[styles.desc, { color: t.muted }]}>
-            Agent 调 system_shell 时默认直接用内置 /system/bin/sh（应用权限，开箱即用），不需要选后端；只有在「本地终端」页手动切到 Termux 时才会尝试 Termux，失败会自动回退内置 sh。
+            Agent 调 system_shell 默认自动：内置 /system/bin/sh 优先，遇到 python / git / bash 等内置没有的命令会自动改试 Termux（首次自动弹系统权限申请）；也可以在对话底部「终端」胶囊里强制切 自动 / 内置 / Termux，失败会给出原因与回退结果。
           </Text>
           <Press onPress={() => navigation.navigate('LocalTerminal')} hitSlop={4} style={{ marginTop: 10 }}>
             <Text style={{ color: t.accent, fontSize: 12, fontWeight: '700' }}>打开本地终端</Text>

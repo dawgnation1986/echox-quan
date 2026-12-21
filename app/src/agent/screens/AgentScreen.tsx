@@ -1,4 +1,5 @@
 import { Ionicons } from '@expo/vector-icons';
+import * as Clipboard from 'expo-clipboard';
 import { StatusBar } from 'expo-status-bar';
 import { useFocusEffect, useNavigation } from '@react-navigation/native';
 import { NativeStackNavigationProp } from '@react-navigation/native-stack';
@@ -23,9 +24,10 @@ import { Press, useToast } from '../../shared/components/ui';
 import { RootStackParamList } from '../../shared/navigation';
 import { timeAgo } from '../../shared/lib/utils';
 import { hasPublicAccess, initStorage, PUBLIC_ROOT_PATH, requestPublicAccess } from '../../shared/lib/storage';
+import { isTermuxInstalled, isTermuxPermissionGranted, openTermuxApp, requestTermuxPermission } from '../../shared/lib/native';
 import { useTheme } from '../../shared/theme/theme-mode';
 import { colors } from '../../shared/theme/theme';
-import { AgentMessage, AgentStep, PermissionMode, ReasoningEffort, SkillInfo } from '../types';
+import { AgentMessage, AgentStep, PermissionMode, ReasoningEffort, SkillInfo, TerminalBackend } from '../types';
 import {
   AgentThread,
   loadThreads,
@@ -59,6 +61,12 @@ const EFFORT_DESC: Record<ReasoningEffort, string> = { off: '不传 reasoning_ef
 const PERM_LABEL: Record<PermissionMode, string> = { manual: '手动', auto: '自动', full: '完全', custom: '自定义' };
 const PERM_DESC: Record<PermissionMode, string> = { manual: '每个工具调用都先弹窗问你', auto: '只读直接放行，写入/命令先由 AI 审核', full: '全部自动放行，不再询问', custom: '按工具规则逐个设置（去设置页配）' };
 const CONTEXT_SIZES = [8000, 16000, 32000, 64000, 128000];
+const TERMINAL_LABEL: Record<TerminalBackend, string> = { auto: '自动', builtin: '内置', termux: 'Termux' };
+const TERMINAL_OPTIONS = [
+  { key: 'auto' as const, label: '自动（推荐）', desc: '先用内置 sh，遇到 python/git/bash/pkg 等内置没有的命令自动改试 Termux' },
+  { key: 'builtin' as const, label: '内置 sh', desc: '只用 /system/bin/sh（toybox 基础命令），不依赖 Termux' },
+  { key: 'termux' as const, label: 'Termux', desc: '强制走 Termux bash（完整 Linux）；失败会说明原因并回退内置 sh' },
+];
 
 function nowId(prefix: string): string {
   return `${prefix}${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`;
@@ -111,7 +119,7 @@ function AgentWorkbench() {
   const approvalResolveRef = useRef<((allow: boolean) => void) | null>(null);
   const [storageState, setStorageState] = useState<'checking' | 'need' | 'ready'>('checking');
   const [drawerOpen, setDrawerOpen] = useState(false);
-  const [sheet, setSheet] = useState<'' | 'permission' | 'effort' | 'memory'>('');
+  const [sheet, setSheet] = useState<'' | 'permission' | 'effort' | 'memory' | 'terminal'>('');
 
   const scrollRef = useRef<ScrollView>(null);
   const abortRef = useRef<(() => void) | null>(null);
@@ -119,6 +127,7 @@ function AgentWorkbench() {
   const configured = modelReady(config);
   const permissionMode = config.permissionMode || 'auto';
   const effort = config.reasoningEffort || 'off';
+  const terminalMode: TerminalBackend = config.terminalBackend || 'auto';
 
   useFocusEffect(
     useCallback(() => {
@@ -881,6 +890,10 @@ function AgentWorkbench() {
             <Ionicons name="bulb-outline" size={12} color={effort === 'off' ? t.muted : t.accent} />
             <Text style={[styles.pillText, { color: effort === 'off' ? t.text : t.accent }]}>思考 {EFFORT_LABEL[effort]}</Text>
           </Press>
+          <Press onPress={() => setSheet('terminal')} hitSlop={4} style={[styles.pill, { backgroundColor: terminalMode === 'termux' ? t.accentSoft : t.sunken }]}>
+            <Ionicons name="terminal-outline" size={12} color={t.accent} />
+            <Text style={[styles.pillText, { color: t.text }]}>终端 {TERMINAL_LABEL[terminalMode]}</Text>
+          </Press>
           <Press onPress={openWorkspaceSheet} hitSlop={4} style={[styles.pill, { backgroundColor: t.sunken }]}>
             <Ionicons name="folder-outline" size={12} color={t.accent} />
             <Text style={[styles.pillText, { color: t.text }]}>工作区 {workspace}</Text>
@@ -1193,6 +1206,66 @@ function AgentWorkbench() {
                     </Press>
                   );
                 })}
+              </>
+            ) : null}
+            {sheet === 'terminal' ? (
+              <>
+                <Text style={[styles.sheetTitleNew, { color: t.text }]}>终端</Text>
+                <Text style={[styles.sheetSubNew, { color: t.faint }]}>
+                  Termux：{isTermuxInstalled() ? (isTermuxPermissionGranted() ? '已安装 · 权限已授予' : '已安装 · 首次使用会弹系统授权') : '未安装（只能用内置 sh）'}
+                </Text>
+                {TERMINAL_OPTIONS.map((item) => {
+                  const active = terminalMode === item.key;
+                  return (
+                    <Press
+                      key={item.key}
+                      onPress={() => {
+                        saveSetting({ terminalBackend: item.key });
+                        setSheet('');
+                        if (item.key === 'termux' && isTermuxInstalled() && !isTermuxPermissionGranted()) {
+                          requestTermuxPermission()
+                            .then((granted) => toast.show(granted ? '已允许 Termux 运行命令' : '未授予 Termux 权限，下次调用会再申请'))
+                            .catch(() => undefined);
+                        }
+                      }}
+                      hitSlop={3}
+                      style={[styles.sheetOpt, { borderColor: active ? t.accent : t.line, backgroundColor: active ? t.accentSoft : t.bg }]}
+                    >
+                      <View style={{ flex: 1 }}>
+                        <Text style={[styles.sheetOptTitle, { color: active ? t.accent : t.text }]}>{item.label}</Text>
+                        <Text style={[styles.sheetOptDesc, { color: t.muted }]}>{item.desc}</Text>
+                      </View>
+                      <View style={styles.sheetOptCheck}>
+                        {active ? <Ionicons name="checkmark-circle" size={19} color={t.accent} /> : null}
+                      </View>
+                    </Press>
+                  );
+                })}
+                <View style={styles.sheetActions}>
+                  <Press
+                    onPress={() => {
+                      setSheet('');
+                      openTermuxApp().catch(() => undefined);
+                    }}
+                    hitSlop={4}
+                    style={[styles.sheetActionBtn, { backgroundColor: t.sunken }]}
+                  >
+                    <Ionicons name="open-outline" size={15} color={t.accent} />
+                    <Text style={[styles.sheetActionText, { color: t.text }]}>打开 Termux</Text>
+                  </Press>
+                  <Press
+                    onPress={() => {
+                      Clipboard.setStringAsync('echo allow-external-apps=true >> ~/.termux/termux.properties && termux-reload-settings')
+                        .then(() => toast.show('已复制修复命令，打开 Termux 粘贴执行一次'))
+                        .catch(() => undefined);
+                    }}
+                    hitSlop={4}
+                    style={[styles.sheetActionBtn, { backgroundColor: t.sunken }]}
+                  >
+                    <Ionicons name="copy-outline" size={15} color={t.accent} />
+                    <Text style={[styles.sheetActionText, { color: t.text }]}>复制修复命令</Text>
+                  </Press>
+                </View>
               </>
             ) : null}
             {sheet === 'memory' ? (

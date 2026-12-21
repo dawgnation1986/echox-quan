@@ -48,6 +48,8 @@ type EchoxNativeModule = {
   openTermux(): Promise<boolean>;
   runTermuxCommand(command: string, timeoutMs: number): Promise<{ stdout: string; stderr: string; exitCode: number }>;
   runBuiltinCommand(command: string, cwd: string, timeoutMs: number): Promise<{ stdout: string; exitCode: number; timedOut?: boolean }>;
+  hasTermuxPermission(): boolean;
+  requestTermuxPermission(): Promise<boolean>;
   hasPublicStorageAccess(): boolean;
   requestPublicStorageAccess(): Promise<boolean>;
   ensurePublicDirs(): Promise<{ ok: boolean; root: string; readable: boolean; writable: boolean }>;
@@ -161,6 +163,21 @@ export function isTermuxInstalled(): boolean {
 export async function openTermuxApp(): Promise<void> {
   if (!nativeModule) throw new Error('当前安装包不含原生模块');
   await nativeModule.openTermux();
+}
+
+/** 是否已有 Termux RUN_COMMAND 权限（安装 Termux 后首次调用会弹系统授权） */
+export function isTermuxPermissionGranted(): boolean {
+  try {
+    return !!nativeModule?.hasTermuxPermission();
+  } catch {
+    return false;
+  }
+}
+
+/** 运行时申请 Termux RUN_COMMAND 权限，返回最终是否授予（最多等 60 秒） */
+export async function requestTermuxPermission(): Promise<boolean> {
+  if (!nativeModule) throw new Error('原生模块不可用，请安装新版 Echox APK');
+  return nativeModule.requestTermuxPermission();
 }
 
 /** 通过 Termux RUN_COMMAND 执行一次 bash -lc 命令（需要安装 Termux 并在 termux.properties 打开 allow-external-apps=true） */

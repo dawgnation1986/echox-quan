@@ -14,7 +14,7 @@ export async function loadModelConfig(): Promise<ModelConfig> {
     const saved = JSON.parse(raw);
     const rules = saved?.toolRules && typeof saved.toolRules === 'object' ? saved.toolRules : {};
     const mode = ['manual', 'auto', 'full', 'custom'].includes(saved?.permissionMode) ? saved.permissionMode : DEFAULT_MODEL_CONFIG.permissionMode;
-    const backend = saved?.terminalBackend === 'termux' ? 'termux' : 'builtin';
+    const backend = saved?.terminalBackend === 'termux' ? 'termux' : saved?.terminalBackend === 'builtin' ? 'builtin' : 'auto';
     return {
       ...DEFAULT_MODEL_CONFIG,
       ...saved,

@@ -54,7 +54,7 @@ export function runAgent(opts: RunOptions): { promise: Promise<AgentMessage>; ab
       const skillsPrompt = await buildSkillsPrompt();
       const system = [
         String(config.systemPrompt || '').trim(),
-        '终端规则：system_shell 默认用 auto/builtin（内置 /system/bin/sh）直接执行，不要要求用户安装或配置 Termux，也不要把手动设置步骤推给用户；工作空间与 Source Code 都在 /storage/emulated/0/Download/EchoxDownload 下。',
+        '终端规则：system_shell 默认用 auto（先用内置 /system/bin/sh，缺命令如 python/git/bash 且已装 Termux 会自动改用 Termux）；不要主动要求用户安装或配置 Termux，也不要推手动步骤；只有用户明确要求完整 Linux 环境时才传 backend=termux。若工具返回 Termux 失败提示，如实转告一次（含 allow-external-apps 时给出一行命令），不要反复重试同一失败命令。工作空间与 Source Code 都在 /storage/emulated/0/Download/EchoxDownload 下。',
         '',
         `当前工作空间：${workspace}（沙箱根目录 /storage/emulated/0/Download/EchoxDownload/Agent/user/${workspace}，文件路径都相对于这个目录）`,
         `当前时间：${new Date().toLocaleString()}`,
@@ -171,6 +171,7 @@ export function runAgent(opts: RunOptions): { promise: Promise<AgentMessage>; ab
               ? { ok: false, text: `工具参数错误：${call.parseError}` }
               : await executeTool(call.name, call.args, {
                   workspace,
+                  terminalBackend: config.terminalBackend || 'auto',
                 });
           step.detail = meta.detail;
           step.status = outcome.ok ? 'done' : 'error';
