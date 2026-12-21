@@ -213,11 +213,12 @@ export function AgentSettingsScreen() {
             <View style={styles.chipRow}>
               <View style={{ flex: 1 }}>
                 <Text style={[styles.stepperLabel, { color: t.text }]}>思考强度</Text>
-                <Text style={[styles.stepperHint, { color: t.faint }]}>传给支持推理参数的模型，不支持会自动忽略重试</Text>
+                <Text style={[styles.stepperHint, { color: t.faint }]}>按接口 reasoning_effort 定义（minimal/low/medium/high）；默认不传，不支持会自动忽略重试</Text>
               </View>
               <View style={styles.chips}>
                 {([
-                  { key: 'off' as const, label: '关' },
+                  { key: 'off' as const, label: '默认' },
+                  { key: 'minimal' as const, label: '极低' },
                   { key: 'low' as const, label: '低' },
                   { key: 'medium' as const, label: '中' },
                   { key: 'high' as const, label: '高' },
@@ -324,32 +325,16 @@ export function AgentSettingsScreen() {
 
         <View style={[styles.card, cardChrome, { marginBottom: 12 }]}>
           <View style={styles.cardHead}>
-            <Text style={[styles.cardTitle, { color: t.muted }]}>终端后端</Text>
-            <Text style={[styles.cardHint, { color: t.faint }]}>真实终端默认用哪个</Text>
+            <Text style={[styles.cardTitle, { color: t.muted }]}>终端调用</Text>
+            <Text style={[styles.cardHint, { color: t.faint }]}>自动，无需手动设置</Text>
           </View>
-          <View style={{ flexDirection: 'row', gap: 8 }}>
-            {([
-              { key: 'builtin' as const, title: '内置 sh', desc: '系统 /system/bin/sh，应用权限，开箱即用' },
-              { key: 'termux' as const, title: '连接 Termux', desc: '调用 Termux 的 bash（需安装并开启 allow-external-apps）' },
-            ]).map((item) => {
-              const active = (draft.terminalBackend || 'builtin') === item.key;
-              return (
-                <Press key={item.key} onPress={() => patch({ terminalBackend: item.key })} style={{ flex: 1 }} hitSlop={4}>
-                  <View style={[styles.backendOpt, { borderColor: active ? t.accent : t.line, backgroundColor: active ? t.accentSoft : t.bg }]}>
-                    <Ionicons name={item.key === 'builtin' ? 'phone-portrait-outline' : 'terminal-outline'} size={17} color={active ? t.accent : t.muted} />
-                    <Text style={[styles.backendTitle, { color: active ? t.accent : t.text }]}>{item.title}</Text>
-                    <Text style={[styles.backendDesc, { color: t.faint }]}>{item.desc}</Text>
-                  </View>
-                </Press>
-              );
-            })}
-          </View>
-          <Text style={[styles.rulesHint, { color: t.faint, marginTop: 8 }]}>
-            Agent 调 system_shell 时也能按需指定 backend。Termux 首次使用请在 Termux 里执行：
-            echo allow-external-apps=true {'>>'} ~/.termux/termux.properties &amp;&amp; termux-reload-settings
+          <Text style={[styles.desc, { color: t.muted }]}>
+            Agent 调 system_shell 时默认直接用内置 /system/bin/sh（应用权限，开箱即用），不需要选后端；只有在「本地终端」页手动切到 Termux 时才会尝试 Termux，失败会自动回退内置 sh。
           </Text>
+          <Press onPress={() => navigation.navigate('LocalTerminal')} hitSlop={4} style={{ marginTop: 10 }}>
+            <Text style={{ color: t.accent, fontSize: 12, fontWeight: '700' }}>打开本地终端</Text>
+          </Press>
         </View>
-
         <View style={[styles.card, cardChrome, { marginBottom: 12 }]}>
           <View style={styles.cardHead}>
             <Text style={[styles.cardTitle, { color: t.muted }]}>后台保活</Text>
@@ -402,7 +387,7 @@ export function AgentSettingsScreen() {
             </View>
           </Press>
           <Text style={[styles.treeText, { color: t.muted }]}>
-            {'EchoxDownload/\n├─ Source Code/     源码压缩包（内置/外置下载设置决定）\n└─ Agent/\n   ├─ tools/        初始化工具清单\n   ├─ skills/       已安装的 Skills\n   ├─ config/       预留配置\n   └─ user/         工作空间（Agent 只能读写这里）'}
+            {'EchoxDownload/\n├─ Source Code/     源码压缩包（公共目录 Download/EchoxDownload）\n└─ Agent/\n   ├─ tools/        初始化工具清单\n   ├─ skills/       已安装的 Skills\n   ├─ config/       预留配置\n   └─ user/         工作空间（Agent 只能读写这里）'}
           </Text>
           <Text style={[styles.desc, { color: t.faint }]}>
             所有文件工具都会拦截 ../、绝对路径和跨出工作空间的访问；同级的 Source Code 只能通过「转发工具」只读查看，不能写入或删除。

@@ -346,7 +346,7 @@ export function ToolsScreen() {
         <View style={[styles.card, cardChrome]}>
           <View style={styles.cardHead}>
             <Text style={[styles.cardTitle, { color: t.muted }]}>下载与本地目录</Text>
-            <Text style={[styles.cardHint, { color: t.faint }]}>{mode === 'external' ? '外置下载' : '内置下载'}</Text>
+            <Text style={[styles.cardHint, { color: t.faint }]}>公共目录</Text>
           </View>
           {isApp ? (
             <>
@@ -357,7 +357,7 @@ export function ToolsScreen() {
                     EchoxDownload / Source Code
                   </Text>
                   <Text style={[styles.pathSub, { color: t.faint }]} numberOfLines={1}>
-                    {archivesKind === 'external' ? '公共目录（外置）' : '应用私有目录（内置）'}
+                    公共目录 Download/EchoxDownload
                     {sourceLabel ? ` · ${sourceLabel}` : ''}
                   </Text>
                 </View>
@@ -369,7 +369,7 @@ export function ToolsScreen() {
                   hitSlop={4}
                 >
                   <Ionicons name="settings-outline" size={14} color={t.accent} />
-                  <Text style={[styles.smallBtnText, { color: t.accent }]}>下载设置</Text>
+                  <Text style={[styles.smallBtnText, { color: t.accent }]}>存储与目录</Text>
                 </Press>
                 <Press onPress={loadArchives} style={[styles.smallBtn, { backgroundColor: t.sunken }]} hitSlop={4}>
                   <Ionicons name="refresh-outline" size={14} color={t.muted} />
@@ -387,7 +387,7 @@ export function ToolsScreen() {
                 </View>
               ) : archives.length === 0 ? (
                 <Text style={[styles.archiveEmpty, { color: t.faint }]}>
-                  还没有压缩包。到源码详情页点「下载源码」，就会按当前下载方式存进 Source Code 文件夹。
+                  还没有压缩包。到源码详情页点「下载源码」，就会存进公共目录的 Source Code 文件夹。
                 </Text>
               ) : (
                 archives.map((item, index) => (
@@ -410,8 +410,7 @@ export function ToolsScreen() {
             </>
           ) : (
             <Text style={[styles.desc, { color: t.muted }]}>
-              Web 版下载由浏览器直接接管，不管理本地目录。Android APP 支持「内置下载 / 外置下载」，
-              源码压缩包会存进 EchoxDownload / Source Code，Agent 的工作空间也在同一级目录下。
+              Web 版下载由浏览器直接接管，不管理本地目录。Android APP 统一存到公共目录 /storage/emulated/0/Download/EchoxDownload/Source Code，Agent 工作空间也在同一级目录下。
             </Text>
           )}
         </View>

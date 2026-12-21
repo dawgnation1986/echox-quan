@@ -360,9 +360,9 @@ export function SettingsScreen() {
             </View>
             <Row
               icon="cloud-download-outline"
-              label="下载方式"
-              sub={downloadMode === 'external' ? '源码压缩包保存到公共 Download/EchoxDownload' : '源码压缩包保存到应用内置 EchoxDownload'}
-              value={downloadMode === 'external' ? '外置下载' : '内置下载'}
+              label="存储与目录"
+              sub="公共目录 /storage/emulated/0/Download/EchoxDownload，自动创建"
+              value="公共目录"
               onPress={() => navigation.navigate('DownloadSettings')}
             />
             <Row

@@ -16,7 +16,7 @@ export type ModelToolCall = {
   parseError?: string;
 };
 
-export type ModelResult = { content: string; toolCalls: ModelToolCall[]; usage?: ModelUsage };
+export type ModelResult = { content: string; toolCalls: ModelToolCall[]; usage?: ModelUsage; reasoning?: string };
 
 export function chatEndpoint(baseUrl: string): string {
   const base = String(baseUrl || '')
@@ -147,7 +147,18 @@ export async function chatCompletion(
             .filter((call: ModelToolCall) => !!call.name)
         : [];
       const content = typeof msg.content === 'string' ? msg.content : '';
-      return { content, toolCalls, usage: parseUsage(data?.usage) };
+      const reasoningRaw =
+        typeof msg.reasoning_content === 'string'
+          ? msg.reasoning_content
+          : typeof msg.reasoning === 'string'
+            ? msg.reasoning
+            : '';
+      return {
+        content,
+        toolCalls,
+        usage: parseUsage(data?.usage),
+        reasoning: reasoningRaw.trim() || undefined,
+      };
     }
     throw retryError || new Error('模型请求失败');
   } catch (err: any) {

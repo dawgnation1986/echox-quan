@@ -1,22 +1,19 @@
 import { Ionicons } from '@expo/vector-icons';
 import { useFocusEffect, useNavigation } from '@react-navigation/native';
 import { NativeStackNavigationProp } from '@react-navigation/native-stack';
-import React, { useCallback, useState } from 'react';
-import { Alert, Platform, ScrollView, StyleSheet, Text, View } from 'react-native';
+import React, { useCallback, useEffect, useState } from 'react';
+import { AppState, Platform, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { Btn, FadeIn, Press, TopBar, useToast } from '../../components/ui';
 import { RootStackParamList } from '../../navigation';
 import { useTheme } from '../../theme/theme-mode';
 import {
-  authorizeExternal,
-  clearExternalAuthorization,
-  getExternalLabel,
-  getExternalRoot,
+  hasPublicAccess,
   initStorage,
   listSourceArchives,
-  setDownloadMode,
-  useDownloadMode,
+  PUBLIC_ROOT_PATH,
+  requestPublicAccess,
 } from '../../lib/storage';
 
 type Nav = NativeStackNavigationProp<RootStackParamList>;
@@ -27,105 +24,57 @@ export function DownloadSettingsScreen() {
   const { t } = useTheme();
   const toast = useToast();
   const soft = t.mode === 'soft';
-  const mode = useDownloadMode();
   const isApp = Platform.OS !== 'web';
 
-  const [extLabel, setExtLabel] = useState('');
-  const [extAuthorized, setExtAuthorized] = useState(false);
-  const [sourceLabel, setSourceLabel] = useState('');
-  const [sourceCount, setSourceCount] = useState(0);
-  const [archiveNames, setArchiveNames] = useState<string[]>([]);
+  const [access, setAccess] = useState(false);
+  const [archives, setArchives] = useState<{ name: string; size: number }[]>([]);
   const [busy, setBusy] = useState('');
-  const [initDone, setInitDone] = useState(false);
+  const [ready, setReady] = useState(false);
 
   const refresh = useCallback(async () => {
     if (!isApp) return;
     try {
-      await initStorage();
-      const [ext, label, archives] = await Promise.all([getExternalRoot(), getExternalLabel(), listSourceArchives()]);
-      setExtAuthorized(!!ext);
-      setExtLabel(label);
-      setSourceLabel(archives.label);
-      setSourceCount(archives.items.length);
-      setArchiveNames(archives.items.slice(0, 6).map((item) => item.name));
-      setInitDone(true);
+      const ok = hasPublicAccess();
+      setAccess(ok);
+      if (ok) {
+        await initStorage();
+        const res = await listSourceArchives();
+        setArchives(res.items.map((item) => ({ name: item.name, size: item.size })));
+      } else {
+        setArchives([]);
+      }
+      setReady(true);
     } catch {
-      // 忽略
+      setReady(true);
     }
   }, [isApp]);
 
   useFocusEffect(
     useCallback(() => {
       refresh();
-    }, [refresh, mode]),
+    }, [refresh]),
   );
 
-  const chooseBuiltin = async () => {
+  useEffect(() => {
     if (!isApp) return;
-    await setDownloadMode('builtin');
-    toast.show('已切换为内置下载');
-    refresh();
-  };
+    const sub = AppState.addEventListener('change', (state) => {
+      if (state === 'active') refresh();
+    });
+    return () => sub.remove();
+  }, [isApp, refresh]);
 
-  const chooseExternal = async () => {
-    if (!isApp) {
-      Alert.alert('仅 APP 可用', 'Web 端下载由浏览器接管，不需要设置下载方式。');
-      return;
-    }
-    setBusy('pick');
+  const grant = async () => {
+    if (!isApp) return;
+    setBusy('grant');
     try {
-      if (!extAuthorized) {
-        const res = await authorizeExternal();
-        if (!res.ok) {
-          toast.show(res.message);
-          return;
-        }
+      if (hasPublicAccess()) {
+        await initStorage();
+        toast.show(`已就绪 ${PUBLIC_ROOT_PATH}`);
+        await refresh();
+      } else {
+        const res = await requestPublicAccess();
         toast.show(res.message);
       }
-      await setDownloadMode('external');
-      if (extAuthorized) toast.show('已切换为外置下载');
-      await refresh();
-    } finally {
-      setBusy('');
-    }
-  };
-
-  const reauthorize = async () => {
-    if (!isApp) return;
-    setBusy('pick');
-    try {
-      const res = await authorizeExternal();
-      toast.show(res.message);
-      if (res.ok) {
-        if (mode === 'external') await setDownloadMode('external');
-        await refresh();
-      }
-    } finally {
-      setBusy('');
-    }
-  };
-
-  const clearAuth = () => {
-    Alert.alert('清除外置授权', '清除后下载方式会回到内置下载，已下载的公共文件不会被删除。', [
-      { text: '取消', style: 'cancel' },
-      {
-        text: '清除',
-        style: 'destructive',
-        onPress: async () => {
-          await clearExternalAuthorization();
-          toast.show('已清除外置授权');
-          refresh();
-        },
-      },
-    ]);
-  };
-
-  const initDirs = async () => {
-    setBusy('init');
-    try {
-      await initStorage();
-      await refresh();
-      toast.show('目录已初始化：EchoxDownload/{Source Code, Agent/user}');
     } finally {
       setBusy('');
     }
@@ -140,148 +89,102 @@ export function DownloadSettingsScreen() {
 
   return (
     <View style={[styles.root, { backgroundColor: t.bg }]}>
-      <TopBar title="下载设置" subtitle="内置下载 / 外置下载" onBack={() => nav.goBack()} />
-      <ScrollView
-        contentContainerStyle={{ padding: 16, paddingBottom: insets.bottom + 40 }}
-        showsVerticalScrollIndicator={false}
-      >
-        <FadeIn delay={20}>
-          <View style={[styles.card, cardChrome]}>
-            <View style={styles.head}>
-              <Text style={[styles.cardTitle, { color: t.muted }]}>下载方式</Text>
-              <Text style={[styles.cardHint, { color: t.faint }]}>默认内置下载</Text>
-            </View>
-
-            <Press onPress={chooseBuiltin} style={[styles.option, { borderColor: mode === 'builtin' ? t.accent : t.line, backgroundColor: t.bg }]} hitSlop={4}>
-              <View style={[styles.radio, { borderColor: mode === 'builtin' ? t.accent : t.faint }]}>
-                {mode === 'builtin' ? <View style={[styles.radioDot, { backgroundColor: t.accent }]} /> : null}
-              </View>
-              <View style={{ flex: 1 }}>
-                <View style={styles.optTitleRow}>
-                  <Text style={[styles.optTitle, { color: t.text }]}>内置下载</Text>
-                  <View style={[styles.tag, { backgroundColor: t.accentSoft }]}>
-                    <Text style={[styles.tagText, { color: t.accent }]}>推荐</Text>
-                  </View>
-                </View>
-                <Text style={[styles.optDesc, { color: t.muted }]}>
-                  保存在应用私有目录 EchoxDownload/Source Code，无需额外权限，卸载应用后一起清除。
-                </Text>
-              </View>
-            </Press>
-
-            <Press onPress={chooseExternal} style={[styles.option, { borderColor: mode === 'external' ? t.accent : t.line, backgroundColor: t.bg, marginBottom: 0 }]} hitSlop={4}>
-              <View style={[styles.radio, { borderColor: mode === 'external' ? t.accent : t.faint }]}>
-                {mode === 'external' ? <View style={[styles.radioDot, { backgroundColor: t.accent }]} /> : null}
-              </View>
-              <View style={{ flex: 1 }}>
-                <Text style={[styles.optTitle, { color: t.text }]}>外置下载</Text>
-                <Text style={[styles.optDesc, { color: t.muted }]}>
-                  保存在公共目录 Download/EchoxDownload/Source Code，卸载后保留，需要授权一次文件夹（首次会自动创建 EchoxDownload 及子目录）。
-                </Text>
-                {extAuthorized ? (
-                  <Text style={[styles.extPath, { color: t.accent }]} numberOfLines={1}>
-                    已授权 · {extLabel || 'EchoxDownload'}
-                  </Text>
-                ) : (
-                  <Text style={[styles.extPath, { color: t.faint }]}>未授权 · 点这里选择公共目录并初始化</Text>
-                )}
-              </View>
-            </Press>
-
-            {busy === 'pick' ? (
-              <View style={styles.pickHint}>
-                <Ionicons name="folder-open-outline" size={13} color={t.accent} />
-                <Text style={[styles.pickText, { color: t.muted }]}>请在系统选择器里选择 Download（或存储根目录），然后允许访问</Text>
-              </View>
-            ) : null}
-
-            {!isApp ? (
-              <View style={[styles.webNote, { backgroundColor: t.sunken, borderRadius: t.radius.control }]}>
-                <Ionicons name="globe-outline" size={15} color={t.muted} />
-                <Text style={[styles.webNoteText, { color: t.muted }]}>
-                  Web 端源码直接由浏览器下载到系统下载目录，不需要此设置；内置/外置与本地目录管理仅在 Android APP 生效。
-                </Text>
-              </View>
-            ) : null}
-          </View>
-        </FadeIn>
-
-        {isApp ? (
-          <FadeIn delay={50}>
-            <View style={[styles.card, cardChrome, { marginTop: 12 }]}>
-              <View style={styles.head}>
-                <Text style={[styles.cardTitle, { color: t.muted }]}>目录与权限</Text>
-                <Text style={[styles.cardHint, { color: t.faint }]}>{initDone ? '已初始化' : '未初始化'}</Text>
-              </View>
-
-              <View style={[styles.statusBox, { backgroundColor: t.sunken, borderRadius: t.radius.control }]}>
-                <Ionicons name="folder-open-outline" size={17} color={t.accent} />
-                <View style={{ flex: 1 }}>
-                  <Text style={[styles.statusTitle, { color: t.text }]}>
-                    当前源码目录：{sourceLabel || '应用文档/EchoxDownload/Source Code'}
-                  </Text>
-                  <Text style={[styles.statusSub, { color: t.faint }]}>
-                    已有 {sourceCount} 个压缩包{archiveNames.length ? ` · ${archiveNames.join('、')}${sourceCount > archiveNames.length ? ' …' : ''}` : ''}
-                  </Text>
-                </View>
-              </View>
-
-              <View style={styles.btnWrap}>
-                <Btn label={busy === 'init' ? '初始化中…' : '初始化目录'} icon="folder-outline" onPress={initDirs} loading={busy === 'init'} />
-                <View style={styles.btnRow}>
-                  <Btn
-                    label={extAuthorized ? '更换授权文件夹' : '授权外置文件夹'}
-                    variant="soft"
-                    onPress={reauthorize}
-                    loading={busy === 'pick'}
-                    style={{ flex: 1 }}
-                  />
-                  {extAuthorized ? <Btn label="清除授权" variant="danger" onPress={clearAuth} style={{ flex: 1 }} /> : null}
-                </View>
-              </View>
-
-              <Text style={[styles.treeText, { color: t.muted }]}>
-                {'EchoxDownload/\n├─ Source Code/   源码压缩包（.zip）\n└─ Agent/         工具与工作区\n   ├─ tools/      初始化工具清单\n   ├─ skills/     已安装 Skills\n   ├─ config/     预留配置\n   └─ user/       工作空间（Agent 沙箱根）'}
-              </Text>
-              <Text style={[styles.noteText, { color: t.faint }]}>
-                说明：外置模式只改变源码压缩包的保存位置，并在公共目录同步创建 EchoxDownload/Agent/user 结构；Agent 运行时的工作空间与技能固定放在应用私有 EchoxDownload/Agent 下，避免公共目录授权失效影响读写；Agent 通过转发工具只读访问当前生效的 Source Code 文件夹。
+      <TopBar title="存储与目录" subtitle="公共目录 · 自动创建" onBack={() => nav.goBack()} />
+      <ScrollView contentContainerStyle={{ padding: 16, paddingBottom: insets.bottom + 40 }} showsVerticalScrollIndicator={false}>
+        {!isApp ? (
+          <FadeIn delay={20}>
+            <View style={[styles.card, cardChrome]}>
+              <Text style={[styles.webText, { color: t.muted }]}>
+                Web 端源码由浏览器下载到系统下载目录，不需要设置；公共目录管理仅在 Android APP 生效。
               </Text>
             </View>
           </FadeIn>
-        ) : null}
+        ) : (
+          <>
+            <FadeIn delay={20}>
+              <View style={[styles.card, cardChrome]}>
+                <View style={styles.pathHead}>
+                  <View style={[styles.pathIcon, { backgroundColor: t.accentSoft }]}>
+                    <Ionicons name="folder-open-outline" size={20} color={t.accent} />
+                  </View>
+                  <View style={{ flex: 1 }}>
+                    <Text style={[styles.pathTitle, { color: t.text }]}>公共目录</Text>
+                    <Text style={[styles.pathSub, { color: t.faint }]}>文件管理器里可直接看到，卸载 APP 后保留</Text>
+                  </View>
+                  <View style={[styles.badge, { backgroundColor: access ? 'rgba(34,197,94,0.12)' : 'rgba(245,158,11,0.14)' }]}>
+                    <Text style={[styles.badgeText, { color: access ? '#15803d' : '#b45309' }]}>
+                      {access ? '已授权' : '未授权'}
+                    </Text>
+                  </View>
+                </View>
+
+                <Text style={[styles.pathBox, { color: t.text, backgroundColor: t.sunken }]} selectable>
+                  {PUBLIC_ROOT_PATH}
+                </Text>
+
+                <Text style={[styles.desc, { color: t.muted }]}>
+                  下载的源码压缩包、内置终端起始目录和 Agent 工作空间都放在这里；授权后自动创建目录结构，不再写应用私有 data 目录。
+                </Text>
+
+                {access ? (
+                  <Btn
+                    label={busy === 'grant' ? '初始化中…' : ready ? '已授权 · 重新创建目录' : '初始化目录'}
+                    icon="folder-outline"
+                    variant="soft"
+                    onPress={grant}
+                    loading={busy === 'grant'}
+                  />
+                ) : (
+                  <>
+                    <Btn label="授权所有文件访问权限" icon="shield-checkmark-outline" onPress={grant} loading={busy === 'grant'} />
+                    <Text style={[styles.hint, { color: t.faint }]}>
+                      在系统页面打开「允许访问所有文件」开关，然后直接返回 APP，会自动刷新并创建目录。
+                    </Text>
+                  </>
+                )}
+              </View>
+            </FadeIn>
+
+            <FadeIn delay={50}>
+              <View style={[styles.card, cardChrome, { marginTop: 12 }]}>
+                <Text style={[styles.section, { color: t.muted }]}>目录结构</Text>
+                <Text style={[styles.tree, { color: t.text }]}>
+                  {'Download/EchoxDownload/\n├─ Source Code/   源码压缩包（.zip）\n└─ Agent/\n   ├─ tools/       工具清单\n   ├─ skills/      Skills\n   ├─ config/      配置\n   └─ user/        工作空间（Agent 沙箱）'}
+                </Text>
+                <View style={[styles.sourceRow, { backgroundColor: t.sunken }]}>
+                  <Ionicons name="archive-outline" size={16} color={t.accent} />
+                  <Text style={[styles.sourceText, { color: t.text }]} numberOfLines={1}>
+                    Source Code 已有 {archives.length} 个压缩包
+                  </Text>
+                  <Text style={[styles.sourceMeta, { color: t.faint }]} numberOfLines={1}>
+                    {archives.length ? archives.slice(0, 2).map((a) => a.name).join('、') : '暂无'}
+                  </Text>
+                </View>
+              </View>
+            </FadeIn>
+          </>
+        )}
       </ScrollView>
     </View>
   );
 }
 
-const mono = Platform.select({ ios: 'Menlo', android: 'monospace', default: 'monospace' });
-
 const styles = StyleSheet.create({
   root: { flex: 1 },
   card: { padding: 15 },
-  head: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginBottom: 10 },
-  cardTitle: { fontSize: 11.5, fontWeight: '700', letterSpacing: 0.4 },
-  cardHint: { fontSize: 10.5 },
-
-  option: { flexDirection: 'row', alignItems: 'flex-start', gap: 11, borderWidth: 1.5, borderRadius: 14, padding: 12, marginBottom: 10 },
-  radio: { width: 20, height: 20, borderRadius: 10, borderWidth: 1.5, alignItems: 'center', justifyContent: 'center', marginTop: 1 },
-  radioDot: { width: 10, height: 10, borderRadius: 5 },
-  optTitleRow: { flexDirection: 'row', alignItems: 'center', gap: 6 },
-  optTitle: { fontSize: 13.5, fontWeight: '800' },
-  optDesc: { fontSize: 11.5, lineHeight: 18, marginTop: 4 },
-  extPath: { fontSize: 10.5, marginTop: 6, fontWeight: '600' },
-  tag: { paddingHorizontal: 6, paddingVertical: 2, borderRadius: 999 },
-  tagText: { fontSize: 9.5, fontWeight: '800' },
-  pickHint: { flexDirection: 'row', alignItems: 'center', gap: 6, marginTop: 10 },
-  pickText: { flex: 1, fontSize: 11, lineHeight: 16 },
-  webNote: { flexDirection: 'row', alignItems: 'flex-start', gap: 8, padding: 11, marginTop: 10 },
-  webNoteText: { flex: 1, fontSize: 11.5, lineHeight: 18 },
-
-  statusBox: { flexDirection: 'row', alignItems: 'center', gap: 10, padding: 12 },
-  statusTitle: { fontSize: 12, fontWeight: '700', lineHeight: 17 },
-  statusSub: { fontSize: 10.5, marginTop: 3, lineHeight: 15 },
-  btnWrap: { gap: 8, marginTop: 10 },
-  btnRow: { flexDirection: 'row', gap: 8 },
-  treeText: { fontSize: 11.5, lineHeight: 19, fontFamily: mono, marginTop: 14, marginBottom: 8 },
-  noteText: { fontSize: 10.5, lineHeight: 16 },
+  webText: { fontSize: 12.5, lineHeight: 20 },
+  pathHead: { flexDirection: 'row', alignItems: 'center', gap: 10 },
+  pathIcon: { width: 40, height: 40, borderRadius: 14, alignItems: 'center', justifyContent: 'center' },
+  pathTitle: { fontSize: 14.5, fontWeight: '800' },
+  pathSub: { fontSize: 10.5, marginTop: 2 },
+  badge: { paddingHorizontal: 8, paddingVertical: 4, borderRadius: 999 },
+  badgeText: { fontSize: 10.5, fontWeight: '800' },
+  pathBox: { fontSize: 11.5, paddingHorizontal: 10, paddingVertical: 9, borderRadius: 10, marginTop: 12, fontFamily: 'monospace' },
+  desc: { fontSize: 11.5, lineHeight: 18, marginTop: 10, marginBottom: 12 },
+  hint: { fontSize: 10.5, lineHeight: 16, marginTop: 8 },
+  section: { fontSize: 11, fontWeight: '700', letterSpacing: 0.3, marginBottom: 8 },
+  tree: { fontSize: 11.5, lineHeight: 19, fontFamily: 'monospace' },
+  sourceRow: { flexDirection: 'row', alignItems: 'center', gap: 9, paddingHorizontal: 12, paddingVertical: 11, borderRadius: 12, marginTop: 12 },
+  sourceText: { fontSize: 12, fontWeight: '700' },
+  sourceMeta: { flex: 1, fontSize: 10.5, textAlign: 'right' },
 });

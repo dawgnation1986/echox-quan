@@ -48,6 +48,9 @@ type EchoxNativeModule = {
   openTermux(): Promise<boolean>;
   runTermuxCommand(command: string, timeoutMs: number): Promise<{ stdout: string; stderr: string; exitCode: number }>;
   runBuiltinCommand(command: string, cwd: string, timeoutMs: number): Promise<{ stdout: string; exitCode: number; timedOut?: boolean }>;
+  hasPublicStorageAccess(): boolean;
+  requestPublicStorageAccess(): Promise<boolean>;
+  ensurePublicDirs(): Promise<{ ok: boolean; root: string; readable: boolean; writable: boolean }>;
 };
 
 /**
@@ -177,4 +180,29 @@ export async function runBuiltinCommand(
 ): Promise<{ stdout: string; exitCode: number; timedOut?: boolean }> {
   if (!nativeModule) throw new Error('原生模块不可用，请安装新版 Echox APK');
   return nativeModule.runBuiltinCommand(command, cwd, timeoutMs);
+}
+
+export const hasNativePublicStorage = !!nativeModule;
+
+/** 是否已拿到公共目录访问权限（Android 11+ 所有文件访问；旧系统为存储权限） */
+export function hasPublicStorageAccess(): boolean {
+  if (Platform.OS !== 'android') return true;
+  if (!nativeModule) return false;
+  try {
+    return !!nativeModule.hasPublicStorageAccess();
+  } catch {
+    return false;
+  }
+}
+
+/** 打开系统授权页（所有文件访问 / 存储权限），授权完回到 APP 后重新检查 */
+export async function requestPublicStorageAccess(): Promise<boolean> {
+  if (!nativeModule) throw new Error('原生模块不可用，请安装新版 Echox APK');
+  return nativeModule.requestPublicStorageAccess();
+}
+
+/** 原生层创建 /storage/emulated/0/Download/EchoxDownload 完整目录结构 */
+export async function ensurePublicDirs(): Promise<{ ok: boolean; root: string; readable: boolean; writable: boolean }> {
+  if (!nativeModule) throw new Error('原生模块不可用，请安装新版 Echox APK');
+  return nativeModule.ensurePublicDirs();
 }

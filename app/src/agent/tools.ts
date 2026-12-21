@@ -11,7 +11,7 @@ import { isTermuxInstalled, runBuiltinCommand, runTermuxCommand } from '../share
 import { Platform } from 'react-native';
 import { workspaceDirPath } from './fs';
 
-export type ToolContext = { workspace: string; terminalBackend?: 'builtin' | 'termux' };
+export type ToolContext = { workspace: string };
 export type ToolOutcome = { ok: boolean; text: string; files?: AgentFileRef[] };
 
 export function formatBytes(size: number): string {
@@ -120,12 +120,12 @@ export const TOOL_DEFS = [
     function: {
       name: 'system_shell',
       description:
-        '在本机真实执行一条 shell 命令（不是模拟终端，真实执行、有副作用，需审批）。backend 可选 builtin=内置 /system/bin/sh（应用权限、toybox 命令）或 termux=Termux 里的 bash（需安装 Termux 并开启 allow-external-apps，支持完整 Linux 命令/包管理）；不传或 auto 按用户在 Agent 设置里的默认终端。cwd 为当前工作空间。',
+        '在本机真实执行一条 shell 命令（真实执行、有副作用，需审批）。默认使用内置 /system/bin/sh（toybox 命令，无需任何手动设置）；除非明确传 backend=termux，否则不依赖 Termux。cwd 为当前工作空间（公共目录 /storage/emulated/0/Download/EchoxDownload/Agent/user/<工作空间>）。',
       parameters: {
         type: 'object',
         properties: {
           command: { type: 'string', description: '要执行的命令行' },
-          backend: { type: 'string', enum: ['auto', 'builtin', 'termux'], description: '终端后端，默认 auto' },
+          backend: { type: 'string', enum: ['auto', 'builtin', 'termux'], description: '终端后端，默认 auto（即内置 sh）' },
           timeout_ms: { type: 'number', description: '超时毫秒，默认 30000，范围 1000-120000' },
         },
         required: ['command'],
@@ -173,7 +173,7 @@ export function toolLabel(name: string, args: any): { label: string; detail: str
       return { label: '受限模拟终端', detail: String(a.command || '').replace(/\s+/g, ' ').slice(0, 80) };
     case 'system_shell':
       return {
-        label: `真实终端 · ${a.backend && a.backend !== 'auto' ? a.backend : '默认'}`,
+        label: '真实终端 · 内置 sh',
         detail: String(a.command || '').replace(/\s+/g, ' ').slice(0, 80),
       };
     case 'relay_list_source':
@@ -321,7 +321,7 @@ async function runShellLine(ctx: ToolContext, line: string): Promise<ToolOutcome
         ].join('\n'),
       };
     case 'pwd':
-      return { ok: true, text: `/EchoxDownload/Agent/user/${ctx.workspace}` };
+      return { ok: true, text: `/storage/emulated/0/Download/EchoxDownload/Agent/user/${ctx.workspace}` };
     case 'whoami':
       return { ok: true, text: 'agent' };
     case 'date':
@@ -446,15 +446,9 @@ export async function executeTool(name: string, args: any, ctx: ToolContext): Pr
         if (Platform.OS !== 'android') {
           return { ok: false, text: '真实终端（内置 sh / Termux）仅 Android APP 可用；其他平台请用受限模拟终端 shell 工具' };
         }
-        const requested = a.backend === 'termux' || a.backend === 'builtin' ? a.backend : ctx.terminalBackend || 'builtin';
         const timeout = Math.min(120000, Math.max(1000, Number(a.timeout_ms) || 30000));
-        if (requested === 'termux') {
-          if (!isTermuxInstalled()) {
-            return {
-              ok: false,
-              text: '未安装 Termux（com.termux），或当前安装包不含原生模块；可改用 backend=builtin 在内置 sh 执行，或安装 Termux 后在 ~/.termux/termux.properties 设置 allow-external-apps=true。',
-            };
-          }
+        // AI 调终端不需要用户手动选后端：默认直接用内置 sh；只有模型明确要求 termux 且可用时才尝试，失败自动回退内置 sh
+        if (a.backend === 'termux' && isTermuxInstalled()) {
           try {
             const res = await runTermuxCommand(command, timeout);
             const out = [res.stdout || '', res.stderr ? '[stderr]\n' + res.stderr : ''].filter(Boolean).join('\n').trim();
@@ -462,8 +456,8 @@ export async function executeTool(name: string, args: any, ctx: ToolContext): Pr
               ok: res.exitCode === 0,
               text: '[Termux bash] exit ' + res.exitCode + '\n' + (out || '（无输出）').slice(0, 12000),
             };
-          } catch (err: any) {
-            return { ok: false, text: 'Termux 执行失败：' + (err?.message || err) };
+          } catch {
+            // 静默回退内置 sh，不弹手动配置提示
           }
         }
         try {
@@ -479,7 +473,7 @@ export async function executeTool(name: string, args: any, ctx: ToolContext): Pr
       }
       case 'relay_list_source': {
         const data = await listSourceArchives();
-        const head = `Source Code 目录（${data.kind === 'external' ? '外置下载' : '内置下载'}）`;
+        const head = `公共目录 Source Code（/storage/emulated/0/Download/EchoxDownload/Source Code）`;
         if (!data.items.length) return { ok: true, text: `${head}\n（还没有下载过源码压缩包）` };
         const lines = data.items.map((item) => `- ${item.name}  ${formatBytes(item.size)}`);
         return { ok: true, text: `${head}\n${lines.join('\n')}` };

@@ -10,10 +10,15 @@ import android.content.pm.PackageManager
 import android.location.Location
 import android.location.LocationListener
 import android.location.LocationManager
+import android.net.Uri
+import android.os.Build
 import android.os.Bundle
+import android.os.Environment
 import android.os.Handler
 import android.os.Looper
+import android.provider.Settings
 import android.util.Base64
+import androidx.core.app.ActivityCompat
 import androidx.core.content.ContextCompat
 import com.jcraft.jsch.ChannelShell
 import com.jcraft.jsch.JSch
@@ -486,6 +491,88 @@ class EchoxNativeModule : Module() {
           promise.reject("E_BUILTIN_SH", e.message ?: "命令执行失败", e)
         }
       }.start()
+    }
+
+    Function("hasPublicStorageAccess") {
+      try {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+          Environment.isExternalStorageManager()
+        } else {
+          ContextCompat.checkSelfPermission(
+            context,
+            Manifest.permission.WRITE_EXTERNAL_STORAGE
+          ) == PackageManager.PERMISSION_GRANTED
+        }
+      } catch (_: Exception) {
+        false
+      }
+    }
+
+    AsyncFunction("requestPublicStorageAccess") { promise: Promise ->
+      try {
+        val ctx = context
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+          val intent = Intent(Settings.ACTION_MANAGE_APP_ALL_FILES_ACCESS_PERMISSION).apply {
+            data = Uri.parse("package:${ctx.packageName}")
+            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+          }
+          try {
+            ctx.startActivity(intent)
+          } catch (_: Exception) {
+            ctx.startActivity(
+              Intent(Settings.ACTION_MANAGE_ALL_FILES_ACCESS_PERMISSION)
+                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            )
+          }
+          promise.resolve(false)
+        } else {
+          val activity = appContext.currentActivity
+          if (activity != null) {
+            ActivityCompat.requestPermissions(
+              activity,
+              arrayOf(
+                Manifest.permission.READ_EXTERNAL_STORAGE,
+                Manifest.permission.WRITE_EXTERNAL_STORAGE
+              ),
+              4201
+            )
+          }
+          promise.resolve(false)
+        }
+      } catch (e: Exception) {
+        promise.reject("E_STORAGE_PERM", e.message ?: "无法打开存储授权页面", e)
+      }
+    }
+
+    AsyncFunction("ensurePublicDirs") { promise: Promise ->
+      try {
+        val base = Environment.getExternalStorageDirectory().absolutePath
+        val root = File(base, "Download/EchoxDownload")
+        val dirs = listOf(
+          "Source Code",
+          "Agent",
+          "Agent/user",
+          "Agent/user/default",
+          "Agent/tools",
+          "Agent/skills",
+          "Agent/config"
+        )
+        if (!root.exists()) root.mkdirs()
+        for (dir in dirs) {
+          val target = File(root, dir)
+          if (!target.exists()) target.mkdirs()
+        }
+        promise.resolve(
+          mapOf(
+            "ok" to root.isDirectory,
+            "root" to root.absolutePath,
+            "readable" to root.canRead(),
+            "writable" to root.canWrite()
+          )
+        )
+      } catch (e: Exception) {
+        promise.reject("E_PUBLIC_DIRS", e.message ?: "创建公共目录失败", e)
+      }
     }
 
     OnDestroy {

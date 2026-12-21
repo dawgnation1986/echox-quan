@@ -179,6 +179,8 @@ function TabIcon({
 function TabBar({ state, navigation }: BottomTabBarProps) {
   const insets = useSafeAreaInsets();
   const { t } = useTheme();
+  // Agent 页面作为独立页面展示，进入后隐藏底栏
+  if (state.routes[state.index]?.name === 'Agent') return null;
   const homeMode = useHomeMode();
   // 社区（论坛）模式使用论坛自己的胶囊底栏，隐藏外层底栏
   if (homeMode === 'community') return null;

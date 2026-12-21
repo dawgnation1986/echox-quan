@@ -1,4 +1,5 @@
 import { Ionicons } from '@expo/vector-icons';
+import { StatusBar } from 'expo-status-bar';
 import { useFocusEffect, useNavigation } from '@react-navigation/native';
 import { NativeStackNavigationProp } from '@react-navigation/native-stack';
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
@@ -21,9 +22,10 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Press, useToast } from '../../shared/components/ui';
 import { RootStackParamList } from '../../shared/navigation';
 import { timeAgo } from '../../shared/lib/utils';
+import { hasPublicAccess, initStorage, PUBLIC_ROOT_PATH, requestPublicAccess } from '../../shared/lib/storage';
 import { useTheme } from '../../shared/theme/theme-mode';
 import { colors } from '../../shared/theme/theme';
-import { AgentMessage, AgentStep, ReasoningEffort, SkillInfo } from '../types';
+import { AgentMessage, AgentStep, PermissionMode, ReasoningEffort, SkillInfo } from '../types';
 import {
   AgentThread,
   loadThreads,
@@ -51,8 +53,12 @@ const SUGGESTIONS = [
   '把工作空间里的文件整理一下，生成 README 索引',
 ];
 
-const EFFORTS: ReasoningEffort[] = ['off', 'low', 'medium', 'high'];
-const EFFORT_LABEL: Record<ReasoningEffort, string> = { off: '关', low: '低', medium: '中', high: '高' };
+const EFFORTS: ReasoningEffort[] = ['off', 'minimal', 'low', 'medium', 'high'];
+const EFFORT_LABEL: Record<ReasoningEffort, string> = { off: '默认', minimal: '极低', low: '低', medium: '中', high: '高' };
+const EFFORT_DESC: Record<ReasoningEffort, string> = { off: '不传 reasoning_effort，由模型自行决定', minimal: 'minimal · 最省 token 的思考', low: 'low · 轻度思考', medium: 'medium · 均衡', high: 'high · 最强推理' };
+const PERM_LABEL: Record<PermissionMode, string> = { manual: '手动', auto: '自动', full: '完全', custom: '自定义' };
+const PERM_DESC: Record<PermissionMode, string> = { manual: '每个工具调用都先弹窗问你', auto: '只读直接放行，写入/命令先由 AI 审核', full: '全部自动放行，不再询问', custom: '按工具规则逐个设置（去设置页配）' };
+const CONTEXT_SIZES = [8000, 16000, 32000, 64000, 128000];
 
 function nowId(prefix: string): string {
   return `${prefix}${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`;
@@ -103,11 +109,16 @@ function AgentWorkbench() {
   const [installedSkills, setInstalledSkills] = useState<SkillInfo[]>([]);
   const [approvalReq, setApprovalReq] = useState<{ label: string; detail: string } | null>(null);
   const approvalResolveRef = useRef<((allow: boolean) => void) | null>(null);
+  const [storageState, setStorageState] = useState<'checking' | 'need' | 'ready'>('checking');
+  const [drawerOpen, setDrawerOpen] = useState(false);
+  const [sheet, setSheet] = useState<'' | 'permission' | 'effort' | 'memory'>('');
 
   const scrollRef = useRef<ScrollView>(null);
   const abortRef = useRef<(() => void) | null>(null);
 
   const configured = modelReady(config);
+  const permissionMode = config.permissionMode || 'auto';
+  const effort = config.reasoningEffort || 'off';
 
   useFocusEffect(
     useCallback(() => {
@@ -116,6 +127,41 @@ function AgentWorkbench() {
         .catch(() => undefined);
     }, []),
   );
+
+  // 公共目录（/storage/emulated/0/Download/EchoxDownload）授权检查；回到前台自动复查
+  const checkStorage = useCallback(
+    async (ask: boolean) => {
+      if (Platform.OS !== 'android') {
+        setStorageState('ready');
+        return true;
+      }
+      try {
+        if (!hasPublicAccess()) {
+          setStorageState('need');
+          if (ask) {
+            const res = await requestPublicAccess();
+            toast.show(res.message);
+          }
+          return false;
+        }
+        await initStorage();
+        setStorageState('ready');
+        return true;
+      } catch {
+        setStorageState('need');
+        return false;
+      }
+    },
+    [toast],
+  );
+
+  useEffect(() => {
+    checkStorage(false);
+    const sub = AppState.addEventListener('change', (state) => {
+      if (state === 'active' && storageState !== 'ready') checkStorage(false);
+    });
+    return () => sub.remove();
+  }, [checkStorage, storageState]);
 
   const askApproval = useCallback(
     (request: { label: string; detail: string }) =>
@@ -399,6 +445,10 @@ function AgentWorkbench() {
     ]);
   };
 
+  const saveSetting = (patch: Partial<typeof config>) => {
+    saveConfig({ ...config, ...patch }).catch(() => undefined);
+  };
+
   const cycleEffort = () => {
     const current = config.reasoningEffort || 'off';
     const next = EFFORTS[(EFFORTS.indexOf(current) + 1) % EFFORTS.length];
@@ -561,45 +611,70 @@ function AgentWorkbench() {
     setInput(input.slice(0, lastToken.start) + replacement + ' ');
   };
 
-  const bottomGap = Math.max(insets.bottom, 8) + 54;
+  const bottomGap = Math.max(insets.bottom, 8) + 10;
   const lastAssistant = [...messages].reverse().find((item) => item.role === 'assistant');
-  const effort = config.reasoningEffort || 'off';
+  const activeThread = threads.find((item) => item.id === activeId);
+  const headTitle = activeThread && activeThread.title && activeThread.title !== '新对话' ? activeThread.title : '新对话';
+
+  if (storageState !== 'ready') {
+    return (
+      <View style={[styles.root, { backgroundColor: t.bg }]}>
+        <StatusBar style="light" />
+        <View style={[styles.gateHeader, { paddingTop: insets.top + 12, backgroundColor: t.accent }]} >
+          <Text style={styles.gateHeadTitle}>Agent</Text>
+          <Text style={styles.gateHeadSub}>存储与目录</Text>
+        </View>
+        <View style={styles.gateBody}>
+          {storageState === 'checking' ? (
+            <View style={styles.gateBox}>
+              <ActivityIndicator size="small" color={t.accent} />
+              <Text style={[styles.gateText, { color: t.muted }]}>正在检查公共目录…</Text>
+            </View>
+          ) : (
+            <View style={[styles.gateCard, { backgroundColor: t.card, borderColor: t.line, borderRadius: t.radius.card }]}>
+              <View style={[styles.gateIcon, { backgroundColor: t.accentSoft }]}>
+                <Ionicons name="folder-open-outline" size={24} color={t.accent} />
+              </View>
+              <Text style={[styles.gateTitle, { color: t.text }]}>需要访问公共目录</Text>
+              <Text style={[styles.gateDesc, { color: t.muted }]}>
+                Agent 的工作空间和源码下载都放在公共目录：{PUBLIC_ROOT_PATH}。授权「所有文件访问权限」后会自动创建 Source Code 和 Agent 目录，不再写应用私有 data 目录。
+              </Text>
+              <Text style={[styles.gatePath, { color: t.faint, backgroundColor: t.sunken }]}>{PUBLIC_ROOT_PATH}</Text>
+              <Press onPress={() => checkStorage(true)} hitSlop={6} style={[styles.gateBtn, { backgroundColor: t.accent }]}>
+                <Ionicons name="shield-checkmark-outline" size={16} color={colors.white} />
+                <Text style={styles.gateBtnText}>去授权公共目录</Text>
+              </Press>
+              <Text style={[styles.gateHint, { color: t.faint }]}>在系统页面打开开关后直接返回 APP，会自动刷新并创建目录</Text>
+            </View>
+          )}
+        </View>
+      </View>
+    );
+  }
+
 
   return (
     <KeyboardAvoidingView
       style={[styles.root, { backgroundColor: t.bg }]}
       behavior={Platform.OS === 'ios' ? 'padding' : undefined}
     >
-      <View style={[styles.header, { paddingTop: insets.top + 10, borderBottomColor: t.line }]}>
-        <View style={{ flex: 1 }}>
-          <View style={styles.titleRow}>
-            <Text style={[styles.title, { color: t.text }]}>Agent</Text>
-            <View style={[styles.betaTag, { backgroundColor: t.accentSoft }]}>
-              <Text style={[styles.betaText, { color: t.accent }]}>Work</Text>
-            </View>
-          </View>
-          <Press onPress={openWorkspaceSheet} hitSlop={6} style={styles.wsBtn}>
-            <Ionicons name="folder-open-outline" size={12} color={t.muted} />
-            <Text style={[styles.wsText, { color: t.muted }]} numberOfLines={1}>
-              工作空间 · {workspace}
-            </Text>
-            <Ionicons name="chevron-down" size={12} color={t.faint} />
-          </Press>
+      <StatusBar style="light" />
+      <View style={[styles.header, { paddingTop: insets.top + 8, backgroundColor: t.accent }]} >
+        <Press onPress={() => setDrawerOpen(true)} hitSlop={8} style={styles.headBtn}>
+          <Ionicons name="menu" size={23} color="#ffffff" />
+        </Press>
+        <View style={styles.headCenter}>
+          <Text style={styles.headTitle} numberOfLines={1}>{headTitle}</Text>
+          <Text style={styles.headSub} numberOfLines={1}>
+            {configured ? config.model : '未配置模型'} · {workspace}
+          </Text>
         </View>
-        <View style={styles.headerActions}>
-          <Press onPress={() => setHistoryOpen(true)} hitSlop={6} style={[styles.iconBtn, { backgroundColor: t.sunken }]}>
-            <Ionicons name="time-outline" size={18} color={t.muted} />
-          </Press>
-          <Press onPress={newChat} hitSlop={6} style={[styles.iconBtn, { backgroundColor: t.sunken }]}>
-            <Ionicons name="create-outline" size={18} color={t.muted} />
-          </Press>
-          <Press onPress={() => navigation.navigate('AgentSkills')} hitSlop={6} style={[styles.iconBtn, { backgroundColor: t.sunken }]}>
-            <Ionicons name="extension-puzzle-outline" size={18} color={t.muted} />
-          </Press>
-          <Press onPress={() => navigation.navigate('AgentSettings')} hitSlop={6} style={[styles.iconBtn, { backgroundColor: t.sunken }]}>
-            <Ionicons name="options-outline" size={18} color={t.muted} />
-          </Press>
-        </View>
+        <Press onPress={() => navigation.navigate('LocalTerminal')} hitSlop={8} style={styles.headBtn}>
+          <Ionicons name="terminal-outline" size={20} color="#ffffff" />
+        </Press>
+        <Press onPress={() => navigation.navigate('AgentSettings')} hitSlop={8} style={styles.headBtn}>
+          <Ionicons name="options-outline" size={20} color="#ffffff" />
+        </Press>
       </View>
 
       <ScrollView
@@ -634,7 +709,7 @@ function AgentWorkbench() {
               <View style={[styles.heroMeta, { backgroundColor: t.sunken, borderRadius: t.radius.control }]}>
                 <Ionicons name="lock-closed-outline" size={12} color={t.muted} />
                 <Text style={[styles.heroMetaText, { color: t.muted }]} numberOfLines={1}>
-                  EchoxDownload/Agent/user/{workspace}
+                  Download/EchoxDownload/Agent/user/{workspace}
                 </Text>
               </View>
               {!configured && configLoaded ? (
@@ -788,17 +863,34 @@ function AgentWorkbench() {
           </View>
         ) : null}
 
-        <View style={styles.usageTopRow}>
-          <Text style={[styles.contextText, { color: t.faint }]} numberOfLines={1}>
-            工作区 {workspace} · {userTurns} 轮对话
-          </Text>
-          <Press onPress={cycleEffort} hitSlop={6} style={[styles.thinkChip, { backgroundColor: t.sunken }]}>
-            <Ionicons name="bulb-outline" size={11} color={effort === 'off' ? t.faint : t.accent} />
-            <Text style={[styles.thinkText, { color: effort === 'off' ? t.faint : t.accent }]}>
-              思考 · {EFFORT_LABEL[effort]}
-            </Text>
+        <ScrollView
+          horizontal
+          showsHorizontalScrollIndicator={false}
+          style={{ marginBottom: 6 }}
+          contentContainerStyle={styles.pillRow}
+        >
+          <Press onPress={() => setSheet('memory')} hitSlop={4} style={[styles.pill, { backgroundColor: t.sunken }]}>
+            <Ionicons name="albums-outline" size={12} color={t.accent} />
+            <Text style={[styles.pillText, { color: t.text }]}>记忆 {formatTokens(windowTokens)}</Text>
           </Press>
-        </View>
+          <Press onPress={() => setSheet('permission')} hitSlop={4} style={[styles.pill, { backgroundColor: t.sunken }]}>
+            <Ionicons name="shield-checkmark-outline" size={12} color={t.accent} />
+            <Text style={[styles.pillText, { color: t.text }]}>审批 {PERM_LABEL[permissionMode]}</Text>
+          </Press>
+          <Press onPress={() => setSheet('effort')} hitSlop={4} style={[styles.pill, { backgroundColor: effort === 'off' ? t.sunken : t.accentSoft }]}>
+            <Ionicons name="bulb-outline" size={12} color={effort === 'off' ? t.muted : t.accent} />
+            <Text style={[styles.pillText, { color: effort === 'off' ? t.text : t.accent }]}>思考 {EFFORT_LABEL[effort]}</Text>
+          </Press>
+          <Press onPress={openWorkspaceSheet} hitSlop={4} style={[styles.pill, { backgroundColor: t.sunken }]}>
+            <Ionicons name="folder-outline" size={12} color={t.accent} />
+            <Text style={[styles.pillText, { color: t.text }]}>工作区 {workspace}</Text>
+          </Press>
+          <Press onPress={() => navigation.navigate('AgentSkills')} hitSlop={4} style={[styles.pill, { backgroundColor: t.sunken }]}>
+            <Ionicons name="extension-puzzle-outline" size={12} color={t.accent} />
+            <Text style={[styles.pillText, { color: t.text }]}>技能 {allSkills.length}</Text>
+          </Press>
+        </ScrollView>
+
         <View style={styles.usageRow}>
           <View style={[styles.usageTrack, { backgroundColor: t.sunken }]}>
             <View
@@ -821,7 +913,7 @@ function AgentWorkbench() {
               {
                 backgroundColor: t.card,
                 borderColor: t.line,
-                borderRadius: t.radius.card,
+                borderRadius: 22,
                 borderWidth: soft ? 0 : StyleSheet.hairlineWidth,
               },
               soft ? t.cardShadow : null,
@@ -830,14 +922,14 @@ function AgentWorkbench() {
             <TextInput
               value={input}
               onChangeText={setInput}
-              placeholder={configured ? '让 Agent 帮你做点什么…' : '先到右上角设置里配置模型'}
+              placeholder={configured ? '让 Agent 帮你做点什么…' : '先配置模型，再开始对话'}
               placeholderTextColor={t.faint}
               multiline
               maxLength={4000}
               style={[styles.input, { color: t.text }]}
               editable={!running}
             />
-            <Text style={[styles.charCount, { color: t.faint }]}>{input.length}/4000</Text>
+            {input.length > 3500 ? <Text style={[styles.charCount, { color: t.faint }]}>{input.length}/4000</Text> : null}
           </View>
           {running ? (
             <Press onPress={stop} hitSlop={6}>
@@ -853,7 +945,20 @@ function AgentWorkbench() {
             </Press>
           )}
         </View>
+        <View style={styles.composerFoot}>
+          <Press onPress={() => navigation.navigate('AgentSettings')} hitSlop={6} style={[styles.modelChip, { backgroundColor: t.sunken }]}>
+            <Ionicons name="hardware-chip-outline" size={11} color={t.muted} />
+            <Text style={[styles.modelChipText, { color: t.muted }]} numberOfLines={1}>
+              {configured ? config.model : '未配置模型'}
+            </Text>
+            <Ionicons name="chevron-down" size={11} color={t.faint} />
+          </Press>
+          <Text style={[styles.footMeta, { color: t.faint }]} numberOfLines={1}>
+            {userTurns} 轮对话
+          </Text>
+        </View>
       </View>
+
 
       {/* 工作空间 */}
       <Modal visible={sheetOpen} transparent animationType="fade" onRequestClose={() => setSheetOpen(false)}>
@@ -952,6 +1057,198 @@ function AgentWorkbench() {
           </View>
         </View>
       </Modal>
+
+      <Modal visible={drawerOpen} transparent animationType="fade" onRequestClose={() => setDrawerOpen(false)}>
+        <View style={styles.drawerMask}>
+          <Pressable style={StyleSheet.absoluteFill} onPress={() => setDrawerOpen(false)} />
+          <View style={[styles.drawer, { backgroundColor: t.card, paddingTop: insets.top + 18 }]}>
+            <View style={styles.drawerBrand}>
+              <View style={[styles.drawerLogo, { backgroundColor: t.accent }]}>
+                <Ionicons name="sparkles" size={20} color="#ffffff" />
+              </View>
+              <View style={{ flex: 1 }}>
+                <Text style={[styles.drawerName, { color: t.text }]}>Echox AI</Text>
+                <View style={styles.drawerStatus}>
+                  <View style={[styles.statusDot, { backgroundColor: configured ? '#22c55e' : '#f59e0b' }]} />
+                  <Text style={[styles.statusText, { color: t.muted }]} numberOfLines={1}>
+                    {configured ? config.model : '未配置模型'}
+                  </Text>
+                </View>
+              </View>
+            </View>
+
+            <View style={[styles.statsRow, { backgroundColor: t.sunken }]}>
+              <View style={styles.statItem}>
+                <Text style={[styles.statNum, { color: t.text }]}>10</Text>
+                <Text style={[styles.statLabel, { color: t.faint }]}>工具</Text>
+              </View>
+              <View style={styles.statItem}>
+                <Text style={[styles.statNum, { color: t.text }]}>{PERM_LABEL[permissionMode]}</Text>
+                <Text style={[styles.statLabel, { color: t.faint }]}>审批</Text>
+              </View>
+              <View style={styles.statItem}>
+                <Text style={[styles.statNum, { color: t.text }]}>{threads.length}</Text>
+                <Text style={[styles.statLabel, { color: t.faint }]}>对话</Text>
+              </View>
+            </View>
+
+            <Text style={[styles.drawerSection, { color: t.faint }]}>AI 功能</Text>
+            <Press onPress={() => setDrawerOpen(false)} hitSlop={4} style={[styles.drawerItem, { backgroundColor: t.accentSoft }]}>
+              <Ionicons name="chatbubble-ellipses" size={18} color={t.accent} />
+              <Text style={[styles.drawerItemText, { color: t.accent }]}>AI 对话</Text>
+            </Press>
+            <Press onPress={() => { setDrawerOpen(false); navigation.navigate('AgentSettings'); }} hitSlop={4} style={styles.drawerItem}>
+              <Ionicons name="options-outline" size={18} color={t.muted} />
+              <Text style={[styles.drawerItemText, { color: t.text }]}>助手配置</Text>
+            </Press>
+            <Press onPress={() => { setDrawerOpen(false); setHistoryOpen(true); }} hitSlop={4} style={styles.drawerItem}>
+              <Ionicons name="time-outline" size={18} color={t.muted} />
+              <Text style={[styles.drawerItemText, { color: t.text }]}>记忆库 · 对话记录</Text>
+            </Press>
+            <Press onPress={() => { setDrawerOpen(false); navigation.navigate('AgentSkills'); }} hitSlop={4} style={styles.drawerItem}>
+              <Ionicons name="extension-puzzle-outline" size={18} color={t.muted} />
+              <Text style={[styles.drawerItemText, { color: t.text }]}>技能插件库</Text>
+            </Press>
+            <Press onPress={() => { setDrawerOpen(false); navigation.navigate('DownloadSettings'); }} hitSlop={4} style={styles.drawerItem}>
+              <Ionicons name="folder-open-outline" size={18} color={t.muted} />
+              <Text style={[styles.drawerItemText, { color: t.text }]}>存储与目录</Text>
+            </Press>
+            <View style={{ flex: 1 }} />
+            <View style={[styles.drawerFoot, { borderTopColor: t.line }]}>
+              <Press onPress={() => { setDrawerOpen(false); navigation.navigate('LocalTerminal'); }} style={styles.drawerFootBtn}>
+                <Ionicons name="terminal-outline" size={18} color={t.muted} />
+                <Text style={[styles.drawerFootText, { color: t.muted }]}>本地终端</Text>
+              </Press>
+              <Press onPress={() => { setDrawerOpen(false); navigation.navigate('Ssh'); }} style={styles.drawerFootBtn}>
+                <Ionicons name="server-outline" size={18} color={t.muted} />
+                <Text style={[styles.drawerFootText, { color: t.muted }]}>SSH</Text>
+              </Press>
+              <Press onPress={() => { setDrawerOpen(false); navigation.navigate('DownloadSettings'); }} style={styles.drawerFootBtn}>
+                <Ionicons name="settings-outline" size={18} color={t.muted} />
+                <Text style={[styles.drawerFootText, { color: t.muted }]}>设置</Text>
+              </Press>
+            </View>
+          </View>
+       </View>
+      </Modal>
+
+
+      <Modal visible={!!sheet} transparent animationType="fade" onRequestClose={() => setSheet('')}>
+        <View style={styles.sheetMask}>
+          <Pressable style={StyleSheet.absoluteFill} onPress={() => setSheet('')} />
+          <View style={[styles.sheet, { backgroundColor: t.card, paddingBottom: insets.bottom + 14, borderRadius: 24 }]}>
+            {sheet === 'permission' ? (
+              <>
+                <Text style={[styles.sheetTitleNew, { color: t.text }]}>操作审批</Text>
+                <Text style={[styles.sheetSubNew, { color: t.faint }]}>授权规则在对话里随时切换</Text>
+                {(['manual', 'auto', 'full', 'custom'] as PermissionMode[]).map((key) => {
+                  const active = permissionMode === key;
+                  return (
+                    <Press
+                      key={key}
+                      onPress={() => {
+                        setSheet('');
+                        if (key === 'custom') navigation.navigate('AgentSettings');
+                        else saveSetting({ permissionMode: key });
+                      }}
+                      hitSlop={3}
+                      style={[styles.sheetOpt, { borderColor: active ? t.accent : t.line, backgroundColor: active ? t.accentSoft : t.bg }]}
+                    >
+                      <View style={{ flex: 1 }}>
+                        <Text style={[styles.sheetOptTitle, { color: active ? t.accent : t.text }]}>{PERM_LABEL[key]}</Text>
+                        <Text style={[styles.sheetOptDesc, { color: t.muted }]}>{PERM_DESC[key]}</Text>
+                      </View>
+                      <View style={styles.sheetOptCheck}>
+                        {active ? <Ionicons name="checkmark-circle" size={19} color={t.accent} /> : null}
+                      </View>
+                    </Press>
+                  );
+                })}
+              </>
+            ) : null}
+
+            {sheet === 'effort' ? (
+              <>
+                <Text style={[styles.sheetTitleNew, { color: t.text }]}>思考强度</Text>
+                <Text style={[styles.sheetSubNew, { color: t.faint }]}>按接口的 reasoning_effort 定义（默认不传）</Text>
+                {EFFORTS.map((key) => {
+                  const active = effort === key;
+                  return (
+                    <Press
+                      key={key}
+                      onPress={() => {
+                        saveSetting({ reasoningEffort: key });
+                        setSheet('');
+                      }}
+                      hitSlop={3}
+                      style={[styles.sheetOpt, { borderColor: active ? t.accent : t.line, backgroundColor: active ? t.accentSoft : t.bg }]}
+                    >
+                      <View style={{ flex: 1 }}>
+                        <Text style={[styles.sheetOptTitle, { color: active ? t.accent : t.text }]}>{EFFORT_LABEL[key]}</Text>
+                        <Text style={[styles.sheetOptDesc, { color: t.muted }]}>{EFFORT_DESC[key]}</Text>
+                      </View>
+                      <View style={styles.sheetOptCheck}>
+                        {active ? <Ionicons name="checkmark-circle" size={19} color={t.accent} /> : null}
+                      </View>
+                    </Press>
+                  );
+                })}
+              </>
+            ) : null}
+            {sheet === 'memory' ? (
+              <>
+                <Text style={[styles.sheetTitleNew, { color: t.text }]}>记忆与上下文</Text>
+                <Text style={[styles.sheetSubNew, { color: t.faint }]}>
+                  上下文窗口决定每次带给模型的历史长度；当前 ≈{formatTokens(usedTokens)}/{formatTokens(windowTokens)}
+                </Text>
+                <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8 }}>
+                  {CONTEXT_SIZES.map((size) => {
+                    const active = windowTokens === size;
+                    return (
+                      <Press
+                        key={size}
+                        onPress={() => saveSetting({ contextWindow: size })}
+                        hitSlop={4}
+                        style={[
+                          styles.sheetOpt,
+                          { marginBottom: 0, paddingHorizontal: 14, borderColor: active ? t.accent : t.line, backgroundColor: active ? t.accentSoft : t.bg },
+                        ]}
+                      >
+                        <Text style={[styles.sheetOptTitle, { color: active ? t.accent : t.text }]}>{size / 1000}K</Text>
+                      </Press>
+                    );
+                  })}
+                </View>
+                <View style={[styles.sheetActions]}>
+                  <Press
+                    onPress={() => {
+                      setSheet('');
+                      compactCurrent();
+                    }}
+                    hitSlop={4}
+                    style={[styles.sheetActionBtn, { backgroundColor: t.sunken }]}
+                  >
+                    <Ionicons name="albums-outline" size={15} color={t.accent} />
+                    <Text style={[styles.sheetActionText, { color: t.text }]}>压缩上下文</Text>
+                  </Press>
+                  <Press
+                    onPress={() => {
+                      setSheet('');
+                      clearCurrentMessages();
+                    }}
+                    hitSlop={4}
+                    style={[styles.sheetActionBtn, { backgroundColor: t.sunken }]}
+                  >
+                    <Ionicons name="trash-outline" size={15} color={t.danger} />
+                    <Text style={[styles.sheetActionText, { color: t.danger }]}>清空当前对话</Text>
+                  </Press>
+                </View>
+              </>
+            ) : null}
+          </View>
+        </View>
+      </Modal>
+
     </KeyboardAvoidingView>
   );
 }
@@ -972,6 +1269,7 @@ function AssistantBlock({
   const { t } = useTheme();
   const soft = t.mode === 'soft';
   const steps = message.steps || [];
+  const [showThink, setShowThink] = useState(false);
   const files = message.files || [];
   const hasContent = !!message.content.trim();
   const showTyping = running && !hasContent && !message.error;
@@ -1006,6 +1304,23 @@ function AssistantBlock({
           </View>
         ) : null}
       </View>
+
+      {message.thinking ? (
+        <View style={[styles.thinkBox, { backgroundColor: t.sunken, borderRadius: t.radius.control }]}>
+          <Press onPress={() => setShowThink((v) => !v)} hitSlop={4} style={styles.thinkToggle}>
+            <Ionicons name="bulb-outline" size={13} color={t.muted} />
+            <Text style={[styles.thinkToggleText, { color: t.muted }]}>
+              思考过程 · {showThink ? '收起' : '展开'}
+            </Text>
+            <Ionicons name={showThink ? 'chevron-up' : 'chevron-down'} size={13} color={t.faint} />
+          </Press>
+          {showThink ? (
+            <Text style={[styles.thinkBody, { color: t.muted }]} selectable>
+              {message.thinking}
+            </Text>
+          ) : null}
+        </View>
+      ) : null}
 
       {steps.length ? (
         <View style={[styles.stepsBox, { backgroundColor: t.sunken, borderRadius: t.radius.control }]}>
@@ -1115,7 +1430,7 @@ const styles = StyleSheet.create({
   webTitle: { fontSize: 15, fontWeight: '800' },
   webDesc: { fontSize: 12.5, lineHeight: 19, textAlign: 'center' },
 
-  header: { flexDirection: 'row', alignItems: 'flex-end', paddingHorizontal: 16, paddingBottom: 10, gap: 8 },
+  header: { flexDirection: 'row', alignItems: 'center', paddingHorizontal: 8, paddingBottom: 10, gap: 2 },
   titleRow: { flexDirection: 'row', alignItems: 'center', gap: 7 },
   title: { fontSize: 22, fontWeight: '800', letterSpacing: -0.3 },
   betaTag: { paddingHorizontal: 7, paddingVertical: 2, borderRadius: 999 },
@@ -1166,6 +1481,10 @@ const styles = StyleSheet.create({
   userText: { color: '#ffffff', fontSize: 13.5, lineHeight: 20 },
 
   assistantCard: { padding: 12, marginBottom: 12, gap: 9 },
+  thinkBox: { paddingHorizontal: 10, paddingVertical: 8, gap: 6 },
+  thinkToggle: { flexDirection: 'row', alignItems: 'center', gap: 5 },
+  thinkToggleText: { fontSize: 11, fontWeight: '700', flex: 1 },
+  thinkBody: { fontSize: 11.5, lineHeight: 18 },
   assistantHead: { flexDirection: 'row', alignItems: 'center', gap: 6 },
   assistantAvatar: { width: 22, height: 22, borderRadius: 8, alignItems: 'center', justifyContent: 'center' },
   assistantName: { fontSize: 11, fontWeight: '700', letterSpacing: 0.2 },
@@ -1246,7 +1565,7 @@ const styles = StyleSheet.create({
   usageFill: { height: 4, borderRadius: 2 },
   usageText: { flex: 1, fontSize: 9.5 },
   composerRow: { flexDirection: 'row', alignItems: 'flex-end', gap: 8 },
-  inputWrap: { flex: 1, paddingHorizontal: 12, paddingTop: 8, paddingBottom: 5, borderWidth: StyleSheet.hairlineWidth },
+  inputWrap: { flex: 1, paddingHorizontal: 14, paddingTop: 10, paddingBottom: 8, borderWidth: StyleSheet.hairlineWidth },
   input: { minHeight: 34, maxHeight: 104, fontSize: 13.5, lineHeight: 19, padding: 0, textAlignVertical: 'top' },
   charCount: { fontSize: 9, textAlign: 'right', marginTop: 2 },
   sendBtn: { width: 42, height: 42, borderRadius: 21, alignItems: 'center', justifyContent: 'center' },
@@ -1266,4 +1585,60 @@ const styles = StyleSheet.create({
   wsCreateRow: { flexDirection: 'row', alignItems: 'center', gap: 8, marginTop: 10, paddingTop: 12, borderTopWidth: StyleSheet.hairlineWidth },
   wsInput: { flex: 1, height: 40, paddingHorizontal: 12, fontSize: 13 },
   wsAddBtn: { width: 40, height: 40, borderRadius: 20, alignItems: 'center', justifyContent: 'center' },
+  gateHeader: { paddingHorizontal: 18, paddingBottom: 14 },
+  gateHeadTitle: { color: '#fff', fontSize: 20, fontWeight: '800' },
+  gateHeadSub: { color: 'rgba(255,255,255,0.72)', fontSize: 11.5, marginTop: 3 },
+  gateBody: { flex: 1, justifyContent: 'center', paddingHorizontal: 20, paddingBottom: 80 },
+  gateBox: { alignItems: 'center', gap: 10 },
+  gateText: { fontSize: 12.5 },
+  gateCard: { padding: 20, borderWidth: StyleSheet.hairlineWidth, gap: 10 },
+  gateIcon: { width: 46, height: 46, borderRadius: 16, alignItems: 'center', justifyContent: 'center' },
+  gateTitle: { fontSize: 17, fontWeight: '800' },
+  gateDesc: { fontSize: 12.5, lineHeight: 20 },
+  gatePath: { fontSize: 11, paddingHorizontal: 10, paddingVertical: 8, borderRadius: 10, fontFamily: 'monospace' },
+  gateBtn: { flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 6, height: 46, borderRadius: 23, marginTop: 4 },
+  gateBtnText: { color: '#fff', fontSize: 13.5, fontWeight: '800' },
+  gateHint: { fontSize: 10.5, textAlign: 'center', lineHeight: 15 },
+
+  headBtn: { width: 38, height: 38, borderRadius: 19, alignItems: 'center', justifyContent: 'center' },
+  headCenter: { flex: 1, alignItems: 'center', paddingHorizontal: 4 },
+  headTitle: { color: '#ffffff', fontSize: 16.5, fontWeight: '800' },
+  headSub: { color: 'rgba(255,255,255,0.72)', fontSize: 10.5, marginTop: 2 },
+
+  pillRow: { gap: 7, paddingHorizontal: 2, paddingVertical: 2 },
+  pill: { flexDirection: 'row', alignItems: 'center', gap: 4, paddingHorizontal: 10, paddingVertical: 6, borderRadius: 999 },
+  pillText: { fontSize: 11, fontWeight: '700' },
+  composerFoot: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginTop: 8, paddingHorizontal: 2 },
+  modelChip: { flexDirection: 'row', alignItems: 'center', gap: 4, paddingHorizontal: 10, paddingVertical: 6, borderRadius: 999, maxWidth: '72%' },
+  modelChipText: { fontSize: 11, fontWeight: '600' },
+  footMeta: { fontSize: 10.5 },
+
+  drawerMask: { flex: 1, backgroundColor: 'rgba(15,23,42,0.45)', flexDirection: 'row' },
+  drawer: { width: '78%', maxWidth: 330, borderTopRightRadius: 24, borderBottomRightRadius: 24, paddingHorizontal: 16, paddingBottom: 16 },
+  drawerBrand: { flexDirection: 'row', alignItems: 'center', gap: 11, marginBottom: 16 },
+  drawerLogo: { width: 42, height: 42, borderRadius: 14, alignItems: 'center', justifyContent: 'center' },
+  drawerName: { fontSize: 18, fontWeight: '800' },
+  drawerStatus: { flexDirection: 'row', alignItems: 'center', gap: 5, marginTop: 3 },
+  statusDot: { width: 7, height: 7, borderRadius: 4 },
+  statusText: { fontSize: 11 },
+  statsRow: { flexDirection: 'row', borderRadius: 16, paddingVertical: 12, marginBottom: 16 },
+  statItem: { flex: 1, alignItems: 'center', gap: 3 },
+  statNum: { fontSize: 14, fontWeight: '800' },
+  statLabel: { fontSize: 10.5 },
+  drawerSection: { fontSize: 11, fontWeight: '700', letterSpacing: 0.4, marginBottom: 6, marginLeft: 4 },
+  drawerItem: { flexDirection: 'row', alignItems: 'center', gap: 12, paddingHorizontal: 12, paddingVertical: 12, borderRadius: 14, marginBottom: 4 },
+  drawerItemText: { fontSize: 13.5, fontWeight: '700' },
+  drawerFoot: { flexDirection: 'row', borderTopWidth: StyleSheet.hairlineWidth, paddingTop: 12, gap: 8 },
+  drawerFootBtn: { flex: 1, alignItems: 'center', gap: 4, paddingVertical: 6 },
+  drawerFootText: { fontSize: 10.5 },
+
+  sheetTitleNew: { fontSize: 16, fontWeight: '800', marginBottom: 4 },
+  sheetSubNew: { fontSize: 11, lineHeight: 16, marginBottom: 10 },
+  sheetOpt: { flexDirection: 'row', alignItems: 'center', gap: 10, paddingHorizontal: 12, paddingVertical: 11, borderRadius: 14, borderWidth: 1, marginBottom: 7 },
+  sheetOptTitle: { fontSize: 13, fontWeight: '700' },
+  sheetOptDesc: { fontSize: 10.5, marginTop: 2, lineHeight: 15 },
+  sheetOptCheck: { width: 20, alignItems: 'center' },
+  sheetActions: { flexDirection: 'row', gap: 8, marginTop: 8 },
+  sheetActionBtn: { flex: 1, height: 42, borderRadius: 21, alignItems: 'center', justifyContent: 'center', flexDirection: 'row', gap: 5 },
+  sheetActionText: { fontSize: 12, fontWeight: '700' },
 });

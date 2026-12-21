@@ -25,7 +25,7 @@ import {
   openTermuxApp,
   runTermuxCommand,
 } from '../../shared/lib/native';
-import { loadWorkspaceName, useModelConfig } from '../../agent/store';
+import { loadWorkspaceName } from '../../agent/store';
 import { workspaceDir } from '../../agent/fs';
 
 type Nav = NativeStackNavigationProp<RootStackParamList>;
@@ -60,7 +60,6 @@ function uriToPath(uri: string): string {
 export function LocalTerminalScreen() {
   const navigation = useNavigation<Nav>();
   const insets = useSafeAreaInsets();
-  const [config, saveConfig, configLoaded] = useModelConfig();
   const [mode, setMode] = useState<TerminalMode>('builtin');
   const modeRef = useRef<TerminalMode>('builtin');
   const [status, setStatus] = useState<'opening' | 'ready' | 'closed' | 'error'>('opening');
@@ -162,16 +161,15 @@ export function LocalTerminalScreen() {
     };
   }, [append]);
 
-  // 配置加载后按保存的后端启动
+  // 默认直接用内置 sh（AI 调终端不需要用户先手动选后端）；Termux 仅在用户主动切换时使用
   useEffect(() => {
-    if (!configLoaded || bootedRef.current) return;
+    if (bootedRef.current) return;
     bootedRef.current = true;
-    const wanted: TerminalMode = config.terminalBackend === 'termux' ? 'termux' : 'builtin';
-    modeRef.current = wanted;
-    setMode(wanted);
-    start(wanted);
+    modeRef.current = 'builtin';
+    setMode('builtin');
+    start('builtin');
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [configLoaded]);
+  }, []);
 
   useEffect(
     () => () => {
@@ -195,7 +193,6 @@ export function LocalTerminalScreen() {
     if (next === modeRef.current || termuxBusy) return;
     modeRef.current = next;
     setMode(next);
-    saveConfig({ ...config, terminalBackend: next }).catch(() => undefined);
     bufferRef.current = '';
     setOutput('');
     await start(next);

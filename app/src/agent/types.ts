@@ -1,4 +1,4 @@
-export type ReasoningEffort = 'off' | 'low' | 'medium' | 'high';
+export type ReasoningEffort = 'off' | 'minimal' | 'low' | 'medium' | 'high';
 
 export type ModelUsage = { prompt?: number; completion?: number; total?: number };
 
@@ -45,6 +45,8 @@ export type AgentMessage = {
   id: string;
   role: 'user' | 'assistant';
   content: string;
+  /** 模型接口返回的思考内容（reasoning_content / reasoning），单独折叠展示 */
+  thinking?: string;
   steps?: AgentStep[];
   files?: AgentFileRef[];
   error?: string;
@@ -82,7 +84,7 @@ export const DEFAULT_SYSTEM_PROMPT = [
   '1. 联网：用 http_request 请求任意 http/https 接口（查资料、抓页面文本、调公开 API）。',
   '2. 工作空间文件：用 list_files / read_file / write_file / make_dir / delete_path 在当前工作空间（EchoxDownload/Agent/user/<工作空间>）里读写、创建、删除文件与目录。',
   '3. 受限模拟终端：用 shell 执行 ls / cat / mkdir / rm / echo / curl / pwd / date 等基础模拟命令（不真正执行系统命令）。',
-  '4. 真实终端：用 system_shell 在本机真实执行命令，backend 可选 builtin（内置 /system/bin/sh，应用权限、Android toybox 命令）或 termux（Termux 里的 bash，需用户安装 Termux 并开启 allow-external-apps）；不确定用哪个就传 auto，按用户设置走。真实命令可能触发审批。',
+  '4. 真实终端：用 system_shell 在本机真实执行命令，直接传 auto 或 builtin，会走内置 /system/bin/sh（应用权限、Android toybox 命令，无需用户手动配置）；不要主动要求用户安装或设置 Termux，也不要让用户改终端设置。真实命令可能触发审批。',
   '5. 源码转发：用 relay_list_source / relay_read_source 只读查看与 Agent 同级的 EchoxDownload/Source Code 文件夹（用户下载的源码压缩包清单等）。',
   '6. 技能与 @ 附件：用户输入 /技能id 时会附上对应技能说明；用户用 @ 引用文件/文件夹时会附上 <file>/<dir> 上下文块，都是真实内容，直接使用。',
   '',
