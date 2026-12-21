@@ -69,7 +69,8 @@
         }
       ],
       "expo-audio",
-      "expo-asset"
+      "expo-asset",
+      "./plugins/with-packaging-fix"
     ],
     "extra": {
       "apiPort": 8090
