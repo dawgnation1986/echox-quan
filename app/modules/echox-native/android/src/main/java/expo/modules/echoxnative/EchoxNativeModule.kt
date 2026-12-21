@@ -449,19 +449,32 @@ class EchoxNativeModule : Module() {
           reader.start()
           val timeout = if (timeoutMs in 1000..120000) timeoutMs else 30000
           val deadline = System.currentTimeMillis() + timeout
-          while (process.isAlive && System.currentTimeMillis() < deadline) {
+          var exitCode = -1
+          var finished = false
+          while (System.currentTimeMillis() < deadline) {
+            try {
+              exitCode = process.exitValue()
+              finished = true
+              break
+            } catch (_: IllegalThreadStateException) {
+            }
             try { Thread.sleep(40) } catch (_: InterruptedException) { break }
           }
           var timedOut = false
-          if (process.isAlive) {
+          if (!finished) {
             timedOut = true
-            try { process.destroyForcibly() } catch (_: Exception) {
+            try { process.destroy() } catch (_: Exception) {
+            }
+            try { exitCode = process.exitValue(); timedOut = false } catch (_: Exception) {
             }
           }
           try { reader.join(500) } catch (_: InterruptedException) {
           }
           val text = synchronized(out) { out.toString() }
-          val exitCode = if (timedOut) -1 else try { process.exitValue() } catch (_: Exception) { -1 }
+          if (exitCode == -1 && !timedOut) {
+            try { exitCode = process.exitValue() } catch (_: Exception) {
+            }
+          }
           promise.resolve(
             mapOf(
               "stdout" to (if (timedOut) "$text\n[超时已终止，${timeout / 1000}s]" else text),
