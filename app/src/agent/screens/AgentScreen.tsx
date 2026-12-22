@@ -1,5 +1,8 @@
 import { Ionicons } from '@expo/vector-icons';
 import * as Clipboard from 'expo-clipboard';
+import * as DocumentPicker from 'expo-document-picker';
+import * as ImagePicker from 'expo-image-picker';
+import { Directory, File } from 'expo-file-system';
 import { StatusBar } from 'expo-status-bar';
 import { useFocusEffect, useNavigation } from '@react-navigation/native';
 import { NativeStackNavigationProp } from '@react-navigation/native-stack';
@@ -27,7 +30,7 @@ import { hasPublicAccess, initStorage, PUBLIC_ROOT_PATH, requestPublicAccess } f
 import { isTermuxInstalled, isTermuxPermissionGranted, openTermuxApp, requestTermuxPermission } from '../../shared/lib/native';
 import { useTheme } from '../../shared/theme/theme-mode';
 import { colors } from '../../shared/theme/theme';
-import { AgentMessage, AgentStep, PermissionMode, ReasoningEffort, SkillInfo, TerminalBackend } from '../types';
+import { AgentAttachment, AgentMessage, AgentStep, PermissionMode, ReasoningEffort, SkillInfo, TerminalBackend } from '../types';
 import {
   AgentThread,
   loadThreads,
@@ -39,7 +42,7 @@ import {
   threadTitleFrom,
   useModelConfig,
 } from '../store';
-import { createWorkspace, deleteWorkspace, listWorkspaces, listWorkspaceDir, listWorkspaceTree, readWorkspaceFile, sanitizeWorkspaceName } from '../fs';
+import { createWorkspace, deleteWorkspace, listWorkspaces, listWorkspaceDir, listWorkspaceTree, readWorkspaceFile, sanitizeWorkspaceName, workspaceDir } from '../fs';
 import { runAgent } from '../runner';
 import { notifyAgentFinished } from '../keepalive';
 import { chatCompletion } from '../model';
@@ -79,9 +82,9 @@ export function AgentScreen() {
       <View style={[styles.webRoot, { backgroundColor: t.bg, paddingTop: 120 }]}>
         <View style={[styles.webCard, { backgroundColor: t.card, borderColor: t.line, borderRadius: t.radius.card }]}>
           <Ionicons name="phone-portrait-outline" size={30} color={t.accent} />
-          <Text style={[styles.webTitle, { color: t.text }]}>Agent 仅在 APP 提供</Text>
+          <Text style={[styles.webTitle, { color: t.text }]}>Agent 仅 Android APP 可使用</Text>
           <Text style={[styles.webDesc, { color: t.muted }]}>
-            网页版保留「工具」区块，Agent 需要本机的文件沙箱、模型 Key 与后台保活能力，请到 Android APP 里使用。
+            网页版已开放入口，但本机的文件沙箱、终端命令、模型 Key 与后台运行只在 APP 内提供，请到 Android APP 里使用完整功能。
           </Text>
         </View>
       </View>
@@ -120,6 +123,7 @@ function AgentWorkbench() {
   const [storageState, setStorageState] = useState<'checking' | 'need' | 'ready'>('checking');
   const [drawerOpen, setDrawerOpen] = useState(false);
   const [keyboardHeight, setKeyboardHeight] = useState(0);
+  const [attachments, setAttachments] = useState<AgentAttachment[]>([]);
   const [sheet, setSheet] = useState<'' | 'permission' | 'effort' | 'memory' | 'terminal'>('');
 
   const scrollRef = useRef<ScrollView>(null);
@@ -363,10 +367,49 @@ function AgentWorkbench() {
     [installedSkills],
   );
 
+  const pickAttachment = useCallback(async (kind: 'image' | 'file') => {
+    try {
+      let uri = '';
+      let name = '';
+      let mime = '';
+      if (kind === 'image') {
+        const perm = await ImagePicker.requestMediaLibraryPermissionsAsync();
+        if (!perm.granted) { toast.show('需要相册权限才能选图片'); return; }
+        const res = await ImagePicker.launchImageLibraryAsync({ mediaTypes: ['images'], quality: 0.9 });
+        if (res.canceled || !res.assets?.length) return;
+        const asset = res.assets[0];
+        uri = asset.uri;
+        name = asset.fileName || `image-${Date.now()}.jpg`;
+        mime = asset.mimeType || 'image/jpeg';
+      } else {
+        const res = await DocumentPicker.getDocumentAsync({ copyToCacheDirectory: true, multiple: false });
+        if (res.canceled || !res.assets?.length) return;
+        const asset = res.assets[0];
+        uri = asset.uri;
+        name = asset.name || `file-${Date.now()}`;
+        mime = asset.mimeType || 'application/octet-stream';
+      }
+      const safe = name.replace(/[\\/:*?"<>|\s]+/g, '-').slice(0, 60) || 'file';
+      const root = workspaceDir(workspaceRef.current);
+      const uploads = new Directory(root, 'uploads');
+      if (!uploads.exists) uploads.create({ intermediates: true, idempotent: true });
+      const fileName = `${Date.now().toString(36)}-${safe}`;
+      const dest = new File(uploads, fileName);
+      const src = new File(uri);
+      src.copy(dest);
+      const rel = `uploads/${fileName}`;
+      setAttachments((prev) => [...prev, { name, path: rel, kind: mime.startsWith('image/') ? 'image' : 'file', mime }]);
+      toast.show(`已添加 ${name}`);
+    } catch (err: any) {
+      toast.show('添加附件失败：' + (err?.message || err));
+    }
+  }, [toast]);
+
   const send = useCallback(
     (raw?: string) => {
       const text = (raw !== undefined ? raw : input).trim();
-      if (!text) return;
+      const pendingAtts = raw !== undefined ? [] : attachments;
+      if (!text && !pendingAtts.length) return;
       if (!configured) {
         Alert.alert('还没配置模型', '先到 Agent 设置里填入 Base URL、API Key 和模型名，才能开始对话。', [
           { text: '取消', style: 'cancel' },
@@ -374,14 +417,23 @@ function AgentWorkbench() {
         ]);
         return;
       }
-      const context = buildUserContext(text);
+      const sendText = text || '请查看我上传的附件';
+      let context = buildUserContext(sendText);
+      if (pendingAtts.length) {
+        const attCtx = pendingAtts
+          .map((att) => `<attachment path="${att.path}" kind="${att.kind}" name="${att.name}">用户上传的${att.kind === 'image' ? '图片' : '文件'}，已保存在工作空间 ${att.path}</attachment>`)
+          .join('\n');
+        context = [context, attCtx].filter(Boolean).join('\n\n');
+      }
       const userMsg: AgentMessage = {
         id: nowId('u'),
         role: 'user',
-        content: text,
+        content: sendText,
         context: context || undefined,
+        attachments: pendingAtts.length ? pendingAtts : undefined,
         ts: Date.now(),
       };
+      if (pendingAtts.length) setAttachments([]);
       if (running) {
         applyMessages([...messagesRef.current, userMsg]);
         pendingInjectRef.current.push(userMsg);
@@ -393,7 +445,7 @@ function AgentWorkbench() {
       setInput('');
       startRun([...messagesRef.current]);
     },
-    [applyMessages, buildUserContext, configured, input, navigation, running, startRun],
+    [applyMessages, attachments, buildUserContext, configured, input, navigation, running, startRun],
   );
 
   const stop = () => {
@@ -692,20 +744,23 @@ function AgentWorkbench() {
     <View style={[styles.root, { backgroundColor: t.bg, paddingBottom: keyboardHeight }]}>
       <StatusBar style="dark" />
       <View style={[styles.header, { paddingTop: insets.top + 8, backgroundColor: t.card, borderBottomWidth: StyleSheet.hairlineWidth, borderBottomColor: t.line }]} >
-        <Press onPress={() => setDrawerOpen(true)} hitSlop={8} style={styles.headBtn}>
-          <Ionicons name="menu" size={23} color={t.text} />
+        <Press onPress={() => setDrawerOpen(true)} hitSlop={6} style={[styles.headAvatar, { backgroundColor: t.accentSoft }]}>
+          <Ionicons name="sparkles" size={17} color={t.accent} />
         </Press>
         <View style={styles.headCenter}>
-          <Text style={[styles.headTitle, { color: t.text }]} numberOfLines={1}>{headTitle}</Text>
-          <Text style={[styles.headSub, { color: t.muted }]} numberOfLines={1}>
-            {configured ? config.model : '未配置模型'} · {workspace}
-          </Text>
+          <Text style={[styles.headTitle, { color: t.text }]} numberOfLines={1}>Echox Agent · {headTitle}</Text>
+          <View style={styles.headStatusRow}>
+            <View style={[styles.headDot, { backgroundColor: configured ? '#22c55e' : '#f59e0b' }]} />
+            <Text style={[styles.headSub, { color: t.muted }]} numberOfLines={1}>
+              {configured ? '已连接' : '未配置模型'} · {config.model || '—'} · {workspace}
+            </Text>
+          </View>
         </View>
         <Press onPress={() => navigation.navigate('LocalTerminal')} hitSlop={8} style={styles.headBtn}>
           <Ionicons name="terminal-outline" size={20} color={t.text} />
         </Press>
-        <Press onPress={() => navigation.navigate('AgentSettings')} hitSlop={8} style={styles.headBtn}>
-          <Ionicons name="options-outline" size={20} color={t.text} />
+        <Press onPress={() => setDrawerOpen(true)} hitSlop={8} style={styles.headBtn}>
+          <Ionicons name="ellipsis-horizontal" size={20} color={t.text} />
         </Press>
       </View>
 
@@ -724,43 +779,34 @@ function AgentWorkbench() {
           </View>
         ) : messages.length === 0 ? (
           <View>
-            <View
-              style={[
-                styles.heroCard,
-                { backgroundColor: t.card, borderColor: t.line, borderRadius: t.radius.card },
-                soft ? t.cardShadow : null,
-              ]}
-            >
-              <View style={[styles.heroIcon, { backgroundColor: t.accentSoft }]}>
-                <Ionicons name="sparkles" size={20} color={t.accent} />
+            <View style={styles.heroClean}>
+              <View style={[styles.heroIconBig, { backgroundColor: t.accentSoft }]}>
+                <Ionicons name="sparkles" size={26} color={t.accent} />
               </View>
-              <Text style={[styles.heroTitle, { color: t.text }]}>我是 Echox Agent</Text>
-              <Text style={[styles.heroDesc, { color: t.muted }]}>
-                能联网、读写和删除工作空间文件、跑受限终端命令，也能只读转发你下载的源码目录。想法越具体，我做得越准。
+              <Text style={[styles.heroTitleClean, { color: t.text }]}>今天想让 Agent 做什么？</Text>
+              <Text style={[styles.heroDescClean, { color: t.muted }]}>
+                联网查资料、读写工作区、跑终端命令、只读查看你下载的源码。直接说需求，或者用 @ 带文件、/ 调技能。
               </Text>
-              <View style={[styles.heroMeta, { backgroundColor: t.sunken, borderRadius: t.radius.control }]}>
-                <Ionicons name="lock-closed-outline" size={12} color={t.muted} />
+              <View style={[styles.heroMetaPill, { backgroundColor: t.sunken }]}>
+                <Ionicons name="folder-outline" size={12} color={t.muted} />
                 <Text style={[styles.heroMetaText, { color: t.muted }]} numberOfLines={1}>
-                  Download/EchoxDownload/Agent/user/{workspace}
+                  /storage/emulated/0/Download/EchoxDownload/Agent/user/{workspace}
                 </Text>
               </View>
               {!configured && configLoaded ? (
-                <View style={[styles.warnBox, { backgroundColor: '#fff7ed', borderColor: '#fed7aa' }]}>
-                  <Ionicons name="alert-circle-outline" size={15} color="#c2410c" />
-                  <Text style={styles.warnText}>还没配置模型，点右上角设置填入 API Key 即可使用</Text>
-                  <Press onPress={() => navigation.navigate('AgentSettings')} hitSlop={6}>
-                    <Text style={[styles.warnLink, { color: t.accent }]}>去配置</Text>
-                  </Press>
-                </View>
+                <Press onPress={() => navigation.navigate('AgentSettings')} style={[styles.heroConfigBtn, { backgroundColor: t.accent }]}>
+                  <Ionicons name="key-outline" size={14} color={colors.white} />
+                  <Text style={styles.heroConfigText}>先去配置模型和 API Key</Text>
+                </Press>
               ) : null}
             </View>
 
-            <Text style={[styles.suggestTitle, { color: t.faint }]}>试着这样问我</Text>
+            <Text style={[styles.suggestTitle, { color: t.faint }]}>建议问题</Text>
             <View style={styles.suggestWrap}>
               {SUGGESTIONS.map((item) => (
                 <Press key={item} onPress={() => send(item)} style={[styles.suggestChip, { backgroundColor: t.card, borderColor: t.line }]} hitSlop={4}>
-                  <Ionicons name="chatbubble-ellipses-outline" size={13} color={t.accent} />
-                  <Text style={[styles.suggestText, { color: t.body }]}>{item}</Text>
+                  <Text style={[styles.suggestText, { color: t.text }]}>{item}</Text>
+                  <Ionicons name="arrow-forward" size={14} color={t.faint} />
                 </Press>
               ))}
             </View>
@@ -769,8 +815,18 @@ function AgentWorkbench() {
           messages.map((item) =>
             item.role === 'user' ? (
               <View key={item.id} style={styles.userRow}>
-                <View style={[styles.userBubble, { backgroundColor: t.accent }]}>
-                  <Text style={styles.userText} selectable>
+                <View style={[styles.userBubble, { backgroundColor: t.sunken }]}>
+                  {item.attachments?.length ? (
+                    <View style={styles.userAtts}>
+                      {item.attachments.map((att) => (
+                        <View key={att.path} style={[styles.userAttChip, { backgroundColor: t.card, borderColor: t.line }]}>
+                          <Ionicons name={att.kind === 'image' ? 'image-outline' : 'document-outline'} size={12} color={t.accent} />
+                          <Text style={[styles.attName, { color: t.muted }]} numberOfLines={1}>{att.name}</Text>
+                        </View>
+                      ))}
+                    </View>
+                  ) : null}
+                  <Text style={[styles.userText, { color: t.text }]} selectable>
                     {item.content}
                   </Text>
                 </View>
@@ -792,7 +848,7 @@ function AgentWorkbench() {
 
       <View style={[styles.composerWrap, { marginBottom: keyboardHeight > 0 ? 8 : bottomGap, backgroundColor: t.bg }]}>
         {approvalReq ? (
-          <View style={[styles.approvalBar, { backgroundColor: '#fff7ed', borderColor: '#fed7aa' }]}>
+          <View style={[styles.approvalCard, { backgroundColor: t.card, borderColor: t.line }]}>
             <Ionicons name="shield-checkmark-outline" size={17} color="#c2410c" />
             <View style={{ flex: 1 }}>
               <Text style={styles.approvalTitle} numberOfLines={1}>
@@ -942,6 +998,20 @@ function AgentWorkbench() {
           </Text>
         </View>
 
+        {attachments.length ? (
+          <ScrollView horizontal showsHorizontalScrollIndicator={false} style={{ marginBottom: 6 }} contentContainerStyle={{ gap: 6 }}>
+            {attachments.map((att, idx) => (
+              <View key={att.path} style={[styles.attChip, { backgroundColor: t.card, borderColor: t.line }]}>
+                <Ionicons name={att.kind === 'image' ? 'image-outline' : 'document-outline'} size={13} color={t.accent} />
+                <Text style={[styles.attName, { color: t.text }]} numberOfLines={1}>{att.name}</Text>
+                <Press onPress={() => setAttachments((prev) => prev.filter((_, i) => i !== idx))} hitSlop={6}>
+                  <Ionicons name="close-circle" size={15} color={t.muted} />
+                </Press>
+              </View>
+            ))}
+          </ScrollView>
+        ) : null}
+
         <View style={styles.composerRow}>
           <View
             style={[
@@ -955,6 +1025,17 @@ function AgentWorkbench() {
               soft ? t.cardShadow : null,
             ]}
           >
+            <Press
+              onPress={() => Alert.alert('添加附件', '选择要上传到工作空间并一起发送给 AI 的内容', [
+                { text: '图片', onPress: () => pickAttachment('image') },
+                { text: '文件', onPress: () => pickAttachment('file') },
+                { text: '取消', style: 'cancel' },
+              ])}
+              hitSlop={6}
+              style={[styles.plusBtn, { backgroundColor: t.sunken }]}
+            >
+              <Ionicons name="add" size={20} color={t.muted} />
+            </Press>
             <TextInput
               value={input}
               onChangeText={setInput}
@@ -974,9 +1055,9 @@ function AgentWorkbench() {
               </View>
             </Press>
           ) : null}
-          <Press onPress={() => send()} hitSlop={6} disabled={!input.trim()}>
-            <View style={[styles.sendBtn, { backgroundColor: input.trim() ? t.accent : t.sunken }]}>
-              <Ionicons name="arrow-up" size={19} color={input.trim() ? colors.white : t.faint} />
+          <Press onPress={() => send()} hitSlop={6} disabled={!input.trim() && !attachments.length}>
+            <View style={[styles.sendBtn, { backgroundColor: input.trim() || attachments.length ? t.accent : t.sunken }]}>
+              <Ionicons name="arrow-up" size={19} color={input.trim() || attachments.length ? colors.white : t.faint} />
             </View>
           </Press>
         </View>
@@ -1365,23 +1446,13 @@ function AssistantBlock({
   const soft = t.mode === 'soft';
   const steps = message.steps || [];
   const [showThink, setShowThink] = useState(false);
+  const [showSteps, setShowSteps] = useState(false);
   const files = message.files || [];
   const hasContent = !!message.content.trim();
   const showTyping = running && !hasContent && !message.error;
 
   return (
-    <View
-      style={[
-        styles.assistantCard,
-        {
-          backgroundColor: t.card,
-          borderColor: t.line,
-          borderRadius: t.radius.card,
-          borderWidth: soft ? 0 : StyleSheet.hairlineWidth,
-        },
-        soft ? t.cardShadow : null,
-      ]}
-    >
+    <View style={styles.assistantCard}>
       <View style={styles.assistantHead}>
         <View style={[styles.assistantAvatar, { backgroundColor: t.accentSoft }]}>
           <Ionicons name="sparkles" size={13} color={t.accent} />
@@ -1418,10 +1489,31 @@ function AssistantBlock({
       ) : null}
 
       {steps.length ? (
-        <View style={[styles.stepsBox, { backgroundColor: t.sunken, borderRadius: t.radius.control }]}>
-          {steps.map((step, index) => (
-            <StepRow key={step.id} step={step} last={index === steps.length - 1} />
-          ))}
+        <View style={{ gap: 6 }}>
+          <Press onPress={() => setShowSteps((v) => !v)} hitSlop={4} style={[styles.stepsLine, { backgroundColor: t.sunken }]}>
+            {steps.some((st) => st.status === 'running') ? (
+              <ActivityIndicator size="small" color={t.accent} />
+            ) : (
+              <Ionicons
+                name="checkmark-circle"
+                size={14}
+                color={steps.some((st) => st.status === 'error') ? t.danger : colors.success}
+              />
+            )}
+            <Text style={[styles.stepsLineText, { color: t.muted }]} numberOfLines={1}>
+              {steps.some((st) => st.status === 'running')
+                ? steps.find((st) => st.status === 'running')?.label || '执行中…'
+                : steps.length + ' 个操作 · 已完成'}
+            </Text>
+            <Ionicons name={showSteps ? 'chevron-up' : 'chevron-down'} size={14} color={t.faint} />
+          </Press>
+          {showSteps ? (
+            <View style={[styles.stepsBox, { backgroundColor: t.sunken, borderRadius: t.radius.control }]}>
+              {steps.map((step, index) => (
+                <StepRow key={step.id} step={step} last={index === steps.length - 1} />
+              ))}
+            </View>
+          ) : null}
         </View>
       ) : null}
 
@@ -1606,10 +1698,10 @@ const styles = StyleSheet.create({
   suggestText: { flex: 1, fontSize: 12.5, lineHeight: 18 },
 
   userRow: { alignItems: 'flex-end', marginBottom: 12 },
-  userBubble: { maxWidth: '86%', borderRadius: 18, borderBottomRightRadius: 6, paddingHorizontal: 14, paddingVertical: 10 },
-  userText: { color: '#ffffff', fontSize: 13.5, lineHeight: 20 },
+  userBubble: { maxWidth: '84%', borderRadius: 20, borderBottomRightRadius: 6, paddingHorizontal: 14, paddingVertical: 10 },
+  userText: { fontSize: 13.5, lineHeight: 20 },
 
-  assistantCard: { padding: 12, marginBottom: 12, gap: 9 },
+  assistantCard: { paddingHorizontal: 2, marginBottom: 18, gap: 8 },
   thinkBox: { paddingHorizontal: 10, paddingVertical: 8, gap: 6 },
   thinkToggle: { flexDirection: 'row', alignItems: 'center', gap: 5 },
   thinkToggleText: { fontSize: 11, fontWeight: '700', flex: 1 },
@@ -1700,8 +1792,8 @@ const styles = StyleSheet.create({
   usageFill: { height: 4, borderRadius: 2 },
   usageText: { flex: 1, fontSize: 9.5 },
   composerRow: { flexDirection: 'row', alignItems: 'flex-end', gap: 8 },
-  inputWrap: { flex: 1, paddingHorizontal: 14, paddingTop: 10, paddingBottom: 8, borderWidth: StyleSheet.hairlineWidth },
-  input: { minHeight: 34, maxHeight: 104, fontSize: 13.5, lineHeight: 19, padding: 0, textAlignVertical: 'top' },
+  inputWrap: { flex: 1, flexDirection: 'row', alignItems: 'flex-end', gap: 4, paddingHorizontal: 8, paddingTop: 7, paddingBottom: 7, borderWidth: StyleSheet.hairlineWidth },
+  input: { flex: 1, minHeight: 34, maxHeight: 104, fontSize: 13.5, lineHeight: 19, paddingVertical: 6, paddingHorizontal: 2, textAlignVertical: 'top' },
   charCount: { fontSize: 9, textAlign: 'right', marginTop: 2 },
   sendBtn: { width: 42, height: 42, borderRadius: 21, alignItems: 'center', justifyContent: 'center' },
 
@@ -1776,4 +1868,22 @@ const styles = StyleSheet.create({
   sheetActions: { flexDirection: 'row', gap: 8, marginTop: 8 },
   sheetActionBtn: { flex: 1, height: 42, borderRadius: 21, alignItems: 'center', justifyContent: 'center', flexDirection: 'row', gap: 5 },
   sheetActionText: { fontSize: 12, fontWeight: '700' },
+  headAvatar: { width: 34, height: 34, borderRadius: 12, alignItems: 'center', justifyContent: 'center' },
+  headStatusRow: { flexDirection: 'row', alignItems: 'center', gap: 5, marginTop: 2 },
+  headDot: { width: 6, height: 6, borderRadius: 3 },
+  heroClean: { alignItems: 'center', paddingTop: 36, paddingHorizontal: 6 },
+  heroIconBig: { width: 56, height: 56, borderRadius: 20, alignItems: 'center', justifyContent: 'center' },
+  heroTitleClean: { fontSize: 21, fontWeight: '800', marginTop: 16, textAlign: 'center' },
+  heroDescClean: { fontSize: 12.5, lineHeight: 20, marginTop: 8, textAlign: 'center', maxWidth: 320 },
+  heroMetaPill: { flexDirection: 'row', alignItems: 'center', gap: 5, paddingHorizontal: 12, paddingVertical: 6, borderRadius: 999, marginTop: 14, maxWidth: '100%' },
+  heroConfigBtn: { flexDirection: 'row', alignItems: 'center', gap: 6, paddingHorizontal: 16, paddingVertical: 10, borderRadius: 999, marginTop: 16 },
+  heroConfigText: { color: '#fff', fontSize: 12.5, fontWeight: '700' },
+  approvalCard: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: 8, borderWidth: StyleSheet.hairlineWidth, borderRadius: 16, padding: 10 },
+  stepsLine: { flexDirection: 'row', alignItems: 'center', gap: 7, paddingHorizontal: 10, paddingVertical: 8, borderRadius: 12 },
+  stepsLineText: { flex: 1, fontSize: 11.5, fontWeight: '700' },
+  plusBtn: { width: 34, height: 34, borderRadius: 17, alignItems: 'center', justifyContent: 'center', marginBottom: 1 },
+  attChip: { flexDirection: 'row', alignItems: 'center', gap: 5, maxWidth: 220, paddingHorizontal: 10, paddingVertical: 6, borderRadius: 999, borderWidth: StyleSheet.hairlineWidth },
+  attName: { fontSize: 11.5, fontWeight: '600', maxWidth: 150 },
+  userAtts: { gap: 5, marginBottom: 6 },
+  userAttChip: { flexDirection: 'row', alignItems: 'center', gap: 4, paddingHorizontal: 8, paddingVertical: 4, borderRadius: 999, borderWidth: StyleSheet.hairlineWidth, alignSelf: 'flex-start' },
 });

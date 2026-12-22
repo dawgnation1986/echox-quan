@@ -213,11 +213,6 @@ function TabBar({ state, navigation }: BottomTabBarProps) {
           const focused = state.index === routeIndex;
           const meta = tabMeta[name];
 
-          if (name === 'Agent' && Platform.OS === 'web') {
-            // 占位保持底栏对称（+ 仍在正中）；Web 端不提供 Agent
-            return <View key={name} style={styles.tabItem} />;
-          }
-
           if (name === 'Publish') {
             return (
               <View key={name} style={styles.publishSlot}>

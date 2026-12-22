@@ -271,3 +271,15 @@ export function workspaceFileUri(workspace: string, rel: string): string | null 
     return null;
   }
 }
+
+/** 读取工作空间文件的 base64（给模型发图片用） */
+export function readWorkspaceFileBase64(workspace: string, rel: string): string | null {
+  try {
+    const target = walk(workspace, rel);
+    if (!target || target.entry.isDir) return null;
+    const file = target.entry.entry as any;
+    return String(file.base64Sync());
+  } catch {
+    return null;
+  }
+}

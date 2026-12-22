@@ -43,6 +43,8 @@ export type AgentStep = {
   diff?: string;
 };
 
+export type AgentAttachment = { name: string; path: string; kind: 'image' | 'file'; mime?: string };
+
 export type AgentMessage = {
   id: string;
   role: 'user' | 'assistant';
@@ -56,6 +58,8 @@ export type AgentMessage = {
   usage?: ModelUsage;
   /** 给模型看的隐藏上下文（@文件内容 / /技能说明），不进气泡显示 */
   context?: string;
+  /** 用户上传的附件（已复制到工作空间 uploads/） */
+  attachments?: AgentAttachment[];
   ts: number;
 };
 

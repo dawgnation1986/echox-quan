@@ -1,6 +1,7 @@
 import { ApiChatMessage, chatCompletion } from './model';
 import { executeTool, TOOL_DEFS, toolLabel } from './tools';
 import { buildSkillsPrompt } from './skills';
+import { readWorkspaceFileBase64 } from './fs';
 import { estimateTokens } from './tokens';
 import { AgentMessage, AgentStep, ModelConfig } from './types';
 import { aiReviewTool, isReadOnlyTool, toolRuleFor } from './approval';
@@ -87,14 +88,22 @@ export function runAgent(opts: RunOptions): { promise: Promise<AgentMessage>; ab
         picked.push(lastUser);
       }
       const apiMessages: ApiChatMessage[] = [{ role: 'system', content: system }];
-      picked.forEach((msg) => {
+      for (const msg of picked) {
         if (msg.role === 'user') {
-          apiMessages.push({
-            role: 'user',
-            content: msg.context ? msg.content + '\n\n' + msg.context : msg.content,
-          });
+          const textContent = msg.context ? msg.content + '\n\n' + msg.context : msg.content;
+          const imgs = (msg.attachments || []).filter((att) => att.kind === 'image');
+          if (imgs.length) {
+            const parts: any[] = [{ type: 'text', text: textContent }];
+            for (const att of imgs) {
+              const b64 = readWorkspaceFileBase64(workspace, att.path);
+              if (b64) parts.push({ type: 'image_url', image_url: { url: 'data:' + (att.mime || 'image/jpeg') + ';base64,' + b64 } });
+            }
+            apiMessages.push({ role: 'user', content: parts });
+          } else {
+            apiMessages.push({ role: 'user', content: textContent });
+          }
         } else apiMessages.push({ role: 'assistant', content: msg.content });
-      });
+      }
 
       const maxSteps = Math.max(1, Math.min(200, Math.round(Number(config.maxSteps) || 50)));
       let hitLimit = false;
