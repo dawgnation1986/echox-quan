@@ -1,3 +1,5 @@
+import type { ModelCapabilities } from './modelCapabilities';
+
 export type ReasoningEffort = 'off' | 'minimal' | 'low' | 'medium' | 'high';
 
 export type ModelUsage = { prompt?: number; completion?: number; total?: number };
@@ -23,6 +25,8 @@ export type ModelConfig = {
   toolRules: Record<string, ToolRule>;
   /** 真实命令终端：auto 自动（默认内置，缺命令时自动试 Termux）/ builtin / termux */
   terminalBackend: TerminalBackend;
+  /** 由 API 动态获取的模型能力（上下文窗口 / 输出上限 / 工具 / 视觉 / 推理） */
+  capabilities?: ModelCapabilities;
   systemPrompt: string;
 };
 
@@ -84,6 +88,11 @@ export const PROVIDERS: { key: string; label: string; baseUrl: string; model: st
   { key: 'zhipu', label: '智谱 GLM', baseUrl: 'https://open.bigmodel.cn/api/paas/v4', model: 'glm-4-flash' },
   { key: 'moonshot', label: 'Kimi', baseUrl: 'https://api.moonshot.cn/v1', model: 'moonshot-v1-8k' },
   { key: 'openai', label: 'OpenAI 兼容', baseUrl: 'https://api.openai.com/v1', model: 'gpt-4o-mini' },
+  { key: 'openrouter', label: 'OpenRouter', baseUrl: 'https://openrouter.ai/api/v1', model: 'openai/gpt-4o-mini' },
+  { key: 'gemini', label: 'Gemini', baseUrl: 'https://generativelanguage.googleapis.com/v1beta/openai', model: 'gemini-2.0-flash' },
+  { key: 'siliconflow', label: '硅基流动', baseUrl: 'https://api.siliconflow.cn/v1', model: 'Qwen/Qwen2.5-7B-Instruct' },
+  { key: 'groq', label: 'Groq', baseUrl: 'https://api.groq.com/openai/v1', model: 'llama-3.1-8b-instant' },
+  { key: 'ollama', label: 'Ollama 本地', baseUrl: 'http://127.0.0.1:11434/v1', model: 'qwen2.5:7b' },
   { key: 'custom', label: '自定义', baseUrl: '', model: '' },
 ];
 
@@ -118,9 +127,9 @@ export const DEFAULT_MODEL_CONFIG: ModelConfig = {
   model: 'deepseek-chat',
   temperature: 0.4,
   maxTokens: 2048,
-  maxSteps: 50,
-  contextTurns: 24,
-  contextWindow: 64000,
+  maxSteps: 500,
+  contextTurns: 500,
+  contextWindow: 500000,
   reasoningEffort: 'off',
   permissionMode: 'auto',
   toolRules: {},

@@ -14,13 +14,25 @@ export async function loadModelConfig(): Promise<ModelConfig> {
     const saved = JSON.parse(raw);
     const rules = saved?.toolRules && typeof saved.toolRules === 'object' ? saved.toolRules : {};
     const mode = ['manual', 'auto', 'full', 'custom'].includes(saved?.permissionMode) ? saved.permissionMode : DEFAULT_MODEL_CONFIG.permissionMode;
+    const capabilities = saved?.capabilities && typeof saved.capabilities === 'object' ? saved.capabilities : undefined;
     const backend = saved?.terminalBackend === 'termux' ? 'termux' : saved?.terminalBackend === 'builtin' ? 'builtin' : 'auto';
+    const oldSteps = [8, 20, 40, 50];
+    const oldTurns = [8, 20, 24, 40];
+    const savedSteps = Number(saved?.maxSteps);
+    const savedTurns = Number(saved?.contextTurns);
+    const migrated = {
+      ...saved,
+      maxSteps: !savedSteps || oldSteps.includes(savedSteps) ? 500 : savedSteps,
+      contextTurns: !savedTurns || oldTurns.includes(savedTurns) ? 500 : savedTurns,
+      contextWindow: Number(saved?.contextWindow) === 64000 ? 500000 : saved?.contextWindow,
+    };
     return {
       ...DEFAULT_MODEL_CONFIG,
-      ...saved,
+      ...migrated,
       permissionMode: mode,
       toolRules: rules,
       terminalBackend: backend,
+      capabilities,
       systemPrompt: typeof saved?.systemPrompt === 'string' && saved.systemPrompt.trim() ? saved.systemPrompt : DEFAULT_SYSTEM_PROMPT,
     };
   } catch {

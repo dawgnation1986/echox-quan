@@ -11,7 +11,7 @@ import { colors } from '../../shared/theme/theme';
 import { useTheme } from '../../shared/theme/theme-mode';
 import { DEFAULT_MODEL_CONFIG, DEFAULT_SYSTEM_PROMPT, ModelConfig, PROVIDERS, ToolRule } from '../types';
 import { defaultToolRule } from '../approval';
-import { fetchRemoteModels, RemoteModel, testModelConnection } from '../model';
+import { fetchRemoteModels, RemoteModel, resolveModelCapabilities, testModelConnection } from '../model';
 import { useModelConfig } from '../store';
 import { openAppBatterySettings, openBatteryOptimizationSettings } from '../keepalive';
 
@@ -137,6 +137,37 @@ export function AgentSettingsScreen() {
     }
   };
 
+  const applyCapability = (meta: RemoteModel, updateModel: boolean) => {
+    const next: Partial<ModelConfig> = {
+      capabilities: {
+        model: meta.id,
+        contextWindow: meta.contextWindow,
+        maxOutputTokens: meta.maxOutputTokens,
+        tools: meta.tools,
+        vision: meta.vision,
+        reasoning: meta.reasoning,
+        source: meta.source,
+      },
+    };
+    if (updateModel) next.model = meta.id;
+    if (meta.contextWindow) next.contextWindow = meta.contextWindow;
+    patch(next);
+  };
+
+  const selectModel = async (item: RemoteModel) => {
+    let meta = item;
+    if (!meta.contextWindow || meta.tools === undefined || meta.vision === undefined || meta.reasoning === undefined) {
+      try {
+        const extra = await resolveModelCapabilities(draft.baseUrl, draft.apiKey, item.id);
+        meta = { ...item, ...extra, id: item.id, contextWindow: extra.contextWindow || item.contextWindow };
+        setRemoteModels((prev) => prev.map((m) => (m.id === item.id ? meta : m)));
+      } catch {
+        // 保留已有信息
+      }
+    }
+    applyCapability(meta, true);
+  };
+
   const loadModels = async (silent = false) => {
     if (!draft.baseUrl.trim() || !draft.apiKey.trim()) {
       if (!silent) toast.show('先填写 Base URL 和 API Key');
@@ -146,13 +177,44 @@ export function AgentSettingsScreen() {
     setModelsError('');
     try {
       const list = await fetchRemoteModels(draft.baseUrl, draft.apiKey);
-      setRemoteModels(list);
-      if (!list.length) setModelsError('接口返回空模型列表');
+      let nextList = list;
+      const current = draft.model.trim();
+      const hit = current ? await selectOrProbe(current, list, silent) : null;
+      if (hit && hit.contextWindow) nextList = list.map((m) => (m.id === current ? hit : m));
+      setRemoteModels(nextList);
+      if (!nextList.length) setModelsError('接口返回空模型列表');
     } catch (err: any) {
       setModelsError(err?.message || '拉取模型失败');
       if (!silent) toast.show(err?.message || '拉取模型失败');
     } finally {
       setLoadingModels(false);
+    }
+  };
+
+  const selectOrProbe = async (modelId: string, list: RemoteModel[], silent: boolean): Promise<RemoteModel | null> => {
+    const found = list.find((m) => m.id === modelId);
+    if (found && found.contextWindow && found.tools !== undefined && found.vision !== undefined && found.reasoning !== undefined) {
+      setDraft((prev) => {
+        if (prev.model !== modelId) return prev;
+        const cap = { model: found.id, contextWindow: found.contextWindow, maxOutputTokens: found.maxOutputTokens, tools: found.tools, vision: found.vision, reasoning: found.reasoning, source: found.source };
+        if (prev.contextWindow === found.contextWindow && prev.capabilities?.source === found.source) return prev;
+        return { ...prev, contextWindow: found.contextWindow || prev.contextWindow, capabilities: cap };
+      });
+      return found;
+    }
+    try {
+      const extra = await resolveModelCapabilities(draft.baseUrl, draft.apiKey, modelId);
+      const merged: RemoteModel = { ...(found || {}), ...extra, id: modelId, contextWindow: extra.contextWindow || found?.contextWindow };
+      setDraft((prev) => {
+        if (prev.model !== modelId) return prev;
+        const cap = { model: modelId, contextWindow: merged.contextWindow, maxOutputTokens: merged.maxOutputTokens, tools: merged.tools, vision: merged.vision, reasoning: merged.reasoning, source: merged.source };
+        if (prev.contextWindow === merged.contextWindow && prev.capabilities?.source === merged.source) return prev;
+        return { ...prev, contextWindow: merged.contextWindow || prev.contextWindow, capabilities: cap };
+      });
+      if (!silent && !merged.contextWindow) toast.show('接口未返回该模型上下文长度，可手动选择' );
+      return merged;
+    } catch {
+      return found || null;
     }
   };
 
@@ -273,7 +335,7 @@ export function AgentSettingsScreen() {
               <Ionicons name="cloud-download-outline" size={14} color={t.accent} />
               <Text style={[styles.modelFetchText, { color: t.accent }]}>{loadingModels ? '拉取中…' : '从 API 拉取可用模型'}</Text>
             </Press>
-            {draft.contextWindow ? <Text style={[styles.modelCtxText, { color: t.faint }]}>上下文 {draft.contextWindow.toLocaleString()} tokens</Text> : null}
+            {draft.contextWindow ? <Text style={[styles.modelCtxText, { color: t.faint }]}>上下文 {draft.contextWindow.toLocaleString()} tokens{draft.capabilities?.source ? ' · ' + draft.capabilities.source : ''}</Text> : null}
           </View>
           {modelsError ? <Text style={[styles.modelsErr, { color: '#b45309' }]}>{modelsError}</Text> : null}
           {remoteModels.length ? (
@@ -283,7 +345,7 @@ export function AgentSettingsScreen() {
                 return (
                   <Press
                     key={item.id}
-                    onPress={() => patch(item.contextWindow ? { model: item.id, contextWindow: item.contextWindow } : { model: item.id })}
+                    onPress={() => { selectModel(item); }}
                     hitSlop={4}
                     style={[styles.modelChip, { backgroundColor: active ? t.accent : t.sunken }]}
                   >
@@ -302,15 +364,15 @@ export function AgentSettingsScreen() {
           <View style={styles.stepperGroup}>
             <Stepper label="温度" hint="越低越稳定，越高越发散" value={draft.temperature} onChange={(value) => patch({ temperature: value })} step={0.1} min={0} max={1.5} digits={1} />
             <Stepper label="最大输出 tokens" hint="单次回复上限" value={draft.maxTokens} onChange={(value) => patch({ maxTokens: value })} step={256} min={256} max={8192} />
-            <Stepper label="单轮最大步数" hint="工具调用循环上限（可点数字直接输入）" value={draft.maxSteps} onChange={(value) => patch({ maxSteps: value })} step={1} min={1} max={200} />
-            <Stepper label="上下文轮数" hint="每次带给模型的最近轮数（可点数字直接输入）" value={draft.contextTurns} onChange={(value) => patch({ contextTurns: value })} step={1} min={2} max={200} />
+            <Stepper label="单轮最大步数" hint="工具调用循环上限（可点数字直接输入）" value={draft.maxSteps} onChange={(value) => patch({ maxSteps: value })} step={1} min={1} max={500} />
+            <Stepper label="上下文轮数" hint="每次带给模型的最近轮数（可点数字直接输入）" value={draft.contextTurns} onChange={(value) => patch({ contextTurns: value })} step={1} min={2} max={500} />
             <View style={styles.chipRow}>
               <View style={{ flex: 1 }}>
                 <Text style={[styles.stepperLabel, { color: t.text }]}>上下文长度</Text>
                 <Text style={[styles.stepperHint, { color: t.faint }]}>按估算 tokens 自动裁掉最早消息</Text>
               </View>
               <View style={styles.chips}>
-                {[8000, 16000, 32000, 64000, 128000, 256000, 300000, 512000, 1000000].map((size) => {
+                {[8000, 16000, 32000, 64000, 128000, 256000, 300000, 500000, 512000, 1000000].map((size) => {
                   const active = (draft.contextWindow || 64000) === size;
                   return (
                     <Press key={size} onPress={() => patch({ contextWindow: size })} hitSlop={4}>

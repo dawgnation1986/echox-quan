@@ -45,7 +45,7 @@ import {
 import { createWorkspace, deleteWorkspace, listWorkspaces, listWorkspaceDir, listWorkspaceTree, readWorkspaceFile, sanitizeWorkspaceName, workspaceDir } from '../fs';
 import { runAgent } from '../runner';
 import { notifyAgentFinished } from '../keepalive';
-import { chatCompletion } from '../model';
+import { chatCompletion, resolveModelCapabilities } from '../model';
 import { BUILTIN_SKILLS, listInstalledSkills, skillDisplayName } from '../skills';
 import { estimateTokens, formatTokens } from '../tokens';
 
@@ -63,7 +63,7 @@ const EFFORT_LABEL: Record<ReasoningEffort, string> = { off: '默认', minimal: 
 const EFFORT_DESC: Record<ReasoningEffort, string> = { off: '不传 reasoning_effort，由模型自行决定', minimal: 'minimal · 最省 token 的思考', low: 'low · 轻度思考', medium: 'medium · 均衡', high: 'high · 最强推理' };
 const PERM_LABEL: Record<PermissionMode, string> = { manual: '手动', auto: '自动', full: '完全', custom: '自定义' };
 const PERM_DESC: Record<PermissionMode, string> = { manual: '每个工具调用都先弹窗问你', auto: '只读直接放行，写入/命令先由 AI 审核', full: '全部自动放行，不再询问', custom: '按工具规则逐个设置（去设置页配）' };
-const CONTEXT_SIZES = [8000, 16000, 32000, 64000, 128000, 256000, 300000, 512000, 1000000];
+const CONTEXT_SIZES = [8000, 16000, 32000, 64000, 128000, 256000, 300000, 500000, 512000, 1000000];
 const TERMINAL_LABEL: Record<TerminalBackend, string> = { auto: '自动', builtin: '内置', termux: 'Termux' };
 const TERMINAL_OPTIONS = [
   { key: 'auto' as const, label: '自动（推荐）', desc: '先用内置 sh，遇到 python/git/bash/pkg 等内置没有的命令自动改试 Termux' },
@@ -123,6 +123,7 @@ function AgentWorkbench() {
   const [storageState, setStorageState] = useState<'checking' | 'need' | 'ready'>('checking');
   const [drawerOpen, setDrawerOpen] = useState(false);
   const [keyboardHeight, setKeyboardHeight] = useState(0);
+  const triedCapRef = useRef('');
   const [attachments, setAttachments] = useState<AgentAttachment[]>([]);
   const [sheet, setSheet] = useState<'' | 'permission' | 'effort' | 'memory' | 'terminal'>('');
 
@@ -177,6 +178,34 @@ function AgentWorkbench() {
     });
     return () => sub.remove();
   }, [checkStorage, storageState]);
+
+  // 自动调用接口探测当前模型的能力（上下文窗口/工具/视觉/推理），避免依赖手填固定配置
+  useEffect(() => {
+    if (!configLoaded || !configured) return;
+    const key = config.baseUrl + '|' + config.model;
+    if (triedCapRef.current === key) return;
+    if (config.capabilities?.model === config.model && config.capabilities?.contextWindow) return;
+    triedCapRef.current = key;
+    resolveModelCapabilities(config.baseUrl, config.apiKey, config.model)
+      .then((meta) => {
+        if (!meta.contextWindow && meta.tools === undefined && meta.vision === undefined && meta.reasoning === undefined) return;
+        saveConfig({
+          ...config,
+          contextWindow: meta.contextWindow || config.contextWindow,
+          capabilities: {
+            model: meta.id,
+            contextWindow: meta.contextWindow,
+            maxOutputTokens: meta.maxOutputTokens,
+            tools: meta.tools,
+            vision: meta.vision,
+            reasoning: meta.reasoning,
+            source: meta.source,
+          },
+        }).catch(() => undefined);
+      })
+      .catch(() => undefined);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [configLoaded, configured, config.baseUrl, config.model]);
 
   useEffect(() => {
     const showEvt = Platform.OS === 'ios' ? 'keyboardWillShow' : 'keyboardDidShow';

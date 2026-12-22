@@ -85,8 +85,8 @@ export function runAgent(opts: RunOptions): { promise: Promise<AgentMessage>; ab
       ]
         .filter((part) => part !== undefined && part !== null)
         .join('\n');
-      const turns = Math.max(2, Math.min(200, Math.round(Number(config.contextTurns) || 24)));
-      const windowTokens = Math.max(2048, Math.round(Number(config.contextWindow) || 64000));
+      const turns = Math.max(2, Math.min(500, Math.round(Number(config.contextTurns) || 500)));
+      const windowTokens = Math.max(2048, Math.round(Number(config.capabilities?.contextWindow || config.contextWindow) || 128000));
       const reserve = Math.min(Math.max(512, Number(config.maxTokens) || 2048), Math.floor(windowTokens * 0.35));
       const budget = Math.max(1024, windowTokens - reserve - estimateTokens(system));
       const candidates = history.slice(-turns * 2);
@@ -125,7 +125,7 @@ export function runAgent(opts: RunOptions): { promise: Promise<AgentMessage>; ab
         } else apiMessages.push({ role: 'assistant', content: msg.content });
       }
 
-      const maxSteps = Math.max(1, Math.min(200, Math.round(Number(config.maxSteps) || 50)));
+      const maxSteps = Math.max(1, Math.min(500, Math.round(Number(config.maxSteps) || 500)));
       let hitLimit = false;
       const takePending = () => {
         const list = consumePendingUserMessages ? consumePendingUserMessages() : [];
