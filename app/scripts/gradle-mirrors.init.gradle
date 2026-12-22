@@ -1,0 +1,33 @@
+// Gradle init script：优先走国内镜像，避免 Maven Central 429 限流导致 CI/本地构建失败
+def mirrorUrls = [
+    'https://maven.aliyun.com/repository/public',
+    'https://maven.aliyun.com/repository/google',
+    'https://maven.aliyun.com/repository/gradle-plugin',
+    'https://mirrors.cloud.tencent.com/nexus/repository/maven-public/'
+]
+
+beforeSettings { settings ->
+    settings.pluginManagement {
+        repositories {
+            mirrorUrls.each { u -> maven { url = u } }
+            gradlePluginPortal()
+            google()
+            mavenCentral()
+        }
+    }
+}
+
+allprojects {
+    buildscript {
+        repositories {
+            mirrorUrls.each { u -> maven { url = u } }
+            google()
+            mavenCentral()
+        }
+    }
+    repositories {
+        mirrorUrls.each { u -> maven { url = u } }
+        google()
+        mavenCentral()
+    }
+}
