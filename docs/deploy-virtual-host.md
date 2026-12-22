@@ -349,3 +349,63 @@ RewriteRule ^(.*)$ public/$1 [L]
 ```
 
 Nginx 没有 `.htaccess`，必须使用面板的「运行目录」或独立子域名站点，不要把 Laravel 的 `public` 内容硬搬到根目录（`public/index.php` 里的 `__DIR__.'/../vendor/autoload.php'` 会失效）。
+
+---
+
+## 9. 单站点根目录部署（主站 + 后台共用同一目录，实测方案）
+
+当宝塔面板里主域名与 `myadmin` 子域名指向同一个网站目录 `backend` 时（没有单独的「运行目录」可设），用根目录的统一入口 `backend/index.php` 按 Host 分发：
+
+- `myadmin.*` 子域名 → 交给 `admin/public/index.php`（Laravel 后台）
+- 主域名 `/api/*` → 交给 `server/index.php`
+- 主域名 `/` → 输出 `download/index.html` 发布页
+- 其它路径 → 404
+
+### 9.1 需要上传到站点根目录的文件
+
+`index.php`、`index.html`（= `download/index.html`）、`web.html`、`download/`、`server/`、`database/`、`storage/`、`admin/`（含 `vendor/`、`admin/.env`）。
+`server/config.php` 改成生产库信息；`admin/.env` 至少包含 `APP_URL=https://myadmin.域名`、`ECHOX_API_BASE=https://主域名`、`DB_*`、`APP_KEY`、`SESSION_DRIVER=file`、`CACHE_STORE=file`。
+
+### 9.2 Nginx 伪静态（宝塔：网站 → 设置 → 伪静态，整段粘贴保存）
+
+```nginx
+# 统一入口：静态文件直出，其余交给根目录 index.php
+location / {
+    try_files $uri $uri/ /index.php?$query_string;
+}
+
+# 上传文件
+location ^~ /uploads/ {
+    alias /www/wwwroot/app.echoxpro.cc/storage/uploads/;
+}
+
+# 后台静态资源（admin/public/assets）
+location ^~ /assets/ {
+    root /www/wwwroot/app.echoxpro.cc/admin/public;
+    expires 7d;
+}
+
+# 后台目录只允许 myadmin 子域走统一入口，禁止直接读文件
+location ^~ /admin/ {
+    if ($host !~* ^myadmin\.) { return 404; }
+    rewrite ^ /index.php last;
+}
+
+# 源码 / 数据 / 日志禁止外网直接访问
+location ^~ /server/   { return 404; }
+location ^~ /database/ { return 404; }
+location ^~ /storage/  { return 404; }
+```
+
+保存后验证：
+
+```bash
+curl -s https://app.域名/api/health                       # {"success":true,...}
+curl -I https://app.域名/                                  # 200（发布页）
+curl -I https://myadmin.域名/admin/login                   # 200（后台登录页）
+curl -I https://myadmin.域名/assets/admin.css              # 200
+curl -sI https://app.域名/server/config.php                # 404
+curl -sI https://app.域名/database/schema.sql              # 404
+```
+
+> 未配置伪静态前，也可以用 `/index.php/api/health`、`https://myadmin.域名/index.php/admin/login` 临时访问；客户端与后台登录后的跳转默认走干净路径，因此伪静态必须配置。

@@ -16,6 +16,8 @@ return Application::configure(basePath: dirname(__DIR__))
         },
     )
     ->withMiddleware(function (Middleware $middleware): void {
+        // 站点部署在 CDN / 反向代理（Cloudflare 等）后面，信任转发头以正确判断 https 与客户端 IP
+        $middleware->trustProxies(at: '*');
         $middleware->alias([
             'admin.auth' => AdminAuth::class,
         ]);
