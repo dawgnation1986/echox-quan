@@ -41,6 +41,10 @@ if ($isAdminHost) {
         echo '管理后台尚未部署完整（缺少 admin/public/index.php）';
         return;
     }
+    // 只允许本站资源：挡掉 Cloudflare 自动注入的第三方统计脚本（static.cloudflareinsights.com），
+    // 否则 APP 内置 WebView 加载该脚本失败时会触发 onHttpError(503) 导致整页提示 503
+    header("Content-Security-Policy: default-src 'self' https://app.miyuku.dpdns.org data: blob:; script-src 'self' 'unsafe-inline' 'unsafe-eval'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob: https://app.miyuku.dpdns.org; connect-src 'self' https://app.miyuku.dpdns.org; font-src 'self' data:; frame-src 'self' https://app.miyuku.dpdns.org; form-action 'self'; base-uri 'self'");
+
     // Laravel 的公共入口以 admin/public 为基准目录，转发过去即可复用其相对路径引导
     $_SERVER['SCRIPT_FILENAME'] = $publicIndex;
     $_SERVER['SCRIPT_NAME'] = '/index.php';
