@@ -1,7 +1,10 @@
 import { File } from 'expo-file-system';
 
+import { Platform } from 'react-native';
+
 import { agentSkillsRoot } from './fs';
-import { findChild, listEntries, writeTextFile } from '../shared/lib/storage';
+import { ensureStorageLayout, findChild, listEntries, writeTextFile } from '../shared/lib/storage';
+import { writePublicText } from '../shared/lib/native';
 import { SkillInfo } from './types';
 
 /**
@@ -181,11 +184,32 @@ export async function listInstalledSkills(): Promise<SkillInfo[]> {
   }
 }
 
+/** 写入技能文件：优先 expo File，失败时走原生直接写公共目录（避免外部存储权限/时序问题） */
+async function saveSkillFile(id: string, text: string): Promise<boolean> {
+  const file = `${id}.md`;
+  const ready = await ensureStorageLayout();
+  if (ready) {
+    try {
+      if (writeTextFile(agentSkillsRoot(), file, text)) return true;
+    } catch {
+      // 走原生兜底
+    }
+  }
+  if (Platform.OS === 'android') {
+    try {
+      return await writePublicText(`Agent/skills/${file}`, text);
+    } catch {
+      return false;
+    }
+  }
+  return false;
+}
+
 export async function installBuiltinSkill(id: string): Promise<{ ok: boolean; message: string }> {
   const skill = BUILTIN_SKILLS.find((item) => item.id === id);
   if (!skill) return { ok: false, message: '没有这个内置技能' };
   try {
-    const written = writeTextFile(agentSkillsRoot(), `${skill.id}.md`, skillFileText({ ...skill, source: 'builtin' }));
+    const written = await saveSkillFile(skill.id, skillFileText({ ...skill, source: 'builtin' }));
     if (!written) return { ok: false, message: '写入技能失败' };
     return { ok: true, message: `已安装技能「${skillDisplayName(skill)}」` };
   } catch (err: any) {
@@ -259,7 +283,7 @@ export async function installSkillFromUrl(url: string): Promise<{ ok: boolean; m
     const slug = name.replace(/[^a-z0-9-]/g, '').slice(0, 20) || 'skill';
     const id = `${slug}-${Date.now().toString(36).slice(-4)}`;
     const skill: SkillInfo = { id, name: slug, title, description, content, source };
-    const written = writeTextFile(agentSkillsRoot(), `${id}.md`, skillFileText(skill));
+    const written = await saveSkillFile(id, skillFileText(skill));
     if (!written) return { ok: false, message: '写入技能失败' };
     return { ok: true, message: `已安装技能「${title}」`, skill };
   } catch (err: any) {
@@ -270,6 +294,31 @@ export async function installSkillFromUrl(url: string): Promise<{ ok: boolean; m
   }
 }
 
+
+/** 新建自定义技能（用户/AI 自己定义的功能说明，保存为 Skills 文件） */
+export async function installCustomSkill(input: {
+  title: string;
+  description?: string;
+  content: string;
+}): Promise<{ ok: boolean; message: string; skill?: SkillInfo }> {
+  const title = String(input.title || "").trim().slice(0, 40);
+  const content = String(input.content || "").trim();
+  if (!title) return { ok: false, message: "先填写技能名称" };
+  if (!content) return { ok: false, message: "先填写技能内容（AI 要遵守的规则/流程）" };
+  const slug = title.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "").slice(0, 20) || "custom";
+  const id = `${slug}-${Date.now().toString(36).slice(-4)}`;
+  const skill: SkillInfo = {
+    id,
+    name: slug,
+    title,
+    description: String(input.description || "").trim().slice(0, 600) || "用户自定义技能",
+    content,
+    source: 'custom',
+  };
+  const ok = await saveSkillFile(id, skillFileText({ ...skill, source: "custom" }));
+  if (!ok) return { ok: false, message: '写入技能失败：请确认已授权公共目录（设置 → 存储与目录）' };
+  return { ok: true, message: `已保存自定义技能「${title}」`, skill };
+}
 /** 组装进系统提示词的 Skills 片段：先给名称/描述，让模型只挑相关的遵循 */
 export async function buildSkillsPrompt(): Promise<string> {
   const skills = await listInstalledSkills();

@@ -1,8 +1,8 @@
 import { Ionicons } from '@expo/vector-icons';
 import { useNavigation } from '@react-navigation/native';
 import { NativeStackNavigationProp } from '@react-navigation/native-stack';
-import React, { useEffect, useState } from 'react';
-import { Alert, Platform, ScrollView, StyleSheet, Text, View } from 'react-native';
+import React, { useEffect, useRef, useState } from 'react';
+import { Alert, Platform, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { Btn, Field, Press, TopBar, useToast } from '../../shared/components/ui';
@@ -38,6 +38,20 @@ function Stepper({
 }) {
   const { t } = useTheme();
   const clamp = (next: number) => Math.min(max, Math.max(min, Number(next.toFixed(digits))));
+  const [text, setText] = useState(digits ? value.toFixed(digits) : String(value));
+  useEffect(() => {
+    setText(digits ? value.toFixed(digits) : String(value));
+  }, [value, digits]);
+  const commit = () => {
+    const parsed = Number(String(text).replace(',', '.'));
+    if (!Number.isFinite(parsed)) {
+      setText(digits ? value.toFixed(digits) : String(value));
+      return;
+    }
+    const next = clamp(parsed);
+    setText(digits ? next.toFixed(digits) : String(next));
+    onChange(next);
+  };
   return (
     <View style={styles.stepperRow}>
       <View style={{ flex: 1 }}>
@@ -48,7 +62,15 @@ function Stepper({
         <Press onPress={() => onChange(clamp(value - step))} hitSlop={6} style={[styles.stepperBtn, { backgroundColor: t.sunken }]}>
           <Ionicons name="remove" size={16} color={t.muted} />
         </Press>
-        <Text style={[styles.stepperValue, { color: t.text }]}>{digits ? value.toFixed(digits) : String(value)}</Text>
+        <TextInput
+          value={text}
+          onChangeText={setText}
+          onBlur={commit}
+          onSubmitEditing={commit}
+          keyboardType={"decimal-pad"}
+          selectTextOnFocus
+          style={[styles.stepperInput, { color: t.text, backgroundColor: t.sunken }]}
+        />
         <Press onPress={() => onChange(clamp(value + step))} hitSlop={6} style={[styles.stepperBtn, { backgroundColor: t.sunken }]}>
           <Ionicons name="add" size={16} color={t.muted} />
         </Press>
@@ -73,6 +95,8 @@ export function AgentSettingsScreen() {
   }, [loaded, saved]);
 
   const patch = (part: Partial<ModelConfig>) => setDraft((prev) => ({ ...prev, ...part }));
+  const dirty = loaded && JSON.stringify(draft) !== JSON.stringify(saved);
+  const bypassRef = useRef(false);
 
   const cardChrome = {
     backgroundColor: t.card,
@@ -81,14 +105,14 @@ export function AgentSettingsScreen() {
     borderColor: t.line,
   };
 
-  const save = async () => {
+  const save = async (): Promise<boolean> => {
     if (!draft.baseUrl.trim()) {
       toast.show('请填写 Base URL');
-      return;
+      return false;
     }
     if (!draft.model.trim()) {
       toast.show('请填写模型名称');
-      return;
+      return false;
     }
     setSaving(true);
     try {
@@ -100,8 +124,10 @@ export function AgentSettingsScreen() {
         systemPrompt: draft.systemPrompt.trim() || DEFAULT_SYSTEM_PROMPT,
       });
       toast.show('模型配置已保存');
+      return true;
     } catch {
       toast.show('保存失败');
+      return false;
     } finally {
       setSaving(false);
     }
@@ -128,11 +154,40 @@ export function AgentSettingsScreen() {
     if (!res.ok) Alert.alert('无法打开设置', res.message);
   };
 
+  useEffect(() => {
+    if (!dirty) return;
+    const unsub = navigation.addListener('beforeRemove', (event: any) => {
+      if (bypassRef.current) return;
+      event.preventDefault();
+      Alert.alert('有未保存的修改', '模型配置改动还没保存，要保存后再离开吗？', [
+        { text: '取消', style: 'cancel' },
+        {
+          text: '不保存',
+          style: 'destructive',
+          onPress: () => {
+            setDraft({ ...saved });
+            bypassRef.current = true;
+            navigation.dispatch(event.data.action);
+          },
+        },
+        {
+          text: '保存并离开',
+          onPress: async () => {
+            const ok = await save();
+            if (!ok) return;
+            bypassRef.current = true;
+            navigation.dispatch(event.data.action);
+          },
+        },
+      ]);
+    });
+    return unsub;
+  }, [navigation, dirty, draft, saved, saving]);
   return (
     <View style={[styles.root, { backgroundColor: t.bg }]}>
       <TopBar title="Agent 设置" subtitle="模型、保活与沙箱" onBack={() => navigation.goBack()} />
       <ScrollView
-        contentContainerStyle={{ padding: 16, paddingBottom: insets.bottom + 40 }}
+        contentContainerStyle={{ padding: 16, paddingBottom: insets.bottom + (dirty ? 112 : 40) }}
         keyboardShouldPersistTaps="handled"
         showsVerticalScrollIndicator={false}
       >
@@ -190,8 +245,8 @@ export function AgentSettingsScreen() {
           <View style={styles.stepperGroup}>
             <Stepper label="温度" hint="越低越稳定，越高越发散" value={draft.temperature} onChange={(value) => patch({ temperature: value })} step={0.1} min={0} max={1.5} digits={1} />
             <Stepper label="最大输出 tokens" hint="单次回复上限" value={draft.maxTokens} onChange={(value) => patch({ maxTokens: value })} step={256} min={256} max={8192} />
-            <Stepper label="单轮最大步数" hint="工具调用循环上限" value={draft.maxSteps} onChange={(value) => patch({ maxSteps: value })} step={1} min={1} max={20} />
-            <Stepper label="上下文轮数" hint="每次带给模型的最近轮数" value={draft.contextTurns} onChange={(value) => patch({ contextTurns: value })} step={1} min={2} max={40} />
+            <Stepper label="单轮最大步数" hint="工具调用循环上限（可点数字直接输入）" value={draft.maxSteps} onChange={(value) => patch({ maxSteps: value })} step={1} min={1} max={200} />
+            <Stepper label="上下文轮数" hint="每次带给模型的最近轮数（可点数字直接输入）" value={draft.contextTurns} onChange={(value) => patch({ contextTurns: value })} step={1} min={2} max={200} />
             <View style={styles.chipRow}>
               <View style={{ flex: 1 }}>
                 <Text style={[styles.stepperLabel, { color: t.text }]}>上下文长度</Text>
@@ -394,6 +449,15 @@ export function AgentSettingsScreen() {
           </Text>
         </View>
       </ScrollView>
+      {dirty ? (
+        <View style={[styles.unsavedBar, { backgroundColor: t.card, borderTopColor: t.line, paddingBottom: Math.max(insets.bottom, 10) }]}>
+          <View style={{ flex: 1 }}>
+            <Text style={[styles.unsavedTitle, { color: t.text }]}>有未保存的修改</Text>
+            <Text style={[styles.unsavedSub, { color: t.faint }]}>模型、审批或提示词改完记得保存才生效</Text>
+          </View>
+          <Btn label="保存修改" onPress={save} loading={saving} style={{ minWidth: 112 }} />
+        </View>
+      ) : null}
     </View>
   );
 }
@@ -414,7 +478,7 @@ const styles = StyleSheet.create({
   stepperHint: { fontSize: 10, marginTop: 2 },
   stepperCtrl: { flexDirection: 'row', alignItems: 'center', gap: 10 },
   stepperBtn: { width: 30, height: 30, borderRadius: 10, alignItems: 'center', justifyContent: 'center' },
-  stepperValue: { fontSize: 12.5, fontWeight: '700', minWidth: 42, textAlign: 'center' },
+  stepperInput: { fontSize: 12.5, fontWeight: '700', minWidth: 54, height: 30, borderRadius: 9, textAlign: 'center', paddingVertical: 0, paddingHorizontal: 4 },
   chipRow: { flexDirection: 'row', alignItems: 'center', gap: 10, paddingVertical: 9 },
   chips: { flexDirection: 'row', flexWrap: 'wrap', justifyContent: 'flex-end', gap: 5, maxWidth: 186 },
   chip: { paddingHorizontal: 9, paddingVertical: 5, borderRadius: 999 },
@@ -445,5 +509,8 @@ const styles = StyleSheet.create({
   entryTitle: { fontSize: 12.5, fontWeight: '700' },
   entrySub: { fontSize: 10.5, marginTop: 2 },
   keepBtnText: { fontSize: 11, fontWeight: '700' },
+  unsavedBar: { position: 'absolute', left: 0, right: 0, bottom: 0, flexDirection: 'row', alignItems: 'center', gap: 12, paddingHorizontal: 16, paddingTop: 10, borderTopWidth: StyleSheet.hairlineWidth },
+  unsavedTitle: { fontSize: 12.5, fontWeight: '800' },
+  unsavedSub: { fontSize: 10.5, marginTop: 2 },
   treeText: { fontSize: 11.5, lineHeight: 19, fontFamily: Platform.select({ ios: 'Menlo', android: 'monospace', default: 'monospace' }), marginBottom: 8 },
 });

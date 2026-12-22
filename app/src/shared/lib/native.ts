@@ -53,6 +53,7 @@ type EchoxNativeModule = {
   hasPublicStorageAccess(): boolean;
   requestPublicStorageAccess(): Promise<boolean>;
   ensurePublicDirs(): Promise<{ ok: boolean; root: string; readable: boolean; writable: boolean }>;
+  writePublicText(relPath: string, content: string): Promise<boolean>;
 };
 
 /**
@@ -219,6 +220,12 @@ export async function requestPublicStorageAccess(): Promise<boolean> {
 }
 
 /** 原生层创建 /storage/emulated/0/Download/EchoxDownload 完整目录结构 */
+/** 原生层直接往公共目录写文本（绕过 expo File 在外部存储上的权限/时序问题） */
+export async function writePublicText(relPath: string, content: string): Promise<boolean> {
+  if (!nativeModule) throw new Error('原生模块不可用');
+  return nativeModule.writePublicText(relPath, content);
+}
+
 export async function ensurePublicDirs(): Promise<{ ok: boolean; root: string; readable: boolean; writable: boolean }> {
   if (!nativeModule) throw new Error('原生模块不可用，请安装新版 Echox APK');
   return nativeModule.ensurePublicDirs();

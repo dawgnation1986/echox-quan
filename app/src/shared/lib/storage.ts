@@ -119,6 +119,11 @@ export function ensureChildDir(dir: Directory, name: string): Directory | null {
 
 export function writeTextFile(parent: Directory, name: string, content: string): File | null {
   try {
+    if (!parent.exists) parent.create({ intermediates: true, idempotent: true });
+  } catch {
+    // 下面写入会返回失败
+  }
+  try {
     const found = findChild(parent, name);
     if (found && !found.isDir) {
       const file = found.entry as File;
@@ -249,6 +254,22 @@ export function ensurePrivateLayout(): {
     );
   }
   return { root, source, agent, user, skills, tools, config };
+}
+
+/** 等待原生层把公共目录结构建齐，再返回（写技能/首次使用前调用，避免异步建目录竞态） */
+export async function ensureStorageLayout(): Promise<boolean> {
+  if (Platform.OS !== 'android') return true;
+  if (!hasPublicAccess()) return false;
+  try {
+    if (hasNativePublicStorage) {
+      const res = await ensurePublicDirs();
+      if (res.ok) nativeDirsPrepared = true;
+    }
+    ensurePrivateLayout();
+    return true;
+  } catch {
+    return false;
+  }
 }
 
 export async function initStorage(): Promise<void> {

@@ -8,7 +8,7 @@ import {
   ActivityIndicator,
   Alert,
   AppState,
-  KeyboardAvoidingView,
+  Keyboard,
   Modal,
   Platform,
   Pressable,
@@ -119,10 +119,12 @@ function AgentWorkbench() {
   const approvalResolveRef = useRef<((allow: boolean) => void) | null>(null);
   const [storageState, setStorageState] = useState<'checking' | 'need' | 'ready'>('checking');
   const [drawerOpen, setDrawerOpen] = useState(false);
+  const [keyboardHeight, setKeyboardHeight] = useState(0);
   const [sheet, setSheet] = useState<'' | 'permission' | 'effort' | 'memory' | 'terminal'>('');
 
   const scrollRef = useRef<ScrollView>(null);
   const abortRef = useRef<(() => void) | null>(null);
+  const pendingInjectRef = useRef<AgentMessage[]>([]);
 
   const configured = modelReady(config);
   const permissionMode = config.permissionMode || 'auto';
@@ -171,6 +173,17 @@ function AgentWorkbench() {
     });
     return () => sub.remove();
   }, [checkStorage, storageState]);
+
+  useEffect(() => {
+    const showEvt = Platform.OS === 'ios' ? 'keyboardWillShow' : 'keyboardDidShow';
+    const hideEvt = Platform.OS === 'ios' ? 'keyboardWillHide' : 'keyboardDidHide';
+    const s1 = Keyboard.addListener(showEvt, (e) => setKeyboardHeight(e.endCoordinates?.height || 0));
+    const s2 = Keyboard.addListener(hideEvt, () => setKeyboardHeight(0));
+    return () => {
+      s1.remove();
+      s2.remove();
+    };
+  }, []);
 
   const askApproval = useCallback(
     (request: { label: string; detail: string }) =>
@@ -278,6 +291,11 @@ function AgentWorkbench() {
         history,
         workspace: ws,
         onApproval: askApproval,
+        consumePendingUserMessages: () => {
+          const list = pendingInjectRef.current;
+          pendingInjectRef.current = [];
+          return list;
+        },
         onUpdate: (assistant) => {
           const prev = messagesRef.current;
           const exists = prev.some((item) => item.id === assistant.id);
@@ -289,6 +307,7 @@ function AgentWorkbench() {
       abortRef.current = handle.abort;
       handle.promise.then((final) => {
         abortRef.current = null;
+        pendingInjectRef.current = [];
         setRunning(false);
         const wasBackground = AppState.currentState !== 'active';
         if (wasBackground && !final.error) {
@@ -347,7 +366,7 @@ function AgentWorkbench() {
   const send = useCallback(
     (raw?: string) => {
       const text = (raw !== undefined ? raw : input).trim();
-      if (!text || running) return;
+      if (!text) return;
       if (!configured) {
         Alert.alert('还没配置模型', '先到 Agent 设置里填入 Base URL、API Key 和模型名，才能开始对话。', [
           { text: '取消', style: 'cancel' },
@@ -363,6 +382,13 @@ function AgentWorkbench() {
         context: context || undefined,
         ts: Date.now(),
       };
+      if (running) {
+        applyMessages([...messagesRef.current, userMsg]);
+        pendingInjectRef.current.push(userMsg);
+        setInput('');
+        toast.show('已插入当前对话，AI 下一步就会看到');
+        return;
+      }
       applyMessages([...messagesRef.current, userMsg]);
       setInput('');
       startRun([...messagesRef.current]);
@@ -628,10 +654,10 @@ function AgentWorkbench() {
   if (storageState !== 'ready') {
     return (
       <View style={[styles.root, { backgroundColor: t.bg }]}>
-        <StatusBar style="light" />
-        <View style={[styles.gateHeader, { paddingTop: insets.top + 12, backgroundColor: t.accent }]} >
-          <Text style={styles.gateHeadTitle}>Agent</Text>
-          <Text style={styles.gateHeadSub}>存储与目录</Text>
+        <StatusBar style="dark" />
+        <View style={[styles.gateHeader, { paddingTop: insets.top + 12, backgroundColor: t.card, borderBottomWidth: StyleSheet.hairlineWidth, borderBottomColor: t.line }]} >
+          <Text style={[styles.gateHeadTitle, { color: t.text }]}>Agent</Text>
+          <Text style={[styles.gateHeadSub, { color: t.muted }]}>存储与目录</Text>
         </View>
         <View style={styles.gateBody}>
           {storageState === 'checking' ? (
@@ -663,26 +689,23 @@ function AgentWorkbench() {
 
 
   return (
-    <KeyboardAvoidingView
-      style={[styles.root, { backgroundColor: t.bg }]}
-      behavior={Platform.OS === 'ios' ? 'padding' : undefined}
-    >
-      <StatusBar style="light" />
-      <View style={[styles.header, { paddingTop: insets.top + 8, backgroundColor: t.accent }]} >
+    <View style={[styles.root, { backgroundColor: t.bg, paddingBottom: keyboardHeight }]}>
+      <StatusBar style="dark" />
+      <View style={[styles.header, { paddingTop: insets.top + 8, backgroundColor: t.card, borderBottomWidth: StyleSheet.hairlineWidth, borderBottomColor: t.line }]} >
         <Press onPress={() => setDrawerOpen(true)} hitSlop={8} style={styles.headBtn}>
-          <Ionicons name="menu" size={23} color="#ffffff" />
+          <Ionicons name="menu" size={23} color={t.text} />
         </Press>
         <View style={styles.headCenter}>
-          <Text style={styles.headTitle} numberOfLines={1}>{headTitle}</Text>
-          <Text style={styles.headSub} numberOfLines={1}>
+          <Text style={[styles.headTitle, { color: t.text }]} numberOfLines={1}>{headTitle}</Text>
+          <Text style={[styles.headSub, { color: t.muted }]} numberOfLines={1}>
             {configured ? config.model : '未配置模型'} · {workspace}
           </Text>
         </View>
         <Press onPress={() => navigation.navigate('LocalTerminal')} hitSlop={8} style={styles.headBtn}>
-          <Ionicons name="terminal-outline" size={20} color="#ffffff" />
+          <Ionicons name="terminal-outline" size={20} color={t.text} />
         </Press>
         <Press onPress={() => navigation.navigate('AgentSettings')} hitSlop={8} style={styles.headBtn}>
-          <Ionicons name="options-outline" size={20} color="#ffffff" />
+          <Ionicons name="options-outline" size={20} color={t.text} />
         </Press>
       </View>
 
@@ -767,7 +790,7 @@ function AgentWorkbench() {
         <View style={{ height: 16 }} />
       </ScrollView>
 
-      <View style={[styles.composerWrap, { marginBottom: bottomGap, backgroundColor: t.bg }]}>
+      <View style={[styles.composerWrap, { marginBottom: keyboardHeight > 0 ? 8 : bottomGap, backgroundColor: t.bg }]}>
         {approvalReq ? (
           <View style={[styles.approvalBar, { backgroundColor: '#fff7ed', borderColor: '#fed7aa' }]}>
             <Ionicons name="shield-checkmark-outline" size={17} color="#c2410c" />
@@ -935,12 +958,12 @@ function AgentWorkbench() {
             <TextInput
               value={input}
               onChangeText={setInput}
-              placeholder={configured ? '让 Agent 帮你做点什么…' : '先配置模型，再开始对话'}
+              placeholder={configured ? (running ? 'AI 在干活…输入消息可直接插入当前对话' : '让 Agent 帮你做点什么…') : '先配置模型，再开始对话'}
               placeholderTextColor={t.faint}
               multiline
               maxLength={4000}
               style={[styles.input, { color: t.text }]}
-              editable={!running}
+              editable
             />
             {input.length > 3500 ? <Text style={[styles.charCount, { color: t.faint }]}>{input.length}/4000</Text> : null}
           </View>
@@ -950,13 +973,12 @@ function AgentWorkbench() {
                 <Ionicons name="stop" size={19} color={colors.white} />
               </View>
             </Press>
-          ) : (
-            <Press onPress={() => send()} hitSlop={6} disabled={!input.trim()}>
-              <View style={[styles.sendBtn, { backgroundColor: input.trim() ? t.accent : t.sunken }]}>
-                <Ionicons name="arrow-up" size={19} color={input.trim() ? colors.white : t.faint} />
-              </View>
-            </Press>
-          )}
+          ) : null}
+          <Press onPress={() => send()} hitSlop={6} disabled={!input.trim()}>
+            <View style={[styles.sendBtn, { backgroundColor: input.trim() ? t.accent : t.sunken }]}>
+              <Ionicons name="arrow-up" size={19} color={input.trim() ? colors.white : t.faint} />
+            </View>
+          </Press>
         </View>
         <View style={styles.composerFoot}>
           <Press onPress={() => navigation.navigate('AgentSettings')} hitSlop={6} style={[styles.modelChip, { backgroundColor: t.sunken }]}>
@@ -1322,7 +1344,7 @@ function AgentWorkbench() {
         </View>
       </Modal>
 
-    </KeyboardAvoidingView>
+    </View>
   );
 }
 
@@ -1465,8 +1487,11 @@ function AssistantBlock({
 
 function StepRow({ step, last }: { step: AgentStep; last: boolean }) {
   const { t } = useTheme();
-  return (
-    <View style={[styles.stepRow, !last && styles.stepRowGap]}>
+  const [openDiff, setOpenDiff] = useState(false);
+  const lines = step.diff ? step.diff.split('\n') : [];
+  const hasDiff = !!step.diff;
+  const header = (
+    <View style={styles.stepHeadRow}>
       {step.status === 'running' ? (
         <ActivityIndicator size="small" color={t.accent} style={styles.stepIcon} />
       ) : (
@@ -1492,6 +1517,37 @@ function StepRow({ step, last }: { step: AgentStep; last: boolean }) {
           </Text>
         ) : null}
       </View>
+      {hasDiff ? (
+        <View style={[styles.diffChip, { backgroundColor: t.accentSoft }]}>
+          <Ionicons name={openDiff ? 'chevron-up' : 'chevron-down'} size={12} color={t.accent} />
+          <Text style={[styles.diffChipText, { color: t.accent }]}>Diff</Text>
+        </View>
+      ) : null}
+    </View>
+  );
+  return (
+    <View style={[styles.stepWrap, !last && styles.stepRowGap]}>
+      {hasDiff ? (
+        <Press onPress={() => setOpenDiff((v) => !v)} hitSlop={4}>
+          {header}
+        </Press>
+      ) : (
+        header
+      )}
+      {hasDiff && openDiff ? (
+        <View style={[styles.diffBox, { backgroundColor: t.sunken, borderColor: t.line, borderRadius: 10 }]}>
+          {lines.map((line, idx) => {
+            const kind = line.startsWith('+') ? 'add' : line.startsWith('-') ? 'del' : 'ctx';
+            const color = kind === 'add' ? '#15803d' : kind === 'del' ? '#b91c1c' : t.muted;
+            const bg = kind === 'add' ? 'rgba(34,197,94,0.12)' : kind === 'del' ? 'rgba(239,68,68,0.12)' : 'transparent';
+            return (
+              <Text key={idx} style={[styles.diffLine, { color, backgroundColor: bg }]} selectable>
+                {line || ' '}
+              </Text>
+            );
+          })}
+        </View>
+      ) : null}
     </View>
   );
 }
@@ -1566,6 +1622,12 @@ const styles = StyleSheet.create({
   runningText: { fontSize: 10.5, fontWeight: '700' },
 
   stepsBox: { paddingHorizontal: 10, paddingVertical: 9, gap: 8 },
+  stepWrap: { paddingVertical: 4 },
+  stepHeadRow: { flexDirection: 'row', alignItems: 'flex-start', gap: 8 },
+  diffChip: { flexDirection: 'row', alignItems: 'center', gap: 2, paddingHorizontal: 7, paddingVertical: 3, borderRadius: 999 },
+  diffChipText: { fontSize: 10, fontWeight: '800' },
+  diffBox: { marginTop: 6, marginLeft: 23, padding: 8, borderWidth: StyleSheet.hairlineWidth, gap: 1 },
+  diffLine: { fontSize: 10.5, lineHeight: 16, fontFamily: Platform.select({ ios: 'Menlo', android: 'monospace', default: 'monospace' }) },
   stepRow: { flexDirection: 'row', alignItems: 'flex-start', gap: 7 },
   stepRowGap: { paddingBottom: 8, borderBottomWidth: StyleSheet.hairlineWidth, borderBottomColor: 'rgba(148,163,184,0.22)' },
   stepIcon: { marginTop: 1, width: 15, height: 15 },

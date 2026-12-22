@@ -597,6 +597,24 @@ class EchoxNativeModule : Module() {
       }
     }
 
+    AsyncFunction("writePublicText") { relPath: String, content: String, promise: Promise ->
+      try {
+        val root = File(Environment.getExternalStorageDirectory().absolutePath, "Download/EchoxDownload")
+        val target = File(root, relPath)
+        val rootPath = root.canonicalPath
+        val targetPath = target.canonicalPath
+        if (!targetPath.startsWith(rootPath + File.separator)) {
+          promise.reject("E_PUBLIC_PATH", "rejected path", null)
+          return@AsyncFunction
+        }
+        target.parentFile?.mkdirs()
+        target.writeText(content, Charsets.UTF_8)
+        promise.resolve(target.isFile && target.length() >= 0)
+      } catch (e: Exception) {
+        promise.reject("E_PUBLIC_WRITE", e.message ?: "写入公共目录失败", e)
+      }
+    }
+
     AsyncFunction("ensurePublicDirs") { promise: Promise ->
       try {
         val base = Environment.getExternalStorageDirectory().absolutePath

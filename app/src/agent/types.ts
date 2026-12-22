@@ -39,6 +39,8 @@ export type AgentStep = {
   detail?: string;
   status: 'running' | 'done' | 'error';
   result?: string;
+  /** write_file 等文件改动的 diff 文本（+ 新增 / - 删除） */
+  diff?: string;
 };
 
 export type AgentMessage = {
@@ -108,8 +110,8 @@ export const DEFAULT_MODEL_CONFIG: ModelConfig = {
   model: 'deepseek-chat',
   temperature: 0.4,
   maxTokens: 2048,
-  maxSteps: 8,
-  contextTurns: 8,
+  maxSteps: 50,
+  contextTurns: 24,
   contextWindow: 64000,
   reasoningEffort: 'off',
   permissionMode: 'auto',

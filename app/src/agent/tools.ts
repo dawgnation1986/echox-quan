@@ -12,7 +12,7 @@ import { Platform } from 'react-native';
 import { workspaceDirPath } from './fs';
 
 export type ToolContext = { workspace: string; terminalBackend?: TerminalBackend };
-export type ToolOutcome = { ok: boolean; text: string; files?: AgentFileRef[] };
+export type ToolOutcome = { ok: boolean; text: string; files?: AgentFileRef[]; diff?: string };
 
 export function formatBytes(size: number): string {
   if (!size || size < 0) return '0 B';
@@ -453,6 +453,38 @@ async function runShell(ctx: ToolContext, command: string): Promise<ToolOutcome>
   return { ok, text: outputs.join('\n'), files };
 }
 
+function buildLineDiff(oldText: string, newText: string): string {
+  const a = String(oldText || '').split('\n').slice(0, 160);
+  const b = String(newText || '').split('\n').slice(0, 160);
+  const n = a.length;
+  const m = b.length;
+  const dp: number[][] = Array.from({ length: n + 1 }, () => new Array(m + 1).fill(0));
+  for (let i = n - 1; i >= 0; i -= 1) {
+    for (let j = m - 1; j >= 0; j -= 1) {
+      dp[i][j] = a[i] === b[j] ? dp[i + 1][j + 1] + 1 : Math.max(dp[i + 1][j], dp[i][j + 1]);
+    }
+  }
+  const out: string[] = [];
+  let i = 0;
+  let j = 0;
+  while (i < n && j < m) {
+    if (a[i] === b[j]) {
+      out.push(' ' + a[i]);
+      i += 1;
+      j += 1;
+    } else if (dp[i + 1][j] >= dp[i][j + 1]) {
+      out.push('- ' + a[i]);
+      i += 1;
+    } else {
+      out.push('+ ' + b[j]);
+      j += 1;
+    }
+  }
+  while (i < n) out.push('- ' + a[i++]);
+  while (j < m) out.push('+ ' + b[j++]);
+  return out.slice(0, 240).join('\n') + (out.length > 240 ? '\n… 改动较长，已截断' : '');
+}
+
 export async function executeTool(name: string, args: any, ctx: ToolContext): Promise<ToolOutcome> {
   const a = args && typeof args === 'object' ? args : {};
   try {
@@ -475,12 +507,15 @@ export async function executeTool(name: string, args: any, ctx: ToolContext): Pr
       }
       case 'write_file': {
         if (typeof a.content !== 'string') return { ok: false, text: '缺少 content（必须是字符串）' };
+        const prev = readWorkspaceFile(ctx.workspace, String(a.path || ''), 200000);
+        const oldText = prev.ok ? prev.text : '';
         const res = writeWorkspaceFile(ctx.workspace, String(a.path || ''), a.content);
         if (!res.ok) return { ok: false, text: res.message || '写入失败' };
         return {
           ok: true,
           text: `已写入 ${res.path}（${res.size} 字符）`,
           files: [{ path: res.path || String(a.path), action: '写入', size: res.size }],
+          diff: buildLineDiff(oldText, a.content),
         };
       }
       case 'make_dir': {

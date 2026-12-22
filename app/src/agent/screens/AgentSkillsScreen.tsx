@@ -13,6 +13,7 @@ import { SkillInfo } from '../types';
 import {
   BUILTIN_SKILLS,
   installBuiltinSkill,
+  installCustomSkill,
   installSkillFromUrl,
   listInstalledSkills,
   removeInstalledSkill,
@@ -33,6 +34,10 @@ export function AgentSkillsScreen() {
   const [url, setUrl] = useState('');
   const [installingUrl, setInstallingUrl] = useState(false);
   const [preview, setPreview] = useState<SkillInfo | null>(null);
+  const [customTitle, setCustomTitle] = useState('');
+  const [customDesc, setCustomDesc] = useState('');
+  const [customContent, setCustomContent] = useState('');
+  const [savingCustom, setSavingCustom] = useState(false);
 
   const reload = useCallback(async () => {
     try {
@@ -80,6 +85,18 @@ export function AgentSkillsScreen() {
     }
   };
 
+  const saveCustom = async () => {
+    setSavingCustom(true);
+    try {
+      const res = await installCustomSkill({ title: customTitle, description: customDesc, content: customContent });
+      toast.show(res.message);
+      if (res.ok) {
+        setCustomTitle(''); setCustomDesc(''); setCustomContent('');
+        await reload();
+      }
+    } finally { setSavingCustom(false); }
+  };
+
   const remove = (skill: SkillInfo) => {
     Alert.alert('移除技能', `确定移除「${skillDisplayName(skill)}」？`, [
       { text: '取消', style: 'cancel' },
@@ -117,6 +134,16 @@ export function AgentSkillsScreen() {
           </Text>
         </View>
 
+        <View style={[styles.card, cardChrome, { marginTop: 12 }]}>
+          <View style={styles.head}>
+            <Text style={[styles.title, { color: t.muted }]}>自定义技能</Text>
+            <Text style={[styles.hint, { color: t.faint }]}>给 AI 加一条专属能力</Text>
+          </View>
+          <Field value={customTitle} onChangeText={setCustomTitle} placeholder="技能名称，例如：周报生成器" />
+          <Field value={customDesc} onChangeText={setCustomDesc} placeholder="何时使用（给 AI 看的触发条件）" />
+          <Field value={customContent} onChangeText={setCustomContent} placeholder="技能正文：步骤、规则、输出格式" multiline style={{ minHeight: 96 }} />
+          <Btn label="保存为技能" icon="add-circle-outline" onPress={saveCustom} loading={savingCustom} style={{ marginTop: 4 }} />
+        </View>
         <View style={[styles.card, cardChrome, { marginTop: 12 }]}>
           <View style={styles.head}>
             <Text style={[styles.title, { color: t.muted }]}>从链接安装</Text>

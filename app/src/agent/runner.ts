@@ -14,6 +14,8 @@ export type RunOptions = {
   onUpdate: (assistant: AgentMessage) => void;
   /** 需要用户确认时调用（手动审批 / 自动审批判定要问 / 自定义 ask）；未提供时视为拒绝 */
   onApproval?: (request: { label: string; detail: string }) => Promise<boolean>;
+  /** 运行中用户插入的新消息（steer）：每个工具轮次后取一次，并入下一轮模型输入 */
+  consumePendingUserMessages?: () => AgentMessage[];
 };
 
 let stepSeq = 0;
@@ -28,7 +30,7 @@ function nextStepId(): string {
  * 调用方负责持久化历史（运行中的状态落盘时会被置为中断）。
  */
 export function runAgent(opts: RunOptions): { promise: Promise<AgentMessage>; abort: () => void } {
-  const { config, history, workspace, onUpdate, onApproval } = opts;
+  const { config, history, workspace, onUpdate, onApproval, consumePendingUserMessages } = opts;
   const controller = new AbortController();
   const assistant: AgentMessage = {
     id: `a${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`,
@@ -62,7 +64,7 @@ export function runAgent(opts: RunOptions): { promise: Promise<AgentMessage>; ab
       ]
         .filter((part) => part !== undefined && part !== null)
         .join('\n');
-      const turns = Math.max(2, Math.min(40, Math.round(Number(config.contextTurns) || 8)));
+      const turns = Math.max(2, Math.min(200, Math.round(Number(config.contextTurns) || 24)));
       const windowTokens = Math.max(2048, Math.round(Number(config.contextWindow) || 64000));
       const reserve = Math.min(Math.max(512, Number(config.maxTokens) || 2048), Math.floor(windowTokens * 0.35));
       const budget = Math.max(1024, windowTokens - reserve - estimateTokens(system));
@@ -94,8 +96,19 @@ export function runAgent(opts: RunOptions): { promise: Promise<AgentMessage>; ab
         } else apiMessages.push({ role: 'assistant', content: msg.content });
       });
 
-      const maxSteps = Math.max(1, Math.min(20, Math.round(Number(config.maxSteps) || 8)));
+      const maxSteps = Math.max(1, Math.min(200, Math.round(Number(config.maxSteps) || 50)));
       let hitLimit = false;
+      const takePending = () => {
+        const list = consumePendingUserMessages ? consumePendingUserMessages() : [];
+        for (const msg of list || []) {
+          if (!msg || msg.role !== 'user' || !String(msg.content || '').trim()) continue;
+          apiMessages.push({
+            role: 'user',
+            content: msg.context ? msg.content + '\n\n' + msg.context : msg.content,
+          });
+        }
+        return (list || []).length;
+      };
 
       for (let round = 0; round < maxSteps; round += 1) {
         if (controller.signal.aborted) break;
@@ -112,6 +125,10 @@ export function runAgent(opts: RunOptions): { promise: Promise<AgentMessage>; ab
         emit();
 
         if (!result.toolCalls.length) {
+          if (takePending() > 0) {
+            apiMessages.push({ role: 'assistant', content: result.content || '' });
+            continue;
+          }
           return assistant;
         }
 
@@ -177,6 +194,7 @@ export function runAgent(opts: RunOptions): { promise: Promise<AgentMessage>; ab
           step.status = outcome.ok ? 'done' : 'error';
           const summary = (outcome.text || '').replace(/\s+/g, ' ').trim();
           step.result = summary.slice(0, 180) || (outcome.ok ? '完成' : '失败');
+          if (outcome.diff) step.diff = outcome.diff;
           if (outcome.files && outcome.files.length) {
             assistant.files = [...(assistant.files || []), ...outcome.files];
           }
@@ -188,6 +206,7 @@ export function runAgent(opts: RunOptions): { promise: Promise<AgentMessage>; ab
             content: (outcome.text || '').slice(0, 8000) || (outcome.ok ? 'OK' : '失败'),
           });
         }
+        takePending();
         if (round === maxSteps - 1) hitLimit = true;
       }
 

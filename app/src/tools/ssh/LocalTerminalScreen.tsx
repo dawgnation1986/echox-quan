@@ -271,10 +271,10 @@ export function LocalTerminalScreen() {
 
   return (
     <View style={[styles.root, { paddingTop: insets.top }]}>
-      <StatusBar style="light" />
+      <StatusBar style="dark" />
       <View style={styles.header}>
         <Press onPress={goBack} hitSlop={10} style={styles.iconBtn}>
-          <Ionicons name="chevron-back" size={22} color="#e2e8f0" />
+          <Ionicons name="chevron-back" size={22} color="#0f172a" />
         </Press>
         <View style={{ flex: 1 }}>
           <View style={styles.titleRow}>
@@ -300,11 +300,11 @@ export function LocalTerminalScreen() {
             hitSlop={8}
             style={styles.iconBtn}
           >
-            <Ionicons name="open-outline" size={18} color="#94a3b8" />
+            <Ionicons name="open-outline" size={18} color="#64748b" />
           </Press>
         ) : null}
         <Press onPress={restart} hitSlop={8} style={styles.iconBtn}>
-          <Ionicons name="refresh-outline" size={19} color="#94a3b8" />
+          <Ionicons name="refresh-outline" size={19} color="#64748b" />
         </Press>
         <Press
           onPress={() => {
@@ -314,7 +314,7 @@ export function LocalTerminalScreen() {
           hitSlop={8}
           style={styles.iconBtn}
         >
-          <Ionicons name="trash-outline" size={18} color="#94a3b8" />
+          <Ionicons name="trash-outline" size={18} color="#64748b" />
         </Press>
       </View>
 
@@ -326,15 +326,15 @@ export function LocalTerminalScreen() {
               <View
                 style={[
                   styles.modeBtn,
-                  { backgroundColor: active ? '#1d4ed8' : '#111c33', borderColor: active ? '#3b82f6' : '#1e293b' },
+                  { backgroundColor: active ? '#1d4ed8' : '#eef2f7', borderColor: active ? '#2563eb' : '#e5e7eb' },
                 ]}
               >
                 <Ionicons
                   name={key === 'builtin' ? 'phone-portrait-outline' : 'terminal-outline'}
                   size={13}
-                  color={active ? '#ffffff' : '#94a3b8'}
+                  color={active ? '#ffffff' : '#64748b'}
                 />
-                <Text style={[styles.modeText, { color: active ? '#ffffff' : '#94a3b8' }]}>
+                <Text style={[styles.modeText, { color: active ? '#ffffff' : '#64748b' }]}>
                   {key === 'builtin' ? '内置 sh' : '连接 Termux'}
                 </Text>
                 {key === 'termux' && termuxMissing ? <Text style={styles.modeWarn}>未安装</Text> : null}
@@ -387,7 +387,7 @@ export function LocalTerminalScreen() {
             value={input}
             onChangeText={setInput}
             placeholder={mode === 'termux' ? '输入命令（Termux bash），回车执行…' : '输入命令，回车执行…'}
-            placeholderTextColor="#475569"
+            placeholderTextColor="#94a3b8"
             style={styles.input}
             autoCapitalize="none"
             autoCorrect={false}
@@ -417,7 +417,7 @@ export function LocalTerminalScreen() {
 const mono = Platform.select({ ios: 'Menlo', android: 'monospace', default: 'monospace' });
 
 const styles = StyleSheet.create({
-  root: { flex: 1, backgroundColor: '#0b1120' },
+  root: { flex: 1, backgroundColor: '#f6f7f9' },
   header: {
     flexDirection: 'row',
     alignItems: 'center',
@@ -425,21 +425,21 @@ const styles = StyleSheet.create({
     paddingHorizontal: 10,
     paddingVertical: 8,
     borderBottomWidth: StyleSheet.hairlineWidth,
-    borderBottomColor: '#1e293b',
+    borderBottomColor: '#e5e7eb',
   },
   iconBtn: { width: 34, height: 34, alignItems: 'center', justifyContent: 'center' },
   titleRow: { flexDirection: 'row', alignItems: 'center', gap: 6 },
   dot: { width: 8, height: 8, borderRadius: 4 },
-  title: { fontSize: 14, fontWeight: '700', color: '#f1f5f9' },
-  subtitle: { fontSize: 10.5, color: '#94a3b8', marginTop: 2, fontFamily: mono },
+  title: { fontSize: 15, fontWeight: '800', color: '#0f172a' },
+  subtitle: { fontSize: 10.5, color: '#64748b', marginTop: 2, fontFamily: mono },
   modeRow: {
     flexDirection: 'row',
     gap: 8,
     paddingHorizontal: 10,
     paddingVertical: 7,
     borderBottomWidth: StyleSheet.hairlineWidth,
-    borderBottomColor: '#1e293b',
-    backgroundColor: '#0b1120',
+    borderBottomColor: '#e5e7eb',
+    backgroundColor: '#f6f7f9',
   },
   modeBtn: {
     flexDirection: 'row',
@@ -454,7 +454,7 @@ const styles = StyleSheet.create({
   modeWarn: { fontSize: 9, color: '#fbbf24', marginLeft: 2 },
   term: { flex: 1 },
   termContent: { padding: 12, paddingBottom: 20 },
-  termText: { color: '#dbe4f0', fontSize: 11.5, lineHeight: 17, fontFamily: mono },
+  termText: { color: '#1e293b', fontSize: 12.5, lineHeight: 19, fontFamily: mono },
   quickRow: {
     flexDirection: 'row',
     alignItems: 'center',
@@ -462,22 +462,22 @@ const styles = StyleSheet.create({
     paddingHorizontal: 10,
     paddingVertical: 6,
     borderTopWidth: StyleSheet.hairlineWidth,
-    borderTopColor: '#1e293b',
-    backgroundColor: '#0f172a',
+    borderTopColor: '#e5e7eb',
+    backgroundColor: '#ffffff',
   },
-  quickBtn: { paddingHorizontal: 9, paddingVertical: 6, borderRadius: 7, backgroundColor: '#1e293b' },
-  quickText: { color: '#cbd5e1', fontSize: 10.5, fontWeight: '600', fontFamily: mono },
+  quickBtn: { paddingHorizontal: 9, paddingVertical: 6, borderRadius: 7, backgroundColor: '#e5e7eb' },
+  quickText: { color: '#334155', fontSize: 10.5, fontWeight: '600', fontFamily: mono },
   inputRow: {
     flexDirection: 'row',
     alignItems: 'center',
     gap: 8,
     paddingHorizontal: 12,
     paddingTop: 8,
-    backgroundColor: '#0f172a',
+    backgroundColor: '#ffffff',
     borderTopWidth: StyleSheet.hairlineWidth,
-    borderTopColor: '#1e293b',
+    borderTopColor: '#e5e7eb',
   },
-  prompt: { color: '#38bdf8', fontSize: 13, fontWeight: '800', fontFamily: mono },
-  input: { flex: 1, height: 40, color: '#f8fafc', fontSize: 13, fontFamily: mono, padding: 0 },
+  prompt: { color: '#2563eb', fontSize: 13, fontWeight: '800', fontFamily: mono },
+  input: { flex: 1, height: 40, color: '#0f172a', fontSize: 13, fontFamily: mono, padding: 0 },
   sendBtn: { width: 36, height: 36, borderRadius: 18, backgroundColor: '#2563eb', alignItems: 'center', justifyContent: 'center' },
 });
