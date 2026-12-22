@@ -597,6 +597,102 @@ class EchoxNativeModule : Module() {
       }
     }
 
+    Function("fsList") { rel: String ->
+      try {
+        val f = publicFile(rel)
+        if (f == null || !f.isDirectory) return@Function "[]"
+        val arr = org.json.JSONArray()
+        f.listFiles()?.sortedBy { it.name }?.forEach { item ->
+          arr.put(
+            org.json.JSONObject()
+              .put("name", item.name)
+              .put("isDir", item.isDirectory)
+              .put("size", if (item.isFile) item.length() else 0L)
+          )
+        }
+        arr.toString()
+      } catch (_: Exception) {
+        "[]"
+      }
+    }
+
+    Function("fsReadText") { rel: String, maxChars: Int ->
+      try {
+        val f = publicFile(rel)
+        if (f == null || !f.isFile) {
+          "{\"ok\":false,\"text\":\"\",\"size\":0}"
+        } else {
+          val text = f.readText(Charsets.UTF_8).take(maxChars.coerceAtLeast(1))
+          org.json.JSONObject().put("ok", true).put("text", text).put("size", f.length()).toString()
+        }
+      } catch (e: Exception) {
+        org.json.JSONObject().put("ok", false).put("text", e.message ?: "读取失败").put("size", 0).toString()
+      }
+    }
+
+    Function("fsReadBase64") { rel: String ->
+      try {
+        val f = publicFile(rel)
+        if (f == null || !f.isFile) "" else Base64.encodeToString(f.readBytes(), Base64.NO_WRAP)
+      } catch (_: Exception) {
+        ""
+      }
+    }
+
+    Function("fsWriteText") { rel: String, content: String ->
+      try {
+        val f = publicFile(rel) ?: return@Function false
+        f.parentFile?.mkdirs()
+        f.writeText(content, Charsets.UTF_8)
+        true
+      } catch (_: Exception) {
+        false
+      }
+    }
+
+    Function("fsMkdir") { rel: String ->
+      try {
+        val f = publicFile(rel) ?: return@Function false
+        f.isDirectory || f.mkdirs()
+      } catch (_: Exception) {
+        false
+      }
+    }
+
+    Function("fsDelete") { rel: String ->
+      try {
+        val base = File(Environment.getExternalStorageDirectory().absolutePath, "Download/EchoxDownload").canonicalFile
+        val f = publicFile(rel) ?: return@Function false
+        if (f.path == base.path) return@Function false
+        if (!f.exists()) true else if (f.isDirectory) f.deleteRecursively() else f.delete()
+      } catch (_: Exception) {
+        false
+      }
+    }
+
+    AsyncFunction("fsImport") { sourceUri: String, relPath: String, promise: Promise ->
+      try {
+        val dest = publicFile(relPath)
+        if (dest == null) {
+          promise.reject("E_FS_PATH", "非法目标路径", null)
+          return@AsyncFunction
+        }
+        dest.parentFile?.mkdirs()
+        val uri = Uri.parse(sourceUri)
+        val input = context.contentResolver.openInputStream(uri)
+        if (input == null) {
+          promise.reject("E_FS_OPEN", "无法读取所选文件", null)
+          return@AsyncFunction
+        }
+        input.use { src ->
+          dest.outputStream().use { out -> src.copyTo(out) }
+        }
+        promise.resolve(dest.length())
+      } catch (e: Exception) {
+        promise.reject("E_FS_IMPORT", e.message ?: "导入文件失败", e)
+      }
+    }
+
     AsyncFunction("writePublicText") { relPath: String, content: String, promise: Promise ->
       try {
         val root = File(Environment.getExternalStorageDirectory().absolutePath, "Download/EchoxDownload")
@@ -735,6 +831,12 @@ class EchoxNativeModule : Module() {
     }
   }
 
+
+  private fun publicFile(rel: String): File? {
+    val root = File(Environment.getExternalStorageDirectory().absolutePath, "Download/EchoxDownload").canonicalFile
+    val target = File(root, rel).canonicalFile
+    return if (target.path == root.path || target.path.startsWith(root.path + File.separator)) target else null
+  }
 
   private fun termuxPermissionGranted(ctx: Context): Boolean {
     return Build.VERSION.SDK_INT < Build.VERSION_CODES.M ||

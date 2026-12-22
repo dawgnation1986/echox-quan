@@ -27,7 +27,7 @@ import { Press, useToast } from '../../shared/components/ui';
 import { RootStackParamList } from '../../shared/navigation';
 import { timeAgo } from '../../shared/lib/utils';
 import { hasPublicAccess, initStorage, PUBLIC_ROOT_PATH, requestPublicAccess } from '../../shared/lib/storage';
-import { isTermuxInstalled, isTermuxPermissionGranted, openTermuxApp, requestTermuxPermission } from '../../shared/lib/native';
+import { isTermuxInstalled, isTermuxPermissionGranted, nativeFs, openTermuxApp, requestTermuxPermission } from '../../shared/lib/native';
 import { useTheme } from '../../shared/theme/theme-mode';
 import { colors } from '../../shared/theme/theme';
 import { AgentAttachment, AgentMessage, AgentStep, PermissionMode, ReasoningEffort, SkillInfo, TerminalBackend } from '../types';
@@ -42,7 +42,7 @@ import {
   threadTitleFrom,
   useModelConfig,
 } from '../store';
-import { createWorkspace, deleteWorkspace, listWorkspaces, listWorkspaceDir, listWorkspaceTree, readWorkspaceFile, sanitizeWorkspaceName, workspaceDir } from '../fs';
+import { createWorkspace, deleteWorkspace, listWorkspaces, listWorkspaceDir, listWorkspaceTree, readWorkspaceFile, sanitizeWorkspaceName, workspaceRelPath } from '../fs';
 import { runAgent } from '../runner';
 import { notifyAgentFinished } from '../keepalive';
 import { chatCompletion, resolveModelCapabilities } from '../model';
@@ -128,6 +128,7 @@ function AgentWorkbench() {
   const [sheet, setSheet] = useState<'' | 'permission' | 'effort' | 'memory' | 'terminal'>('');
 
   const scrollRef = useRef<ScrollView>(null);
+  const autoScrollRef = useRef(true);
   const abortRef = useRef<(() => void) | null>(null);
   const pendingInjectRef = useRef<AgentMessage[]>([]);
 
@@ -206,6 +207,10 @@ function AgentWorkbench() {
       .catch(() => undefined);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [configLoaded, configured, config.baseUrl, config.model]);
+
+  useEffect(() => {
+    if (autoScrollRef.current) scrollRef.current?.scrollToEnd({ animated: true });
+  }, [messages, running]);
 
   useEffect(() => {
     const showEvt = Platform.OS === 'ios' ? 'keyboardWillShow' : 'keyboardDidShow';
@@ -419,14 +424,9 @@ function AgentWorkbench() {
         mime = asset.mimeType || 'application/octet-stream';
       }
       const safe = name.replace(/[\\/:*?"<>|\s]+/g, '-').slice(0, 60) || 'file';
-      const root = workspaceDir(workspaceRef.current);
-      const uploads = new Directory(root, 'uploads');
-      if (!uploads.exists) uploads.create({ intermediates: true, idempotent: true });
       const fileName = `${Date.now().toString(36)}-${safe}`;
-      const dest = new File(uploads, fileName);
-      const src = new File(uri);
-      src.copy(dest);
       const rel = `uploads/${fileName}`;
+      await nativeFs.importFile(uri, workspaceRelPath(workspaceRef.current, rel));
       setAttachments((prev) => [...prev, { name, path: rel, kind: mime.startsWith('image/') ? 'image' : 'file', mime }]);
       toast.show(`已添加 ${name}`);
     } catch (err: any) {
@@ -470,6 +470,7 @@ function AgentWorkbench() {
         toast.show('已插入当前对话，AI 下一步就会看到');
         return;
       }
+      autoScrollRef.current = true;
       applyMessages([...messagesRef.current, userMsg]);
       setInput('');
       startRun([...messagesRef.current]);
@@ -799,7 +800,7 @@ function AgentWorkbench() {
         contentContainerStyle={styles.scrollBody}
         keyboardShouldPersistTaps="handled"
         showsVerticalScrollIndicator={false}
-        onContentSizeChange={() => scrollRef.current?.scrollToEnd({ animated: true })}
+        onScrollBeginDrag={() => { autoScrollRef.current = false; }}
       >
         {!ready ? (
           <View style={styles.bootBox}>
@@ -867,6 +868,8 @@ function AgentWorkbench() {
                 running={running && lastAssistant?.id === item.id}
                 onRetry={() => retry(item.id)}
                 onOpenFile={(path) => navigation.navigate('AgentFile', { path })}
+                onOpenDiff={(item) => navigation.navigate('AgentDiff', item)}
+                onManualToggle={() => { autoScrollRef.current = false; }}
                 canRetry={!running}
               />
             ),
@@ -1463,12 +1466,16 @@ function AssistantBlock({
   running,
   onRetry,
   onOpenFile,
+  onOpenDiff,
+  onManualToggle,
   canRetry,
 }: {
   message: AgentMessage;
   running: boolean;
   onRetry: () => void;
   onOpenFile: (path: string) => void;
+  onOpenDiff: (item: { path: string; action: string; diff: string }) => void;
+  onManualToggle: () => void;
   canRetry: boolean;
 }) {
   const { t } = useTheme();
@@ -1503,7 +1510,7 @@ function AssistantBlock({
 
       {message.thinking ? (
         <View style={[styles.thinkBox, { backgroundColor: t.sunken, borderRadius: t.radius.control }]}>
-          <Press onPress={() => setShowThink((v) => !v)} hitSlop={4} style={styles.thinkToggle}>
+          <Press onPress={() => { onManualToggle(); setShowThink((v) => !v); }} hitSlop={4} style={styles.thinkToggle}>
             <Ionicons name="bulb-outline" size={13} color={t.muted} />
             <Text style={[styles.thinkToggleText, { color: t.muted }]}>
               思考过程 · {showThink ? '收起' : '展开'}
@@ -1520,7 +1527,7 @@ function AssistantBlock({
 
       {steps.length ? (
         <View style={{ gap: 6 }}>
-          <Press onPress={() => setShowSteps((v) => !v)} hitSlop={4} style={[styles.stepsLine, { backgroundColor: t.sunken }]}>
+          <Press onPress={() => { onManualToggle(); setShowSteps((v) => !v); }} hitSlop={4} style={[styles.stepsLine, { backgroundColor: t.sunken }]}>
             {steps.some((st) => st.status === 'running') ? (
               <ActivityIndicator size="small" color={t.accent} />
             ) : (
@@ -1587,33 +1594,32 @@ function AssistantBlock({
 
       {message.changes?.length ? (
         <View style={{ gap: 6 }}>
-          <Press onPress={() => setShowChanges((v) => !v)} hitSlop={4} style={[styles.stepsLine, { backgroundColor: t.accentSoft }]}>
+          <Press onPress={() => { onManualToggle(); setShowChanges((v) => !v); }} hitSlop={4} style={[styles.stepsLine, { backgroundColor: t.accentSoft }]}>
             <Ionicons name="git-compare-outline" size={14} color={t.accent} />
             <Text style={[styles.stepsLineText, { color: t.accent }]}>
-              {message.changes.length} 个文件改动 · {showChanges ? '收起 Diff' : '查看 Diff'}
+              {message.changes.length} 个文件改动 · {showChanges ? '收起文件列表' : '查看 Diff'}
             </Text>
             <Ionicons name={showChanges ? 'chevron-up' : 'chevron-down'} size={14} color={t.accent} />
           </Press>
           {showChanges ? (
-            <View style={{ gap: 8 }}>
-              {message.changes.map((change) => (
-                <View key={change.path} style={[styles.diffBox, { backgroundColor: t.sunken, borderColor: t.line, marginLeft: 0 }]}>
-                  <View style={styles.changeHead}>
-                    <Text style={[styles.changeAction, { color: change.action === '删除' ? '#b91c1c' : '#15803d' }]}>{change.action}</Text>
+            <View style={[styles.changeListBox, { backgroundColor: t.card, borderColor: t.line }]}>
+              {message.changes.map((change) => {
+                const isDel = change.action === '删除';
+                return (
+                  <Press
+                    key={change.path}
+                    onPress={() => { onManualToggle(); onOpenDiff({ path: change.path, action: change.action, diff: change.diff }); }}
+                    hitSlop={4}
+                    style={[styles.changeCard, { borderBottomColor: t.line }]}
+                  >
+                    <View style={[styles.changeAction, { backgroundColor: isDel ? 'rgba(239,68,68,0.12)' : 'rgba(34,197,94,0.12)' }]}>
+                      <Text style={{ fontSize: 10, fontWeight: '800', color: isDel ? '#b91c1c' : '#15803d' }}>{change.action}</Text>
+                    </View>
                     <Text style={[styles.changePath, { color: t.text }]} numberOfLines={1}>{change.path}</Text>
-                  </View>
-                  {change.diff.split('\n').slice(0, 120).map((line, idx) => {
-                    const kind = line.startsWith('+') ? 'add' : line.startsWith('-') ? 'del' : 'ctx';
-                    const color = kind === 'add' ? '#15803d' : kind === 'del' ? '#b91c1c' : t.muted;
-                    const bg = kind === 'add' ? 'rgba(34,197,94,0.12)' : kind === 'del' ? 'rgba(239,68,68,0.12)' : 'transparent';
-                    return (
-                      <Text key={idx} style={[styles.diffLine, { color, backgroundColor: bg }]} selectable>
-                        {line || ' '}
-                      </Text>
-                    );
-                  })}
-                </View>
-              ))}
+                    <Ionicons name="chevron-forward" size={15} color={t.faint} />
+                  </Press>
+                );
+              })}
             </View>
           ) : null}
         </View>
@@ -1950,7 +1956,8 @@ const styles = StyleSheet.create({
   attName: { fontSize: 11.5, fontWeight: '600', maxWidth: 150 },
   userAtts: { gap: 5, marginBottom: 6 },
   userAttChip: { flexDirection: 'row', alignItems: 'center', gap: 4, paddingHorizontal: 8, paddingVertical: 4, borderRadius: 999, borderWidth: StyleSheet.hairlineWidth, alignSelf: 'flex-start' },
-  changeHead: { flexDirection: 'row', alignItems: 'center', gap: 6, marginBottom: 4 },
-  changeAction: { fontSize: 10, fontWeight: '800', paddingHorizontal: 6, paddingVertical: 2, borderRadius: 6, backgroundColor: 'rgba(0,0,0,0.06)' },
   changePath: { flex: 1, fontSize: 11, fontWeight: '700' },
+  changeListBox: { borderWidth: StyleSheet.hairlineWidth, borderRadius: 14, overflow: 'hidden' },
+  changeCard: { flexDirection: 'row', alignItems: 'center', gap: 9, paddingHorizontal: 12, paddingVertical: 11, borderBottomWidth: StyleSheet.hairlineWidth },
+  changeAction: { paddingHorizontal: 7, paddingVertical: 3, borderRadius: 7 },
 });

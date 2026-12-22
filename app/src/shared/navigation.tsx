@@ -26,6 +26,7 @@ import { AgentScreen } from '../agent/screens/AgentScreen';
 import { AgentSettingsScreen } from '../agent/screens/AgentSettingsScreen';
 import { AgentSkillsScreen } from '../agent/screens/AgentSkillsScreen';
 import { AgentFileScreen } from '../agent/screens/AgentFileScreen';
+import { AgentDiffScreen } from '../agent/screens/AgentDiffScreen';
 import { DownloadSettingsScreen } from './screens/system/DownloadSettingsScreen';
 import { SshScreen } from '../tools/ssh/SshScreen';
 import { SshTerminalScreen } from '../tools/ssh/SshTerminalScreen';
@@ -125,6 +126,7 @@ export type RootStackParamList = {
   AgentSettings: undefined;
   AgentSkills: undefined;
   AgentFile: { path: string };
+  AgentDiff: { path: string; action: string; diff: string };
   Ssh: undefined;
   SshTerminal: { hostId: string };
   LocalTerminal: undefined;
@@ -349,6 +351,7 @@ export function AppNavigator() {
         <Stack.Screen name="AgentSettings" component={AgentSettingsScreen} />
         <Stack.Screen name="AgentSkills" component={AgentSkillsScreen} />
         <Stack.Screen name="AgentFile" component={AgentFileScreen} />
+        <Stack.Screen name="AgentDiff" component={AgentDiffScreen} />
         <Stack.Screen name="Ssh" component={SshScreen} />
         <Stack.Screen name="SshTerminal" component={SshTerminalScreen} />
         <Stack.Screen name="LocalTerminal" component={LocalTerminalScreen} />

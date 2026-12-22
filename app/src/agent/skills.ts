@@ -4,7 +4,7 @@ import { Platform } from 'react-native';
 
 import { agentSkillsRoot } from './fs';
 import { ensureStorageLayout, findChild, listEntries, writeTextFile } from '../shared/lib/storage';
-import { writePublicText } from '../shared/lib/native';
+import { nativeFs, writePublicText } from '../shared/lib/native';
 import { SkillInfo } from './types';
 
 /**
@@ -166,6 +166,17 @@ export function skillDisplayName(skill: { name?: string; title?: string; id?: st
 
 export async function listInstalledSkills(): Promise<SkillInfo[]> {
   try {
+    if (nativeFs.available) {
+      const items: SkillInfo[] = [];
+      for (const entry of nativeFs.list('Agent/skills')) {
+        if (entry.isDir || !entry.name.endsWith('.md')) continue;
+        const res = nativeFs.readText('Agent/skills/' + entry.name, 200000);
+        if (!res.ok) continue;
+        const parsed = parseSkillFile(entry.name.replace(/.md$/, ''), res.text);
+        if (parsed) items.push(parsed);
+      }
+      return items.sort((a, b) => a.name.localeCompare(b.name));
+    }
     const root = agentSkillsRoot();
     const items: SkillInfo[] = [];
     for (const entry of listEntries(root)) {
@@ -187,6 +198,7 @@ export async function listInstalledSkills(): Promise<SkillInfo[]> {
 /** 写入技能文件：优先 expo File，失败时走原生直接写公共目录（避免外部存储权限/时序问题） */
 async function saveSkillFile(id: string, text: string): Promise<boolean> {
   const file = `${id}.md`;
+  if (nativeFs.available && nativeFs.writeText('Agent/skills/' + file, text)) return true;
   const ready = await ensureStorageLayout();
   if (ready) {
     try {
@@ -219,6 +231,7 @@ export async function installBuiltinSkill(id: string): Promise<{ ok: boolean; me
 
 export async function removeInstalledSkill(id: string): Promise<boolean> {
   try {
+    if (nativeFs.available) return nativeFs.deletePath('Agent/skills/' + id + '.md');
     const found = findChild(agentSkillsRoot(), `${id}.md`);
     if (!found) return false;
     found.entry.delete();

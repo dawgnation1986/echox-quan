@@ -54,6 +54,13 @@ type EchoxNativeModule = {
   requestPublicStorageAccess(): Promise<boolean>;
   ensurePublicDirs(): Promise<{ ok: boolean; root: string; readable: boolean; writable: boolean }>;
   writePublicText(relPath: string, content: string): Promise<boolean>;
+  fsList(rel: string): string;
+  fsReadText(rel: string, maxChars: number): string;
+  fsReadBase64(rel: string): string;
+  fsWriteText(rel: string, content: string): boolean;
+  fsMkdir(rel: string): boolean;
+  fsDelete(rel: string): boolean;
+  fsImport(sourceUri: string, relPath: string): Promise<number>;
 };
 
 /**
@@ -230,3 +237,36 @@ export async function ensurePublicDirs(): Promise<{ ok: boolean; root: string; r
   if (!nativeModule) throw new Error('原生模块不可用，请安装新版 Echox APK');
   return nativeModule.ensurePublicDirs();
 }
+
+/** 公共目录原生文件操作（java.io，绕开 expo-file-system 对 /storage 的 WRITE 权限限制） */
+export const nativeFs = {
+  available: !!nativeModule,
+  list(rel: string): { name: string; isDir: boolean; size: number }[] {
+    if (!nativeModule) return [];
+    try { return JSON.parse(nativeModule.fsList(rel) || '[]'); } catch { return []; }
+  },
+  readText(rel: string, maxChars = 200000): { ok: boolean; text: string; size: number } {
+    if (!nativeModule) return { ok: false, text: '', size: 0 };
+    try { return JSON.parse(nativeModule.fsReadText(rel, maxChars) || '{}'); } catch { return { ok: false, text: '', size: 0 }; }
+  },
+  readBase64(rel: string): string {
+    if (!nativeModule) return '';
+    try { return nativeModule.fsReadBase64(rel) || ''; } catch { return ''; }
+  },
+  writeText(rel: string, content: string): boolean {
+    if (!nativeModule) return false;
+    try { return !!nativeModule.fsWriteText(rel, content); } catch { return false; }
+  },
+  mkdir(rel: string): boolean {
+    if (!nativeModule) return false;
+    try { return !!nativeModule.fsMkdir(rel); } catch { return false; }
+  },
+  deletePath(rel: string): boolean {
+    if (!nativeModule) return false;
+    try { return !!nativeModule.fsDelete(rel); } catch { return false; }
+  },
+  async importFile(sourceUri: string, relPath: string): Promise<number> {
+    if (!nativeModule) throw new Error('原生模块不可用');
+    return nativeModule.fsImport(sourceUri, relPath);
+  },
+};
