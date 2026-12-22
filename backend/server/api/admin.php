@@ -7,10 +7,29 @@
  * 票据在兑换时立刻置 used，重放没有意义。
  */
 
-/** 后台的公网地址；没配过就留空，前端会提示先配 */
+/** 后台的公网地址；配置里没有时按当前接口域名推导（app.xxx → myadmin.xxx），不写死旧地址 */
 function admin_base_url(): string
 {
     $url = trim(app_config('admin_url', ''));
+    if ($url === '') {
+        $proto = trim((string)($_SERVER['HTTP_X_FORWARDED_PROTO'] ?? ''));
+        if ($proto !== '') {
+            $scheme = strtolower(trim(explode(',', $proto)[0])) === 'https' ? 'https' : 'http';
+        } else {
+            $scheme = (!empty($_SERVER['HTTPS']) && $_SERVER['HTTPS'] !== 'off') ? 'https' : 'http';
+        }
+        $host = trim((string)($_SERVER['HTTP_X_FORWARDED_HOST'] ?? ''));
+        if ($host !== '') {
+            $host = trim(explode(',', $host)[0]);
+        }
+        if ($host === '') {
+            $host = (string)($_SERVER['HTTP_HOST'] ?? '');
+        }
+        $host = preg_replace('/:\d+$/', '', $host) ?? $host;
+        if ($host !== '' && preg_match('/^(app|api)\./i', $host)) {
+            $url = $scheme . '://' . preg_replace('/^(app|api)\./i', 'myadmin.', $host, 1);
+        }
+    }
     if ($url === '') {
         return '';
     }

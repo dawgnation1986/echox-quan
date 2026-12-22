@@ -105,12 +105,21 @@ class AdminAuth
     private function rememberSelfUrl(Request $request): void
     {
         try {
-            $saved = DB::table('app_config')->where('k', 'admin_url')->value('v');
-            if (trim((string)$saved) !== '') {
+            $host = $request->getHost();
+            // 本机调试地址不写进配置；真实公网域名每次访问都对齐一次，
+            // 避免域名更换/同步旧库后 admin_url 还停留在旧地址。
+            if ($host === '' || $host === 'localhost') {
+                return;
+            }
+            if (filter_var($host, FILTER_VALIDATE_IP)) {
                 return;
             }
             $url = $request->getSchemeAndHttpHost();
             if ($url === '' || str_contains($url, '127.0.0.1') || str_contains($url, 'localhost')) {
+                return;
+            }
+            $saved = trim((string) DB::table('app_config')->where('k', 'admin_url')->value('v'));
+            if ($saved === $url) {
                 return;
             }
             DB::table('app_config')->updateOrInsert(
