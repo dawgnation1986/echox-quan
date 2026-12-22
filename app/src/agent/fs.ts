@@ -283,3 +283,32 @@ export function readWorkspaceFileBase64(workspace: string, rel: string): string 
     return null;
   }
 }
+
+export type WorkspaceSnapshot = Record<string, string>;
+
+/** 抓取工作空间文本文件快照（用于对比 shell/写文件造成的改动，跳过二进制与大文件） */
+export function snapshotWorkspaceText(workspace: string, maxFiles = 80): WorkspaceSnapshot {
+  const out: WorkspaceSnapshot = {};
+  let count = 0;
+  const walkDir = (rel: string) => {
+    if (count >= maxFiles) return;
+    const res = listWorkspaceDir(workspace, rel);
+    if (!res.ok) return;
+    for (const item of res.entries) {
+      if (count >= maxFiles) return;
+      const p = rel ? rel + "/" + item.name : item.name;
+      if (item.isDir) {
+        walkDir(p);
+        continue;
+      }
+      if (item.size > 120000 || BINARY_EXT.test(item.name)) continue;
+      const r = readWorkspaceFile(workspace, p, 120000);
+      if (r.ok) {
+        out[p] = r.text;
+        count += 1;
+      }
+    }
+  };
+  walkDir('');
+  return out;
+}

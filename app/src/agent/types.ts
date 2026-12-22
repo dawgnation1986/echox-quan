@@ -43,6 +43,8 @@ export type AgentStep = {
   diff?: string;
 };
 
+export type AgentChange = { path: string; action: '新增' | '修改' | '删除'; diff: string };
+
 export type AgentAttachment = { name: string; path: string; kind: 'image' | 'file'; mime?: string };
 
 export type AgentMessage = {
@@ -60,6 +62,8 @@ export type AgentMessage = {
   context?: string;
   /** 用户上传的附件（已复制到工作空间 uploads/） */
   attachments?: AgentAttachment[];
+  /** 本轮运行中被改动的文件与 diff（写文件 / 终端命令之后自动比对工作区） */
+  changes?: AgentChange[];
   ts: number;
 };
 

@@ -11,7 +11,7 @@ import { colors } from '../../shared/theme/theme';
 import { useTheme } from '../../shared/theme/theme-mode';
 import { DEFAULT_MODEL_CONFIG, DEFAULT_SYSTEM_PROMPT, ModelConfig, PROVIDERS, ToolRule } from '../types';
 import { defaultToolRule } from '../approval';
-import { testModelConnection } from '../model';
+import { fetchRemoteModels, RemoteModel, testModelConnection } from '../model';
 import { useModelConfig } from '../store';
 import { openAppBatterySettings, openBatteryOptimizationSettings } from '../keepalive';
 
@@ -89,6 +89,10 @@ export function AgentSettingsScreen() {
   const [draft, setDraft] = useState<ModelConfig>({ ...DEFAULT_MODEL_CONFIG });
   const [testing, setTesting] = useState(false);
   const [saving, setSaving] = useState(false);
+  const [remoteModels, setRemoteModels] = useState<RemoteModel[]>([]);
+  const [loadingModels, setLoadingModels] = useState(false);
+  const [modelsError, setModelsError] = useState('');
+  const fetchedKeyRef = useRef('');
 
   useEffect(() => {
     if (loaded) setDraft({ ...saved });
@@ -133,6 +137,34 @@ export function AgentSettingsScreen() {
     }
   };
 
+  const loadModels = async (silent = false) => {
+    if (!draft.baseUrl.trim() || !draft.apiKey.trim()) {
+      if (!silent) toast.show('先填写 Base URL 和 API Key');
+      return;
+    }
+    setLoadingModels(true);
+    setModelsError('');
+    try {
+      const list = await fetchRemoteModels(draft.baseUrl, draft.apiKey);
+      setRemoteModels(list);
+      if (!list.length) setModelsError('接口返回空模型列表');
+    } catch (err: any) {
+      setModelsError(err?.message || '拉取模型失败');
+      if (!silent) toast.show(err?.message || '拉取模型失败');
+    } finally {
+      setLoadingModels(false);
+    }
+  };
+
+  useEffect(() => {
+    if (!loaded) return;
+    if (!draft.baseUrl.trim() || !draft.apiKey.trim()) return;
+    const key = draft.baseUrl.trim() + '|' + draft.apiKey.trim().slice(-8);
+    if (fetchedKeyRef.current === key) return;
+    fetchedKeyRef.current = key;
+    loadModels(true);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [loaded, draft.baseUrl, draft.apiKey]);
   const runTest = async () => {
     setTesting(true);
     try {
@@ -236,6 +268,31 @@ export function AgentSettingsScreen() {
           <Field label="Base URL" value={draft.baseUrl} onChangeText={(value) => patch({ baseUrl: value })} placeholder="https://api.deepseek.com/v1" />
           <Field label="API Key" value={draft.apiKey} onChangeText={(value) => patch({ apiKey: value })} placeholder="sk-..." secure />
           <Field label="模型名称" value={draft.model} onChangeText={(value) => patch({ model: value })} placeholder="deepseek-chat" />
+          <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8, marginBottom: 8 }}>
+            <Press onPress={() => { fetchedKeyRef.current = ''; loadModels(false); }} hitSlop={4} style={[styles.modelFetchBtn, { backgroundColor: t.accentSoft }]}>
+              <Ionicons name="cloud-download-outline" size={14} color={t.accent} />
+              <Text style={[styles.modelFetchText, { color: t.accent }]}>{loadingModels ? '拉取中…' : '从 API 拉取可用模型'}</Text>
+            </Press>
+            {draft.contextWindow ? <Text style={[styles.modelCtxText, { color: t.faint }]}>上下文 {draft.contextWindow.toLocaleString()} tokens</Text> : null}
+          </View>
+          {modelsError ? <Text style={[styles.modelsErr, { color: '#b45309' }]}>{modelsError}</Text> : null}
+          {remoteModels.length ? (
+            <View style={styles.modelChips}>
+              {remoteModels.map((item) => {
+                const active = draft.model === item.id;
+                return (
+                  <Press
+                    key={item.id}
+                    onPress={() => patch(item.contextWindow ? { model: item.id, contextWindow: item.contextWindow } : { model: item.id })}
+                    hitSlop={4}
+                    style={[styles.modelChip, { backgroundColor: active ? t.accent : t.sunken }]}
+                  >
+                    <Text style={[styles.modelChipText, { color: active ? colors.white : t.text }]} numberOfLines={1}>{item.id}</Text>
+                  </Press>
+                );
+              })}
+            </View>
+          ) : null}
           <Field
             label="对话接口（自动拼接）"
             value={`${draft.baseUrl.trim().replace(/\/+$/, '')}/chat/completions`}
@@ -253,12 +310,12 @@ export function AgentSettingsScreen() {
                 <Text style={[styles.stepperHint, { color: t.faint }]}>按估算 tokens 自动裁掉最早消息</Text>
               </View>
               <View style={styles.chips}>
-                {[8000, 16000, 32000, 64000, 128000].map((size) => {
+                {[8000, 16000, 32000, 64000, 128000, 256000, 300000, 512000, 1000000].map((size) => {
                   const active = (draft.contextWindow || 64000) === size;
                   return (
                     <Press key={size} onPress={() => patch({ contextWindow: size })} hitSlop={4}>
                       <View style={[styles.chip, { backgroundColor: active ? t.accent : t.sunken }]}>
-                        <Text style={[styles.chipText, { color: active ? colors.white : t.muted }]}>{size / 1000}K</Text>
+                        <Text style={[styles.chipText, { color: active ? colors.white : t.muted }]}>{size >= 1000000 ? '1M' : size >= 1000 ? Math.round(size / 1000) + 'K' : size}</Text>
                       </View>
                     </Press>
                   );
@@ -513,4 +570,11 @@ const styles = StyleSheet.create({
   unsavedTitle: { fontSize: 12.5, fontWeight: '800' },
   unsavedSub: { fontSize: 10.5, marginTop: 2 },
   treeText: { fontSize: 11.5, lineHeight: 19, fontFamily: Platform.select({ ios: 'Menlo', android: 'monospace', default: 'monospace' }), marginBottom: 8 },
+  modelFetchBtn: { flexDirection: 'row', alignItems: 'center', gap: 5, paddingHorizontal: 12, paddingVertical: 7, borderRadius: 999 },
+  modelFetchText: { fontSize: 11.5, fontWeight: '700' },
+  modelCtxText: { fontSize: 10.5, flex: 1, textAlign: 'right' },
+  modelsErr: { fontSize: 10.5, marginBottom: 6 },
+  modelChips: { flexDirection: 'row', flexWrap: 'wrap', gap: 6, marginBottom: 10 },
+  modelChip: { paddingHorizontal: 10, paddingVertical: 6, borderRadius: 999, maxWidth: '100%' },
+  modelChipText: { fontSize: 11, fontWeight: '700' },
 });

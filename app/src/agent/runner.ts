@@ -1,9 +1,9 @@
 import { ApiChatMessage, chatCompletion } from './model';
-import { executeTool, TOOL_DEFS, toolLabel } from './tools';
+import { buildLineDiff, executeTool, TOOL_DEFS, toolLabel } from './tools';
 import { buildSkillsPrompt } from './skills';
-import { readWorkspaceFileBase64 } from './fs';
+import { readWorkspaceFileBase64, snapshotWorkspaceText, WorkspaceSnapshot } from './fs';
 import { estimateTokens } from './tokens';
-import { AgentMessage, AgentStep, ModelConfig } from './types';
+import { AgentChange, AgentMessage, AgentStep, ModelConfig } from './types';
 import { aiReviewTool, isReadOnlyTool, toolRuleFor } from './approval';
 
 export type RunOptions = {
@@ -19,6 +19,26 @@ export type RunOptions = {
   consumePendingUserMessages?: () => AgentMessage[];
 };
 
+
+function diffSnapshots(before: WorkspaceSnapshot, after: WorkspaceSnapshot): AgentChange[] {
+  const changes: AgentChange[] = [];
+  const paths = Array.from(new Set([...Object.keys(before), ...Object.keys(after)])).sort();
+  for (const p of paths) {
+    const oldText = before[p];
+    const newText = after[p];
+    if (oldText === undefined && newText !== undefined) changes.push({ path: p, action: '新增', diff: buildLineDiff('', newText) });
+    else if (oldText !== undefined && newText === undefined) changes.push({ path: p, action: '删除', diff: buildLineDiff(oldText, '') });
+    else if (oldText !== newText) changes.push({ path: p, action: '修改', diff: buildLineDiff(oldText || '', newText || '') });
+  }
+  return changes;
+}
+
+function mergeChanges(prev: AgentChange[] | undefined, next: AgentChange[]): AgentChange[] {
+  const map = new Map<string, AgentChange>();
+  for (const item of prev || []) map.set(item.path, item);
+  for (const item of next) map.set(item.path, item);
+  return Array.from(map.values());
+}
 let stepSeq = 0;
 function nextStepId(): string {
   stepSeq += 1;
@@ -191,14 +211,31 @@ export function runAgent(opts: RunOptions): { promise: Promise<AgentMessage>; ab
             if (!allowed) denyText = '你拒绝了此操作';
           }
 
-          const outcome = !allowed
-            ? { ok: false, text: `操作未执行：${denyText}` }
-            : call.parseError
-              ? { ok: false, text: `工具参数错误：${call.parseError}` }
-              : await executeTool(call.name, call.args, {
-                  workspace,
-                  terminalBackend: config.terminalBackend || 'auto',
-                });
+          let outcome: { ok: boolean; text: string; files?: any[]; diff?: string };
+          if (!allowed) {
+            outcome = { ok: false, text: `操作未执行：${denyText}` };
+          } else if (call.parseError) {
+            outcome = { ok: false, text: `工具参数错误：${call.parseError}` };
+          } else {
+            const tracked = ['write_file', 'delete_path', 'make_dir', 'shell', 'system_shell'].includes(call.name);
+            const beforeSnap = tracked ? snapshotWorkspaceText(workspace) : null;
+            outcome = await executeTool(call.name, call.args, {
+              workspace,
+              terminalBackend: config.terminalBackend || 'auto',
+            });
+            if (beforeSnap) {
+              try {
+                const afterSnap = snapshotWorkspaceText(workspace);
+                const changes = diffSnapshots(beforeSnap, afterSnap);
+                if (changes.length) {
+                  assistant.changes = mergeChanges(assistant.changes, changes);
+                  step.diff = changes.map((c) => c.action + ' ' + c.path + '\n' + c.diff).join('\n\n');
+                }
+              } catch {
+                // 快照失败不影响工具执行
+              }
+            }
+          }
           step.detail = meta.detail;
           step.status = outcome.ok ? 'done' : 'error';
           const summary = (outcome.text || '').replace(/\s+/g, ' ').trim();

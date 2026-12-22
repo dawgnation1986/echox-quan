@@ -453,7 +453,7 @@ async function runShell(ctx: ToolContext, command: string): Promise<ToolOutcome>
   return { ok, text: outputs.join('\n'), files };
 }
 
-function buildLineDiff(oldText: string, newText: string): string {
+export function buildLineDiff(oldText: string, newText: string): string {
   const a = String(oldText || '').split('\n').slice(0, 160);
   const b = String(newText || '').split('\n').slice(0, 160);
   const n = a.length;

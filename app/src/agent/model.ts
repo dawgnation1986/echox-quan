@@ -191,3 +191,37 @@ export async function testModelConnection(config: ModelConfig): Promise<{ ok: bo
     return { ok: false, message: err?.message || '连接失败' };
   }
 }
+
+export type RemoteModel = { id: string; contextWindow?: number };
+
+/** 从 OpenAI 兼容接口拉取可用模型与上下文窗口（/models） */
+export async function fetchRemoteModels(baseUrl: string, apiKey: string): Promise<RemoteModel[]> {
+  const raw = String(baseUrl || '').trim().replace(/\/+$/, '');
+  const key = String(apiKey || '').trim();
+  if (!raw) throw new Error('先填写 Base URL');
+  if (!key) throw new Error('先填写 API Key');
+  const endpoint = /\/chat\/completions$/i.test(raw) ? raw.replace(/\/chat\/completions$/i, '/models') : raw + '/models';
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), 15000);
+  try {
+    const res = await fetch(endpoint, { headers: { Authorization: 'Bearer ' + key, Accept: 'application/json' }, signal: controller.signal });
+    const text = await res.text();
+    if (!res.ok) throw new Error('拉取模型失败（' + res.status + '）：' + text.slice(0, 120));
+    let json: any;
+    try { json = JSON.parse(text); } catch { throw new Error('模型接口返回不是 JSON'); }
+    const arr = Array.isArray(json?.data) ? json.data : Array.isArray(json) ? json : Array.isArray(json?.models) ? json.models : [];
+    const out: RemoteModel[] = [];
+    for (const item of arr) {
+      const id = String(item?.id || item?.name || item?.model || '').trim();
+      if (!id) continue;
+      const ctx = Number(item?.context_length ?? item?.context_window ?? item?.contextWindow ?? item?.max_context_length ?? item?.max_model_len ?? item?.max_tokens ?? 0);
+      let contextWindow = Number.isFinite(ctx) && ctx > 0 ? ctx : undefined;
+      if (!contextWindow && /deepseek/i.test(id)) contextWindow = 1000000;
+      out.push(contextWindow ? { id, contextWindow } : { id });
+    }
+    return out.sort((a, b) => a.id.localeCompare(b.id));
+  } catch (err: any) {
+    if (/abort/i.test(String(err?.name || err?.message || ''))) throw new Error('拉取模型超时（15 秒）');
+    throw err instanceof Error ? err : new Error(String(err));
+  } finally { clearTimeout(timer); }
+}

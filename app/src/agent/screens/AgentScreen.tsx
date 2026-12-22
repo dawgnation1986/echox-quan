@@ -63,7 +63,7 @@ const EFFORT_LABEL: Record<ReasoningEffort, string> = { off: '默认', minimal: 
 const EFFORT_DESC: Record<ReasoningEffort, string> = { off: '不传 reasoning_effort，由模型自行决定', minimal: 'minimal · 最省 token 的思考', low: 'low · 轻度思考', medium: 'medium · 均衡', high: 'high · 最强推理' };
 const PERM_LABEL: Record<PermissionMode, string> = { manual: '手动', auto: '自动', full: '完全', custom: '自定义' };
 const PERM_DESC: Record<PermissionMode, string> = { manual: '每个工具调用都先弹窗问你', auto: '只读直接放行，写入/命令先由 AI 审核', full: '全部自动放行，不再询问', custom: '按工具规则逐个设置（去设置页配）' };
-const CONTEXT_SIZES = [8000, 16000, 32000, 64000, 128000];
+const CONTEXT_SIZES = [8000, 16000, 32000, 64000, 128000, 256000, 300000, 512000, 1000000];
 const TERMINAL_LABEL: Record<TerminalBackend, string> = { auto: '自动', builtin: '内置', termux: 'Termux' };
 const TERMINAL_OPTIONS = [
   { key: 'auto' as const, label: '自动（推荐）', desc: '先用内置 sh，遇到 python/git/bash/pkg 等内置没有的命令自动改试 Termux' },
@@ -1390,7 +1390,7 @@ function AgentWorkbench() {
                           { marginBottom: 0, paddingHorizontal: 14, borderColor: active ? t.accent : t.line, backgroundColor: active ? t.accentSoft : t.bg },
                         ]}
                       >
-                        <Text style={[styles.sheetOptTitle, { color: active ? t.accent : t.text }]}>{size / 1000}K</Text>
+                        <Text style={[styles.sheetOptTitle, { color: active ? t.accent : t.text }]}>{size >= 1000000 ? '1M' : Math.round(size / 1000) + 'K'}</Text>
                       </Press>
                     );
                   })}
@@ -1447,6 +1447,7 @@ function AssistantBlock({
   const steps = message.steps || [];
   const [showThink, setShowThink] = useState(false);
   const [showSteps, setShowSteps] = useState(false);
+  const [showChanges, setShowChanges] = useState(false);
   const files = message.files || [];
   const hasContent = !!message.content.trim();
   const showTyping = running && !hasContent && !message.error;
@@ -1552,6 +1553,40 @@ function AssistantBlock({
               <Text style={[styles.fileChipAction, { color: t.faint }]}>{file.action}</Text>
             </Press>
           ))}
+        </View>
+      ) : null}
+
+      {message.changes?.length ? (
+        <View style={{ gap: 6 }}>
+          <Press onPress={() => setShowChanges((v) => !v)} hitSlop={4} style={[styles.stepsLine, { backgroundColor: t.accentSoft }]}>
+            <Ionicons name="git-compare-outline" size={14} color={t.accent} />
+            <Text style={[styles.stepsLineText, { color: t.accent }]}>
+              {message.changes.length} 个文件改动 · {showChanges ? '收起 Diff' : '查看 Diff'}
+            </Text>
+            <Ionicons name={showChanges ? 'chevron-up' : 'chevron-down'} size={14} color={t.accent} />
+          </Press>
+          {showChanges ? (
+            <View style={{ gap: 8 }}>
+              {message.changes.map((change) => (
+                <View key={change.path} style={[styles.diffBox, { backgroundColor: t.sunken, borderColor: t.line, marginLeft: 0 }]}>
+                  <View style={styles.changeHead}>
+                    <Text style={[styles.changeAction, { color: change.action === '删除' ? '#b91c1c' : '#15803d' }]}>{change.action}</Text>
+                    <Text style={[styles.changePath, { color: t.text }]} numberOfLines={1}>{change.path}</Text>
+                  </View>
+                  {change.diff.split('\n').slice(0, 120).map((line, idx) => {
+                    const kind = line.startsWith('+') ? 'add' : line.startsWith('-') ? 'del' : 'ctx';
+                    const color = kind === 'add' ? '#15803d' : kind === 'del' ? '#b91c1c' : t.muted;
+                    const bg = kind === 'add' ? 'rgba(34,197,94,0.12)' : kind === 'del' ? 'rgba(239,68,68,0.12)' : 'transparent';
+                    return (
+                      <Text key={idx} style={[styles.diffLine, { color, backgroundColor: bg }]} selectable>
+                        {line || ' '}
+                      </Text>
+                    );
+                  })}
+                </View>
+              ))}
+            </View>
+          ) : null}
         </View>
       ) : null}
 
@@ -1886,4 +1921,7 @@ const styles = StyleSheet.create({
   attName: { fontSize: 11.5, fontWeight: '600', maxWidth: 150 },
   userAtts: { gap: 5, marginBottom: 6 },
   userAttChip: { flexDirection: 'row', alignItems: 'center', gap: 4, paddingHorizontal: 8, paddingVertical: 4, borderRadius: 999, borderWidth: StyleSheet.hairlineWidth, alignSelf: 'flex-start' },
+  changeHead: { flexDirection: 'row', alignItems: 'center', gap: 6, marginBottom: 4 },
+  changeAction: { fontSize: 10, fontWeight: '800', paddingHorizontal: 6, paddingVertical: 2, borderRadius: 6, backgroundColor: 'rgba(0,0,0,0.06)' },
+  changePath: { flex: 1, fontSize: 11, fontWeight: '700' },
 });

@@ -14,6 +14,7 @@ import {
   View,
 } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { useKeyboardHeight } from '../../shared/lib/useKeyboardHeight';
 
 import { Press } from '../../shared/components/ui';
 import { RootStackParamList } from '../../shared/navigation';
@@ -60,6 +61,7 @@ function uriToPath(uri: string): string {
 export function LocalTerminalScreen() {
   const navigation = useNavigation<Nav>();
   const insets = useSafeAreaInsets();
+  const keyboardHeight = useKeyboardHeight();
   const [mode, setMode] = useState<TerminalMode>('builtin');
   const modeRef = useRef<TerminalMode>('builtin');
   const [status, setStatus] = useState<'opening' | 'ready' | 'closed' | 'error'>('opening');
@@ -270,7 +272,7 @@ export function LocalTerminalScreen() {
   const termuxMissing = !isTermuxInstalled();
 
   return (
-    <View style={[styles.root, { paddingTop: insets.top }]}>
+    <View style={[styles.root, { paddingTop: insets.top, paddingBottom: keyboardHeight }]}>
       <StatusBar style="dark" />
       <View style={styles.header}>
         <Press onPress={goBack} hitSlop={10} style={styles.iconBtn}>
@@ -344,7 +346,7 @@ export function LocalTerminalScreen() {
         })}
       </View>
 
-      <KeyboardAvoidingView style={{ flex: 1 }} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
+      <View style={{ flex: 1 }}>
         <ScrollView
           ref={scrollRef}
           style={styles.term}
@@ -381,7 +383,7 @@ export function LocalTerminalScreen() {
           ))}
         </View>
 
-        <View style={[styles.inputRow, { paddingBottom: Math.max(insets.bottom, 10) }]}>
+        <View style={[styles.inputRow, { paddingBottom: keyboardHeight > 0 ? 8 : Math.max(insets.bottom, 10) }]}>
           <Text style={styles.prompt}>$</Text>
           <TextInput
             value={input}
@@ -409,7 +411,7 @@ export function LocalTerminalScreen() {
             )}
           </Press>
         </View>
-      </KeyboardAvoidingView>
+      </View>
     </View>
   );
 }

@@ -14,6 +14,7 @@ import {
   View,
 } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { useKeyboardHeight } from '../../shared/lib/useKeyboardHeight';
 
 import { Press } from '../../shared/components/ui';
 import { RootStackParamList } from '../../shared/navigation';
@@ -42,6 +43,7 @@ export function SshTerminalScreen() {
   const navigation = useNavigation<Nav>();
   const route = useRoute<Route>();
   const insets = useSafeAreaInsets();
+  const keyboardHeight = useKeyboardHeight();
   const hostId = route.params?.hostId || '';
 
   const [host, setHost] = useState<SshHost | null>(null);
@@ -195,7 +197,7 @@ export function SshTerminalScreen() {
   const dotColor = status === 'connected' ? '#22c55e' : status === 'connecting' ? '#f59e0b' : '#ef4444';
 
   return (
-    <View style={[styles.root, { paddingTop: insets.top }]}>
+    <View style={[styles.root, { paddingTop: insets.top, paddingBottom: keyboardHeight }]}>
       <StatusBar style="light" />
       <View style={styles.header}>
         <Press onPress={goBack} hitSlop={10} style={styles.backBtn}>
@@ -228,10 +230,7 @@ export function SshTerminalScreen() {
         </Press>
       </View>
 
-      <KeyboardAvoidingView
-        style={{ flex: 1 }}
-        behavior={Platform.OS === 'ios' ? 'padding' : undefined}
-      >
+      <View style={{ flex: 1 }}>
         <ScrollView
           ref={scrollRef}
           style={styles.term}
@@ -260,7 +259,7 @@ export function SshTerminalScreen() {
           ))}
         </View>
 
-        <View style={[styles.inputRow, { paddingBottom: Math.max(insets.bottom, 10) }]}>
+        <View style={[styles.inputRow, { paddingBottom: keyboardHeight > 0 ? 8 : Math.max(insets.bottom, 10) }]}>
           <Text style={styles.prompt}>$</Text>
           <TextInput
             value={input}
@@ -279,7 +278,7 @@ export function SshTerminalScreen() {
             <Ionicons name="arrow-up" size={18} color="#ffffff" />
           </Press>
         </View>
-      </KeyboardAvoidingView>
+      </View>
     </View>
   );
 }

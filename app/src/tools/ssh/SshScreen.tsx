@@ -16,6 +16,7 @@ import {
   View,
 } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { useKeyboardHeight } from '../../shared/lib/useKeyboardHeight';
 
 import { Btn, Empty, Field, Press, TopBar, useToast } from '../../shared/components/ui';
 import { RootStackParamList } from '../../shared/navigation';
@@ -50,6 +51,7 @@ const EMPTY_DRAFT: Draft = {
 export function SshScreen() {
   const navigation = useNavigation<Nav>();
   const insets = useSafeAreaInsets();
+  const keyboardHeight = useKeyboardHeight();
   const { t } = useTheme();
   const toast = useToast();
   const [hosts, setHosts] = useState<SshHost[]>([]);
@@ -251,12 +253,9 @@ export function SshScreen() {
       </ScrollView>
 
       <Modal visible={formOpen} transparent animationType="slide" onRequestClose={() => setFormOpen(false)}>
-        <KeyboardAvoidingView
-          style={styles.modalMask}
-          behavior={Platform.OS === 'ios' ? 'padding' : undefined}
-        >
+        <View style={styles.modalMask}>
           <Pressable style={StyleSheet.absoluteFill} onPress={() => setFormOpen(false)} />
-          <View style={[styles.sheet, { backgroundColor: t.card, paddingBottom: insets.bottom + 16, borderRadius: t.radius.card }]}>
+          <View style={[styles.sheet, { backgroundColor: t.card, paddingBottom: keyboardHeight > 0 ? keyboardHeight + 12 : insets.bottom + 16, borderRadius: t.radius.card }]}>
             <View style={styles.sheetHead}>
               <Text style={[styles.sheetTitle, { color: t.text }]}>{draft.id ? '编辑 SSH 主机' : '添加 SSH 主机'}</Text>
               <Press onPress={() => setFormOpen(false)} hitSlop={6}>
@@ -306,7 +305,7 @@ export function SshScreen() {
               </View>
             </ScrollView>
           </View>
-        </KeyboardAvoidingView>
+        </View>
       </Modal>
     </View>
   );
