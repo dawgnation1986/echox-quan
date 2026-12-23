@@ -20,6 +20,7 @@ require __DIR__ . '/api/coupon.php';
 require __DIR__ . '/api/recharge.php';
 require __DIR__ . '/api/notify.php';
 require __DIR__ . '/api/vip.php';
+require __DIR__ . '/api/level.php';
 require __DIR__ . '/api/admin.php';
 require __DIR__ . '/api/activity.php';
 require __DIR__ . '/api/express.php';
@@ -88,6 +89,11 @@ $routes = [
     ['POST', '/me/password', 'api_me_password'],
     ['POST', '/me/signin', 'api_me_signin'],
     ['GET', '/vip', 'api_vip_info'],
+
+    ['GET', '/level', 'api_level_info'],
+    ['POST', '/level/verify', 'api_level_verify'],
+    ['POST', '/level/share', 'api_level_share'],
+    ['POST', '/level/bind-email', 'api_level_bind_email'],
     ['GET', '/wallet', 'api_wallet'],
     ['POST', '/wallet/exchange', 'api_wallet_exchange'],
 

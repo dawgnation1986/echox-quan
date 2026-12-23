@@ -61,7 +61,7 @@ function api_user_search(): void
     $like = '%' . $keyword . '%';
     $id = ctype_digit($keyword) ? (int)$keyword : 0;
     $stmt = db()->prepare(
-        'SELECT id, username, nickname, avatar, bio, coin, heat, vip_level FROM users
+        'SELECT id, username, nickname, avatar, bio, coin, heat, vip_level, level, exp FROM users
          WHERE status = 1 AND (id = ? OR username LIKE ? OR nickname LIKE ?)
          ORDER BY heat DESC, id DESC LIMIT 20'
     );
@@ -155,7 +155,7 @@ function api_dm_conversations(): void
         'SELECT m.id, m.content, m.red_packet_id, m.gift_id, m.type, m.created_at,
                 u.id AS user_id, u.username AS user_username, u.nickname AS user_nickname,
                 u.avatar AS user_avatar, u.bio AS user_bio, u.coin AS user_coin,
-                u.heat AS user_heat, u.vip_level AS user_vip
+                u.heat AS user_heat, u.vip_level AS user_vip, u.level AS user_level, u.exp AS user_exp
          FROM direct_messages m
          INNER JOIN (
             SELECT MAX(id) AS mid FROM direct_messages
@@ -191,6 +191,8 @@ function api_dm_conversations(): void
                 'coin' => $r['user_coin'],
                 'heat' => $r['user_heat'],
                 'vip_level' => $r['user_vip'],
+                'level' => $r['user_level'],
+                'exp' => $r['user_exp'],
             ]),
             'last_message' => ((int)($r['red_packet_id'] ?? 0) > 0 ? '[红包] ' : '') . (($r['type'] ?? '') === 'gift' || (int)($r['gift_id'] ?? 0) > 0 ? '[礼物] ' : '') . body_preview((string)$r['content'], 60),
             'unread' => $unread[$otherId] ?? 0,

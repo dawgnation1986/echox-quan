@@ -24,6 +24,7 @@
                 @if ((int)$user->vip_level > 0)
                     <span class="badge blue">VIP{{ $user->vip_level }}</span>
                 @endif
+                <span class="badge">LV{{ (int)($user->level ?? 0) }} · {{ (int)($user->exp ?? 0) }} 经验</span>
                 @if ($avatarUrl === '')
                     <span class="badge">未上传头像</span>
                 @endif

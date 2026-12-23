@@ -13,6 +13,8 @@ function forum_author_public(array $r): array
         'role' => $r['author_role'] ?? 'user',
     ]);
     $vip = (int)($r['author_vip'] ?? 0);
+    $level = (int)($r['author_level'] ?? 0);
+    $exp = (int)($r['author_exp'] ?? 0);
     $username = (string)($r['author_username'] ?? '');
     return [
         'id' => $uid,
@@ -23,6 +25,10 @@ function forum_author_public(array $r): array
         'heat' => (int)($r['author_heat'] ?? 0),
         'vip_level' => $vip,
         'vip_label' => $vip > 0 ? 'VIP' . $vip : '普通用户',
+        'exp' => $exp,
+        'level' => $level,
+        'level_label' => 'LV' . $level,
+        'level_title' => $level <= 0 ? '注册会员' : '正式会员',
         'role' => $role,
         'role_label' => role_label($role),
     ];
@@ -44,7 +50,8 @@ function forum_topic_select(): string
 {
     return 'SELECT t.*, n.name AS node_name, n.slug AS node_slug, n.color AS node_color,
                    u.username AS author_username, u.nickname AS author_nickname, u.avatar AS author_avatar,
-                   u.bio AS author_bio, u.heat AS author_heat, u.vip_level AS author_vip, u.role AS author_role
+                   u.bio AS author_bio, u.heat AS author_heat, u.vip_level AS author_vip, u.role AS author_role,
+                   u.level AS author_level, u.exp AS author_exp
             FROM forum_topics t
             INNER JOIN forum_nodes n ON n.id = t.node_id
             INNER JOIN users u ON u.id = t.user_id';
@@ -344,6 +351,13 @@ function api_forum_topic_detail(int $id): void
         json_fail((int)$brief['audit_status'] === 0 ? '帖子还在审核中，通过后才对外展示' : '帖子未通过审核', 403, 403);
     }
     db()->prepare('UPDATE forum_topics SET views = views + 1 WHERE id = ?')->execute([$id]);
+    if ($viewerId > 0) {
+        try {
+            level_trigger_daily($viewerId, 'watch', 5, '每日浏览社区内容');
+        } catch (Throwable $e) {
+            // 等级模块异常不影响帖子访问
+        }
+    }
 
     $stmt = db()->prepare(forum_topic_select() . ' WHERE t.id = ? LIMIT 1');
     $stmt->execute([$id]);
@@ -461,7 +475,8 @@ function api_forum_reply_list(int $id): void
 
     $stmt = db()->prepare(
         'SELECT r.*, u.username AS author_username, u.nickname AS author_nickname, u.avatar AS author_avatar,
-                u.bio AS author_bio, u.heat AS author_heat, u.vip_level AS author_vip, u.role AS author_role
+                u.bio AS author_bio, u.heat AS author_heat, u.vip_level AS author_vip, u.role AS author_role,
+                u.level AS author_level, u.exp AS author_exp
          FROM forum_replies r INNER JOIN users u ON u.id = r.user_id
          WHERE r.topic_id = ? AND r.status = 1
          ORDER BY r.floor ASC, r.id ASC LIMIT ' . $offset . ',' . $per
@@ -553,7 +568,8 @@ function api_forum_reply_create(int $id): void
 
     $rowStmt = db()->prepare(
         'SELECT r.*, u.username AS author_username, u.nickname AS author_nickname, u.avatar AS author_avatar,
-                u.bio AS author_bio, u.heat AS author_heat, u.vip_level AS author_vip, u.role AS author_role
+                u.bio AS author_bio, u.heat AS author_heat, u.vip_level AS author_vip, u.role AS author_role,
+                u.level AS author_level, u.exp AS author_exp
          FROM forum_replies r INNER JOIN users u ON u.id = r.user_id WHERE r.id = ? LIMIT 1'
     );
     $rowStmt->execute([$replyId]);
@@ -982,6 +998,7 @@ function api_forum_user_forum(int $id): void
     $viewerId = (int)($viewer['id'] ?? 0);
     $role = user_effective_role($row);
     $vip = (int)($row['vip_level'] ?? 0);
+    $level = (int)($row['level'] ?? 0);
     $user = [
         'id' => (int)$row['id'],
         'username' => (string)$row['username'],
@@ -991,6 +1008,10 @@ function api_forum_user_forum(int $id): void
         'heat' => (int)($row['heat'] ?? 0),
         'vip_level' => $vip,
         'vip_label' => $vip > 0 ? 'VIP' . $vip : '普通用户',
+        'exp' => (int)($row['exp'] ?? 0),
+        'level' => $level,
+        'level_label' => 'LV' . $level,
+        'level_title' => $level <= 0 ? '注册会员' : '正式会员',
         'role' => $role,
         'role_label' => role_label($role),
         'created_at' => (string)($row['created_at'] ?? ''),

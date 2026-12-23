@@ -632,3 +632,18 @@ git -c http.proxy=http://127.0.0.1:7897 -c http.sslBackend=openssl push origin H
 | `docs/deploy-virtual-host.md` | 虚拟主机部署：主站 + 后台双子域、重写规则、SQL 导入、验证清单 |
 
 如后续新增模块，请同步更新本文第 6、7、10 节与部署文档的验证清单。
+
+---
+
+## 社区等级（2026-12-23，B 站 LV0–LV6 经验体系）
+
+- 门槛与 B 站 1:1：LV0 注册会员；LV1 通过转正答题（社区规范 5 题）；LV2 200 / LV3 1500 / LV4 4500 / LV5 10800 / LV6 28800 经验。
+- 经验来源（`backend/server/api/level.php`）：
+  - 每日登录 +5、每日观看（首次浏览源码/帖子详情）+5、每日分享 +5（`POST /level/share`，源码详情分享按钮触发）；
+  - 每日投币（给源码打赏回生点）每次 +10，每日最多 5 次 / 上限 50（`level_trigger_coin`）；
+  - 首次绑定邮箱 +20（注册填了邮箱或已绑邮箱的用户首次进等级页自动补发；`POST /level/bind-email` 绑定空邮箱）；
+  - 源码收到打赏：作者按 1 回生点 = 1 经验入账（`interact.php` 打赏接口内）。
+- 表：`users.exp / level / level_verified` + `level_exp_logs`（`upgrade_20261223_level.sql`，schema.sql 52 张表，manifest 已登记）；老账号升级时默认已转正 LV1。
+- 接口：`GET /api/level`、`POST /api/level/verify`、`POST /api/level/share`、`POST /api/level/bind-email`；所有用户序列化带 `exp/level/level_label/level_title`。
+- APP：`LevelBadge`（`app/assets/levels/badge_lv*.png` 84x42）接入 `UserBadges` 与「我的」昵称行；`LevelScreen` 等级中心（当前等级/门槛/每日任务/转正答题/绑定邮箱/最近经验/规则）；入口「我的 → 等级中心」，导航 `Level`；后台用户列表与详情新增等级/经验列。
+- 说明：B 站绑手机/密保/实名一次性任务在 Echox 无对应功能未做；UP 主获币经验按实时入账（B 站为次月结算）；其余门槛与每日任务数值一致。

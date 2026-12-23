@@ -8,7 +8,7 @@ function api_comment_list(int $sourceId): void
     $page = max(1, int_input('page', 1));
     $per = max(1, min(30, int_input('per', 20)));
     $offset = ($page - 1) * $per;
-    $sql = 'SELECT c.*, u.username, u.nickname, u.avatar, u.vip_level, u.heat, u.role,
+    $sql = 'SELECT c.*, u.username, u.nickname, u.avatar, u.vip_level, u.level, u.exp, u.heat, u.role,
                    p.nickname AS parent_nickname, p.username AS parent_username
             FROM comments c
             LEFT JOIN users u ON u.id = c.user_id
@@ -39,6 +39,8 @@ function api_comment_list(int $sourceId): void
                 'avatar' => $r['avatar'] ?? '',
                 'heat' => $r['heat'] ?? 0,
                 'vip_level' => $r['vip_level'] ?? 0,
+                'level' => $r['level'] ?? 0,
+                'exp' => $r['exp'] ?? 0,
                 'role' => $r['role'] ?? 'user',
             ]),
         ];
@@ -175,6 +177,7 @@ function api_favorite_list(): void
     [$page, $per, $offset] = page_meta();
     $sql = 'SELECT s.*, t.name AS type_name, u.id AS author_id, u.username AS author_username,
                    u.nickname AS author_nickname, u.avatar AS author_avatar, u.heat AS author_heat, u.vip_level AS author_vip,
+                   u.level AS author_level, u.exp AS author_exp,
                    1 AS favorited
             FROM favorites f
             INNER JOIN sources s ON s.id = f.source_id AND s.status = 1
@@ -232,6 +235,13 @@ function api_source_reward(int $sourceId): void
         0,
         (int)$user['id']
     );
+    try {
+        // 投币经验：打赏人每次 +10（每日上限 50）；作者按 1 回生点 = 1 经验入账
+        level_trigger_coin((int)$user['id']);
+        level_add_exp((int)$source['user_id'], 'reward_in', $amount, '作品收到投币');
+    } catch (Throwable $e) {
+        // 等级模块异常不影响打赏主流程
+    }
     json_ok(['coin' => (int)$user['coin'] - $amount], '打赏成功，感谢支持');
 }
 
@@ -239,7 +249,7 @@ function api_rank_users(): void
 {
     $period = (string)input('period', 'week');
     $interval = $period === 'day' ? '1 DAY' : ($period === 'month' ? '30 DAY' : ($period === 'all' ? '10 YEAR' : '7 DAY'));
-    $sql = 'SELECT u.id, u.username, u.nickname, u.avatar, u.heat, u.vip_level,
+    $sql = 'SELECT u.id, u.username, u.nickname, u.avatar, u.heat, u.vip_level, u.level, u.exp,
                    (SELECT COUNT(*) FROM sources s WHERE s.user_id = u.id AND s.status = 1) AS source_count,
                    (SELECT COUNT(*) FROM favorites f INNER JOIN sources s2 ON s2.id = f.source_id WHERE s2.user_id = u.id) AS favorite_count,
                    (SELECT COALESCE(SUM(s3.download_count), 0) FROM sources s3 WHERE s3.user_id = u.id) AS download_sum
@@ -275,7 +285,7 @@ function api_rank_sources(): void
 function api_source_rewards(int $sourceId): void
 {
     $stmt = db()->prepare(
-        'SELECT r.amount, r.message, r.created_at, u.id, u.username, u.nickname, u.avatar, u.vip_level, u.heat
+        'SELECT r.amount, r.message, r.created_at, u.id, u.username, u.nickname, u.avatar, u.vip_level, u.heat, u.level, u.exp
          FROM rewards r LEFT JOIN users u ON u.id = r.user_id
          WHERE r.source_id = ? ORDER BY r.id DESC LIMIT 20'
     );

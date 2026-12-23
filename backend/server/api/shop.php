@@ -271,7 +271,7 @@ function api_service_config(): void
     $serviceUserId = (int)app_config('service_user_id', '1');
     $serviceUser = null;
     if ($serviceUserId > 0) {
-        $stmt = db()->prepare('SELECT id, username, nickname, avatar, bio, coin, heat, vip_level FROM users WHERE id = ? AND status = 1 LIMIT 1');
+        $stmt = db()->prepare('SELECT id, username, nickname, avatar, bio, coin, heat, vip_level, level, exp FROM users WHERE id = ? AND status = 1 LIMIT 1');
         $stmt->execute([$serviceUserId]);
         $row = $stmt->fetch();
         if ($row) {

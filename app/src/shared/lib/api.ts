@@ -365,6 +365,11 @@ export type User = {
   heat: number;
   vip_level: number;
   vip_label: string;
+  exp?: number;
+  level?: number;
+  level_label?: string;
+  level_title?: string;
+  level_verified?: boolean;
   role?: 'user' | 'admin' | 'super' | 'service';
   role_label?: string;
   email?: string;
@@ -864,6 +869,57 @@ export type VipLevelRule = {
   signin_bonus: number;
 };
 
+export type LevelTableRow = {
+  level: number;
+  exp: number;
+  title: string;
+  current?: boolean;
+};
+
+export type LevelTask = {
+  key: string;
+  title: string;
+  desc: string;
+  exp: number;
+  done: boolean;
+  max?: number;
+  today?: number;
+  count?: number;
+  max_count?: number;
+};
+
+export type LevelQuizQuestion = {
+  id: number;
+  q: string;
+  options: string[];
+};
+
+export type LevelLog = {
+  action: string;
+  amount: number;
+  day: string;
+  note: string;
+  created_at: string;
+};
+
+export type LevelInfo = {
+  level: number;
+  exp: number;
+  verified: boolean;
+  level_title: string;
+  next_level: number | null;
+  next_exp: number | null;
+  percent: number;
+  max_level: number;
+  email: string;
+  table: LevelTableRow[];
+  daily: LevelTask[];
+  once: LevelTask[];
+  quiz: LevelQuizQuestion[] | null;
+  logs: LevelLog[];
+  user?: User;
+};
+
 export type VipInfo = {
   level: number;
   label: string;
@@ -985,6 +1041,23 @@ export const Api = {
     ),
 
   vip: () => request<VipInfo>('/vip'),
+
+  level: () => request<LevelInfo>('/level'),
+
+  levelVerify: (answers: Record<string, number>) =>
+    request<{ level: number; exp: number; verified: boolean; level_title: string; already?: boolean }>(
+      '/level/verify',
+      { method: 'POST', body: { answers } },
+    ),
+
+  levelShare: () =>
+    request<{ gained: number; done: boolean; level: number; exp: number }>('/level/share', { method: 'POST' }),
+
+  levelBindEmail: (email: string) =>
+    request<{ email: string; gained: number; level: number; exp: number }>('/level/bind-email', {
+      method: 'POST',
+      body: { email },
+    }),
 
   mySources: (page = 1, per = 10) =>
     request<Paged<SourceItem>>(`/me/sources?page=${page}&per=${per}`),

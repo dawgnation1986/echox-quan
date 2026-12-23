@@ -253,6 +253,8 @@ export function SourceDetailScreen() {
     if (!source) return;
     try {
       await Share.share({ message: `Echox 源码社区：《${source.title}》 ${source.intro}` });
+      const res = await Api.levelShare().catch(() => null);
+      if (res && res.gained > 0) toast.show('分享成功，经验 +5');
     } catch {
       toast.show('分享失败');
     }

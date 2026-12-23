@@ -1,4 +1,4 @@
--- Echox 源码社区 · 完整安装建表脚本（50 张表 + 初始数据）
+-- Echox 源码社区 · 完整安装建表脚本（52 张表 + 初始数据）
 --
 -- 新装：只需导入本文件（安装向导空库时也只跑这一份），一次到位，不用再补跑 upgrade_*.sql。
 -- 已有数据的站点升级：不要跑本文件（带 DROP TABLE 会清数据），只按需跑 backend/database/upgrade_*.sql，
@@ -21,6 +21,9 @@ CREATE TABLE `users` (
   `balance` decimal(10,2) NOT NULL DEFAULT '0.00',
   `heat` int(11) NOT NULL DEFAULT '0',
   `vip_level` tinyint(4) NOT NULL DEFAULT '0',
+  `exp` int(10) unsigned NOT NULL DEFAULT '0',
+  `level` tinyint(3) unsigned NOT NULL DEFAULT '0',
+  `level_verified` tinyint(1) NOT NULL DEFAULT '0',
   `role` varchar(16) COLLATE utf8mb4_unicode_ci NOT NULL DEFAULT 'user',
   `vip_expire` datetime DEFAULT NULL,
   `sign_streak` int(11) NOT NULL DEFAULT '0',
@@ -35,7 +38,22 @@ CREATE TABLE `users` (
   KEY `idx_heat` (`heat`),
   KEY `idx_users_role` (`role`),
   KEY `idx_users_invite_code` (`invite_code`),
-  KEY `idx_users_invited_by` (`invited_by`)
+  KEY `idx_users_invited_by` (`invited_by`),
+  KEY `idx_users_level` (`level`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+DROP TABLE IF EXISTS `level_exp_logs`;
+CREATE TABLE `level_exp_logs` (
+  `id` int(10) unsigned NOT NULL AUTO_INCREMENT,
+  `user_id` int(10) unsigned NOT NULL,
+  `action` varchar(32) COLLATE utf8mb4_unicode_ci NOT NULL DEFAULT '',
+  `amount` int(11) NOT NULL DEFAULT '0',
+  `day` date NOT NULL,
+  `note` varchar(160) COLLATE utf8mb4_unicode_ci NOT NULL DEFAULT '',
+  `created_at` datetime NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  PRIMARY KEY (`id`),
+  KEY `idx_level_user_day` (`user_id`,`day`),
+  KEY `idx_level_user_action_day` (`user_id`,`action`,`day`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
 DROP TABLE IF EXISTS `tokens`;

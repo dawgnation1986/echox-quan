@@ -321,10 +321,13 @@ function user_brief(?array $row): array
         return [
             'id' => 0, 'username' => '', 'nickname' => '匿名用户', 'avatar' => '',
             'bio' => '', 'coin' => 0, 'heat' => 0, 'vip_level' => 0, 'vip_label' => '普通用户',
+            'exp' => 0, 'level' => 0, 'level_label' => 'LV0', 'level_title' => '注册会员',
             'role' => 'user', 'role_label' => '普通用户',
         ];
     }
     $vip = (int)($row['vip_level'] ?? 0);
+    $level = (int)($row['level'] ?? 0);
+    $exp = (int)($row['exp'] ?? 0);
     $balance = round((float)($row['balance'] ?? 0), 2);
     $effective = user_effective_role($row);
     return [
@@ -339,6 +342,10 @@ function user_brief(?array $row): array
         'heat' => (int)($row['heat'] ?? 0),
         'vip_level' => $vip,
         'vip_label' => $vip > 0 ? 'VIP' . $vip : '普通用户',
+        'exp' => $exp,
+        'level' => $level,
+        'level_label' => 'LV' . $level,
+        'level_title' => $level <= 0 ? '注册会员' : '正式会员',
         'role' => $effective,
         'role_label' => role_label($effective),
     ];
@@ -353,6 +360,7 @@ function user_self(array $row): array
     $base['sign_streak'] = (int)($row['sign_streak'] ?? 0);
     $base['last_signin'] = $row['last_signin'] ?? null;
     $base['vip_expire'] = $row['vip_expire'] ?? null;
+    $base['level_verified'] = (int)($row['level_verified'] ?? 0) === 1;
     $base['signed_today'] = ($row['last_signin'] ?? null) === date('Y-m-d');
     $base['unread'] = unread_notifications((int)$row['id']);
     return $base;
@@ -388,6 +396,8 @@ function source_public(array $row, bool $withDetail = false): array
             'avatar' => $row['author_avatar'] ?? '',
             'heat' => $row['author_heat'] ?? 0,
             'vip_level' => $row['author_vip'] ?? 0,
+            'exp' => $row['author_exp'] ?? 0,
+            'level' => $row['author_level'] ?? 0,
         ]),
         'favorited' => !empty($row['favorited']),
         'file_size' => (int)$row['file_size'],

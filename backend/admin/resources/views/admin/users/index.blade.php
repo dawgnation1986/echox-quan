@@ -130,6 +130,7 @@
                     <th>回生点</th>
                     <th>人气</th>
                     <th>VIP</th>
+                    <th>等级</th>
                     <th>身份</th>
                     <th>源码</th>
                     <th>状态</th>
@@ -162,6 +163,10 @@
                         <td>{{ $row->coin }}</td>
                         <td>{{ $row->heat }}</td>
                         <td>{{ (int)$row->vip_level > 0 ? 'VIP' . $row->vip_level : '—' }}</td>
+                        <td>
+                            LV{{ (int)($row->level ?? 0) }}
+                            <div class="cell-sub">{{ (int)($row->exp ?? 0) }} 经验</div>
+                        </td>
                         <td>
                             @if (($row->role ?? 'user') === 'super')
                                 <span class="role-badge super">超级管理员</span>

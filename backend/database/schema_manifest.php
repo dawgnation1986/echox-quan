@@ -38,6 +38,7 @@ return [
         'forum_replies' => 'upgrade_20261217_forum.sql',
         'forum_topics' => 'upgrade_20261217_forum.sql',
         'goods' => 'schema.sql',
+        'level_exp_logs' => 'upgrade_20261223_level.sql',
         'login_days' => 'upgrade_20261213_vip.sql',
         'message_likes' => 'upgrade_20261213_chat.sql',
         'messages' => 'schema.sql',
@@ -155,6 +156,9 @@ return [
             'balance' => 'upgrade_20261214_wallet.sql',
             'invite_code' => 'upgrade_20261216_invite_signin.sql',
             'invited_by' => 'upgrade_20261216_invite_signin.sql',
+            'exp' => 'upgrade_20261223_level.sql',
+            'level' => 'upgrade_20261223_level.sql',
+            'level_verified' => 'upgrade_20261223_level.sql',
         ],
     ],
 ];

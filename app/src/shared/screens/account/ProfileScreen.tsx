@@ -12,6 +12,7 @@ import { RootStackParamList } from '../../navigation';
 import { colors, radius } from '../../theme/theme';
 import { useTheme } from '../../theme/theme-mode';
 import { Avatar, Backdrop, Btn, FadeIn, Press, useToast } from '../../components/ui';
+import { LevelBadge } from '../../components/level-badge';
 import { checkAppUpdate, currentVersionName, UpdateModal } from '../../lib/update';
 import { formatCount } from '../../lib/utils';
 
@@ -23,6 +24,7 @@ const menuGroups: { title: string; items: { key: string; label: string; icon: Ic
     title: '我的',
     items: [
       { key: 'Vip', label: '会员中心', icon: 'diamond-outline' },
+      { key: 'Level', label: '等级中心', icon: 'ribbon-outline' },
       { key: 'EditProfile', label: '个人中心', icon: 'person-outline' },
       { key: 'Invite', label: '邀请好友', icon: 'person-add-outline' },
       { key: 'MySources', label: '我的源码', icon: 'cube-outline' },
@@ -240,6 +242,7 @@ export function ProfileScreen() {
                   <Text style={[styles.nickname, { color: t.text }]} numberOfLines={1}>
                     {user ? user.nickname : '未登录'}
                   </Text>
+                  {user && user.level !== undefined ? <LevelBadge level={user.level} size="sm" /> : null}
                   {user && user.vip_level > 0 ? (
                     <View style={styles.vipChip}>
                       <Text style={styles.vipText}>{user.vip_label}</Text>
@@ -493,6 +496,9 @@ export function ProfileScreen() {
                       <View style={styles.menuRow}>
                         <Ionicons name={item.icon} size={19} color={t.body} />
                         <Text style={[styles.menuLabel, { color: t.text }]}>{item.label}</Text>
+                        {item.key === 'Level' && user?.level !== undefined ? (
+                          <LevelBadge level={user.level} size="xs" />
+                        ) : null}
                         {item.key === 'Coupons' && couponCount > 0 ? (
                           <View style={[styles.menuBadge, { backgroundColor: t.accent }]}>
                             <Text style={styles.menuBadgeText}>{couponCount}</Text>

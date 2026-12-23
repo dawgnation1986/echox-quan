@@ -9,6 +9,7 @@ function source_list_query(string $where, array $params, string $order, int $lim
     $sql = 'SELECT s.*, t.name AS type_name,
                 u.id AS author_id, u.username AS author_username, u.nickname AS author_nickname,
                 u.avatar AS author_avatar, u.heat AS author_heat, u.vip_level AS author_vip,
+                u.level AS author_level, u.exp AS author_exp,
                 (SELECT COUNT(*) FROM favorites f WHERE f.source_id = s.id AND f.user_id = ' . (int)$viewerId . ') AS favorited
             FROM sources s
             LEFT JOIN types t ON t.id = s.type_id
@@ -87,6 +88,13 @@ function api_source_detail(int $id): void
     $viewer = current_user();
     $viewerId = (int)($viewer['id'] ?? 0);
     $isOwner = $viewerId > 0 && $viewerId === (int)$rows[0]['user_id'];
+    if ($viewerId > 0) {
+        try {
+            level_trigger_daily($viewerId, 'watch', 5, '每日浏览社区内容');
+        } catch (Throwable $e) {
+            // 等级模块异常不影响详情访问
+        }
+    }
     $item = source_public($rows[0], true);
     $item['is_owner'] = $isOwner;
     $item['purchased'] = $isOwner || source_paid_by($viewerId, $id);

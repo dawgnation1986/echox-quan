@@ -66,6 +66,7 @@ import { ForumNodeScreen } from '../forum/screens/ForumNodeScreen';
 import { ForumSearchScreen } from '../forum/screens/ForumSearchScreen';
 import { ForumTopicScreen } from '../forum/screens/ForumTopicScreen';
 import { VipScreen } from './screens/account/VipScreen';
+import { LevelScreen } from './screens/account/LevelScreen';
 import { WebsitesScreen } from './screens/account/WebsitesScreen';
 import { colors, shadow } from './theme/theme';
 import { useTheme } from './theme/theme-mode';
@@ -114,6 +115,7 @@ export type RootStackParamList = {
   EditProfile: undefined;
   UserProfile: { id: number; scene?: 'source' | 'forum' };
   Vip: undefined;
+  Level: undefined;
   Legal: { doc?: 'about' | 'terms' | 'privacy' } | undefined;
   Debug: undefined;
   ForumTopic: { id: number };
@@ -339,6 +341,7 @@ export function AppNavigator() {
         <Stack.Screen name="EditProfile" component={EditProfileScreen} />
         <Stack.Screen name="UserProfile" component={UserProfileScreen} />
         <Stack.Screen name="Vip" component={VipScreen} />
+        <Stack.Screen name="Level" component={LevelScreen} />
         <Stack.Screen name="Legal" component={LegalScreen} />
         <Stack.Screen name="Debug" component={DebugScreen} />
         <Stack.Screen name="ForumTopic" component={ForumTopicScreen} />

@@ -59,6 +59,8 @@ function notification_public(array $r): array
             'avatar' => $r['actor_avatar'] ?? '',
             'heat' => $r['actor_heat'] ?? 0,
             'vip_level' => $r['actor_vip'] ?? 0,
+            'level' => $r['actor_level'] ?? 0,
+            'exp' => $r['actor_exp'] ?? 0,
         ]),
     ];
 }
@@ -68,7 +70,8 @@ function api_notification_list(): void
     $user = require_user();
     [$page, $per, $offset] = page_meta();
     $sql = 'SELECT n.*, u.username AS actor_username, u.nickname AS actor_nickname,
-                   u.avatar AS actor_avatar, u.heat AS actor_heat, u.vip_level AS actor_vip
+                   u.avatar AS actor_avatar, u.heat AS actor_heat, u.vip_level AS actor_vip,
+                   u.level AS actor_level, u.exp AS actor_exp
             FROM notifications n
             LEFT JOIN users u ON u.id = n.actor_id
             WHERE n.user_id = ?
@@ -127,7 +130,8 @@ function api_notification_detail(int $id): void
     $user = require_user();
     $stmt = db()->prepare(
         'SELECT n.*, u.username AS actor_username, u.nickname AS actor_nickname,
-                u.avatar AS actor_avatar, u.heat AS actor_heat, u.vip_level AS actor_vip
+                u.avatar AS actor_avatar, u.heat AS actor_heat, u.vip_level AS actor_vip,
+                u.level AS actor_level, u.exp AS actor_exp
          FROM notifications n LEFT JOIN users u ON u.id = n.actor_id
          WHERE n.id = ? AND n.user_id = ? LIMIT 1'
     );

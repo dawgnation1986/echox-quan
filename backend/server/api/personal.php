@@ -133,6 +133,7 @@ function api_me_downloads(): void
         'SELECT s.*, t.name AS type_name,
                 u.id AS author_id, u.username AS author_username, u.nickname AS author_nickname,
                 u.avatar AS author_avatar, u.heat AS author_heat, u.vip_level AS author_vip,
+                u.level AS author_level, u.exp AS author_exp,
                 MAX(d.created_at) AS downloaded_at
          FROM downloads d
          INNER JOIN sources s ON s.id = d.source_id

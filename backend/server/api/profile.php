@@ -82,6 +82,11 @@ function api_me(): void
 {
     $user = require_user();
     $uid = (int)$user['id'];
+    try {
+        level_trigger_daily($uid, 'login', 5, '每日登录');
+    } catch (Throwable $e) {
+        // 等级模块异常不影响 /me
+    }
     vip_mark_login($uid);
     vip_sync_level($uid);
     $stat = function (string $sql) use ($uid): int {
