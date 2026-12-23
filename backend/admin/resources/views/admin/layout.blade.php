@@ -83,6 +83,9 @@
             <a class="nav-item {{ request()->is('admin/users*') ? 'active' : '' }}" href="/admin/users">
                 <span class="nav-dot"></span>用户管理
             </a>
+            <a class="nav-item {{ request()->is('admin/levels*') ? 'active' : '' }}" href="/admin/levels">
+                <span class="nav-dot"></span>用户等级
+            </a>
             @endif
         </div>
         @endif

@@ -12,6 +12,7 @@ class AdminAuth
     /** 后台路径 → 权限 key（与 admin_roles.permissions 里的模块对应） */
     private const PERMISSION_MAP = [
         'users' => 'users',
+        'levels' => 'users',
         'sources' => 'sources',
         'categories' => 'categories',
         'comments' => 'comments',
@@ -135,7 +136,7 @@ class AdminAuth
     {
         $labels = [
             'dashboard' => '数据概览',
-            'users' => '用户管理',
+            'users' => '用户管理 / 用户等级',
             'sources' => '源码管理',
             'categories' => '分类管理',
             'comments' => '评论管理',

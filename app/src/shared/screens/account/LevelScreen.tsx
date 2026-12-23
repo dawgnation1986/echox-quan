@@ -125,14 +125,15 @@ export function LevelScreen() {
 
   const bindEmail = async () => {
     const email = emailInput.trim();
-    if (!email) {
+    // 账号本身已填写邮箱时，需要用户主动点击「确认绑定」才发奖励；没填过则必须输入
+    if (!email && !(info?.email ?? '')) {
       toast.show('请输入邮箱地址');
       return;
     }
     setBusy(true);
     try {
       const res = await Api.levelBindEmail(email);
-      toast.show(res.gained > 0 ? '邮箱绑定成功，经验 +20' : '邮箱绑定成功');
+      toast.show(res.gained > 0 ? '邮箱绑定成功，经验 +20' : res.email ? '邮箱已绑定，奖励已领取过' : '邮箱绑定成功');
       setEmailInput('');
       await load();
       await refresh();
@@ -170,6 +171,8 @@ export function LevelScreen() {
   const level = info?.level ?? 0;
   const accent = levelColor(level);
   const verified = info?.verified ?? false;
+  const hasEmail = (info?.email ?? '') !== '';
+  const bindEmailDone = info?.once?.some((o) => o.key === 'bind_email' && o.done) ?? false;
   const heroHint = !verified
     ? '完成转正答题成为正式会员（LV1）'
     : level >= 6
@@ -377,13 +380,28 @@ export function LevelScreen() {
 
             {/* 绑定邮箱 */}
             <View style={styles.onceRow}>
-              <View style={[styles.taskIcon, { backgroundColor: info?.email ? `${accent}1a` : t.sunken }]}>
-                <Ionicons name="mail-outline" size={16} color={info?.email ? accent : t.muted} />
+              <View style={[styles.taskIcon, { backgroundColor: bindEmailDone ? `${accent}1a` : t.sunken }]}>
+                <Ionicons name="mail-outline" size={16} color={bindEmailDone ? accent : t.muted} />
               </View>
               <View style={{ flex: 1 }}>
                 <Text style={[styles.taskTitle, { color: t.text }]}>绑定邮箱</Text>
-                {info?.email ? (
-                  <Text style={[styles.taskDesc, { color: t.faint }]}>{info.email}</Text>
+                {bindEmailDone ? (
+                  <Text style={[styles.taskDesc, { color: t.faint }]}>{info?.email || '已绑定邮箱'}</Text>
+                ) : hasEmail ? (
+                  <>
+                    <Text style={[styles.taskDesc, { color: t.faint }]}>
+                      账号已填写 {info?.email}，确认绑定后领取 20 经验
+                    </Text>
+                    <View style={styles.emailRow}>
+                      <Btn
+                        label={busy ? '领取中…' : '确认绑定 +20'}
+                        variant="soft"
+                        onPress={bindEmail}
+                        disabled={busy}
+                        style={styles.emailBtn}
+                      />
+                    </View>
+                  </>
                 ) : (
                   <>
                     <Text style={[styles.taskDesc, { color: t.faint }]}>首次绑定邮箱，奖励 20 经验</Text>
@@ -412,7 +430,7 @@ export function LevelScreen() {
                   </>
                 )}
               </View>
-              {info?.email ? <Ionicons name="checkmark-circle" size={18} color={accent} /> : null}
+              {bindEmailDone ? <Ionicons name="checkmark-circle" size={18} color={accent} /> : null}
             </View>
           </View>
         </FadeIn>

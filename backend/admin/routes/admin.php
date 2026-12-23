@@ -7,6 +7,7 @@ use App\Http\Controllers\Admin\CategoryController;
 use App\Http\Controllers\Admin\CommentController;
 use App\Http\Controllers\Admin\ContentController;
 use App\Http\Controllers\Admin\ForumAdminController;
+use App\Http\Controllers\Admin\LevelController;
 use App\Http\Controllers\Admin\ActivityController;
 use App\Http\Controllers\Admin\CouponController;
 use App\Http\Controllers\Admin\DashboardController;
@@ -41,6 +42,9 @@ Route::prefix('admin')->middleware('admin.auth')->name('admin.')->group(function
     Route::post('/users/{id}/delete', [UserController::class, 'destroy'])->name('users.delete')->whereNumber('id');
     Route::post('/users/{id}/service', [ServiceController::class, 'accountAttach'])->name('users.service')->whereNumber('id');
     Route::post('/users/{id}/service/remove', [ServiceController::class, 'accountDetach'])->name('users.service.remove')->whereNumber('id');
+
+    Route::get('/levels', [LevelController::class, 'index'])->name('levels');
+    Route::post('/levels/recalc', [LevelController::class, 'recalc'])->name('levels.recalc');
 
     Route::get('/sources', [SourceController::class, 'index'])->name('sources');
     Route::post('/sources/{id}', [SourceController::class, 'update'])->name('sources.update')->whereNumber('id');

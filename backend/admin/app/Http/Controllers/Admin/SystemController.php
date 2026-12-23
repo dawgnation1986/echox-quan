@@ -261,7 +261,7 @@ class SystemController extends Controller
     {
         return [
             'dashboard' => '数据概览',
-            'users' => '用户管理',
+            'users' => '用户管理（含用户等级）',
             'sources' => '源码管理',
             'categories' => '分类管理',
             'comments' => '评论管理',

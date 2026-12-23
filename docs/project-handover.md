@@ -641,9 +641,11 @@ git -c http.proxy=http://127.0.0.1:7897 -c http.sslBackend=openssl push origin H
 - 经验来源（`backend/server/api/level.php`）：
   - 每日登录 +5、每日观看（首次浏览源码/帖子详情）+5、每日分享 +5（`POST /level/share`，源码详情分享按钮触发）；
   - 每日投币（给源码打赏回生点）每次 +10，每日最多 5 次 / 上限 50（`level_trigger_coin`）；
-  - 首次绑定邮箱 +20（注册填了邮箱或已绑邮箱的用户首次进等级页自动补发；`POST /level/bind-email` 绑定空邮箱）；
+  - 首次绑定邮箱 +20：只认用户在等级中心主动点「绑定 / 确认绑定」（账号注册时已填邮箱的也需主动确认领取，不自动补发）；
   - 源码收到打赏：作者按 1 回生点 = 1 经验入账（`interact.php` 打赏接口内）。
-- 表：`users.exp / level / level_verified` + `level_exp_logs`（`upgrade_20261223_level.sql`，schema.sql 52 张表，manifest 已登记）；老账号升级时默认已转正 LV1。
+- 数据真实性：所有账号初始 LV0 / 0 经验 / 未转正；迁移脚本不写初始经验、不自动转正老账号，查看等级页也不发放任何经验；任务「已完成」只来自 `level_exp_logs` 真实流水。升级后如需清理历史测试数据：`UPDATE users SET exp=0, level=0, level_verified=0; DELETE FROM level_exp_logs;`（已对线上与本地库执行）。
+- 表：`users.exp / level / level_verified` + `level_exp_logs`（`upgrade_20261223_level.sql`，schema.sql 52 张表，manifest 已登记）。
 - 接口：`GET /api/level`、`POST /api/level/verify`、`POST /api/level/share`、`POST /api/level/bind-email`；所有用户序列化带 `exp/level/level_label/level_title`。
 - APP：`LevelBadge`（`app/assets/levels/badge_lv*.png` 84x42）接入 `UserBadges` 与「我的」昵称行；`LevelScreen` 等级中心（当前等级/门槛/每日任务/转正答题/绑定邮箱/最近经验/规则）；入口「我的 → 等级中心」，导航 `Level`；后台用户列表与详情新增等级/经验列。
+- 后台：新增「用户等级」页 `/admin/levels`（`LevelController`，路由 `levels` / `levels.recalc`，视图 `admin/levels/index.blade.php`，左侧菜单「源码管理」组下）；展示注册/转正/累计经验/今日经验/等级分布、用户等级列表（可搜关键词/按等级/转正状态筛选）、最近 50 条经验流水，并支持「按真实经验重算等级」（只修正 `users.level`）。权限沿用 `users` 权限组。
 - 说明：B 站绑手机/密保/实名一次性任务在 Echox 无对应功能未做；UP 主获币经验按实时入账（B 站为次月结算）；其余门槛与每日任务数值一致。

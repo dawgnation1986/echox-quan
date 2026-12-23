@@ -125,22 +125,12 @@ function level_trigger_coin(int $userId): int
     return LEVEL_COIN_EXP;
 }
 
-/** 有邮箱的账号首次进入等级体系时自动补发「绑定邮箱 +20」 */
-function level_auto_bind_email(int $userId): int
+/** 是否已经领取过「首次绑定邮箱」奖励（只认真实发生的绑定动作） */
+function level_bind_email_done(int $userId): bool
 {
-    $stmt = db()->prepare('SELECT email FROM users WHERE id = ? LIMIT 1');
-    $stmt->execute([$userId]);
-    $email = trim((string)($stmt->fetch()['email'] ?? ''));
-    if ($email === '') {
-        return 0;
-    }
     $has = db()->prepare("SELECT id FROM level_exp_logs WHERE user_id = ? AND action = 'bind_email' LIMIT 1");
     $has->execute([$userId]);
-    if ($has->fetch()) {
-        return 0;
-    }
-    level_add_exp($userId, 'bind_email', 20, '首次绑定邮箱');
-    return 20;
+    return (bool)$has->fetch();
 }
 
 /** 转正答题题库（答案只留在服务端） */
@@ -279,7 +269,7 @@ function level_info_payload(int $userId): array
             'title' => '绑定邮箱',
             'desc' => '首次绑定邮箱，奖励 20 经验',
             'exp' => 20,
-            'done' => $email !== '',
+            'done' => level_bind_email_done($userId),
         ],
     ];
 
@@ -323,12 +313,7 @@ function api_level_info(): void
 {
     $user = require_user();
     $uid = (int)$user['id'];
-    try {
-        level_trigger_daily($uid, 'login', 5, '每日登录');
-        level_auto_bind_email($uid);
-    } catch (Throwable $e) {
-        // 等级模块异常不影响主流程
-    }
+    // 只读：查看等级页不会自动发放任何经验，所有经验都来自真实行为记录
     $freshStmt = db()->prepare('SELECT * FROM users WHERE id = ? LIMIT 1');
     $freshStmt->execute([$uid]);
     $payload = level_info_payload($uid);
@@ -393,27 +378,40 @@ function api_level_bind_email(): void
     $user = require_user();
     $uid = (int)$user['id'];
     $email = trim((string)input('email'));
-    if ($email === '' || !filter_var($email, FILTER_VALIDATE_EMAIL)) {
-        json_fail('请输入正确的邮箱地址');
-    }
     $stmt = db()->prepare('SELECT email FROM users WHERE id = ? LIMIT 1');
     $stmt->execute([$uid]);
     $current = trim((string)($stmt->fetch()['email'] ?? ''));
-    if ($current !== '') {
-        json_fail('你已经绑定过邮箱了');
+    if (level_bind_email_done($uid)) {
+        $state = level_user_state($uid);
+        json_ok([
+            'email' => $current,
+            'gained' => 0,
+            'level' => $state['level'],
+            'exp' => $state['exp'],
+        ], '邮箱已绑定，奖励已领取过');
     }
-    $dup = db()->prepare('SELECT id FROM users WHERE email = ? AND id <> ? LIMIT 1');
-    $dup->execute([$email, $uid]);
-    if ($dup->fetch()) {
-        json_fail('该邮箱已被其他账号使用');
+    if ($current === '') {
+        if ($email === '' || !filter_var($email, FILTER_VALIDATE_EMAIL)) {
+            json_fail('请输入正确的邮箱地址');
+        }
+        $dup = db()->prepare('SELECT id FROM users WHERE email = ? AND id <> ? LIMIT 1');
+        $dup->execute([$email, $uid]);
+        if ($dup->fetch()) {
+            json_fail('该邮箱已被其他账号使用');
+        }
+        db()->prepare('UPDATE users SET email = ? WHERE id = ?')->execute([$email, $uid]);
+        $current = $email;
+    } elseif ($email !== '' && strcasecmp($email, $current) !== 0) {
+        // 账号已填写过邮箱：需要用户在等级中心主动确认后才发奖励，不允许靠传参换绑
+        json_fail('当前账号已填写邮箱 ' . $current . '，确认绑定即可领取奖励');
     }
-    db()->prepare('UPDATE users SET email = ? WHERE id = ?')->execute([$email, $uid]);
-    $gained = level_auto_bind_email($uid);
+    // 只有用户主动调用绑定/确认接口才发放 +20，不再做任何自动补发
+    level_add_exp($uid, 'bind_email', 20, '首次绑定邮箱');
     $state = level_user_state($uid);
     json_ok([
-        'email' => $email,
-        'gained' => $gained,
+        'email' => $current,
+        'gained' => 20,
         'level' => $state['level'],
         'exp' => $state['exp'],
-    ], $gained > 0 ? '邮箱绑定成功，经验 +20' : '邮箱绑定成功');
+    ], '邮箱绑定成功，经验 +20');
 }

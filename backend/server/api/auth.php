@@ -133,11 +133,6 @@ function api_register(): void
     }
 
     vip_mark_login($userId);
-    try {
-        level_auto_bind_email($userId);
-    } catch (Throwable $e) {
-        // 等级模块异常不影响注册
-    }
     $user = db()->query("SELECT * FROM users WHERE id = $userId")->fetch();
     $msg = '注册成功，已赠送 100 回生点';
     if ($inviter && $inviteeReward > 0) {
