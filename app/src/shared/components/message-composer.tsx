@@ -93,8 +93,11 @@ export function MessageComposer({
   /* —— 语音消息：微信式按住说话（expo-audio 录音，松开上传后回调 onSendVoice） —— */
   const [voiceMode, setVoiceMode] = useState(false);
   const [recording, setRecording] = useState(false);
+  const [preparing, setPreparing] = useState(false);
   const [cancelSend, setCancelSend] = useState(false);
   const [recSec, setRecSec] = useState(0);
+  const permRef = useRef<boolean | null>(null);
+  const preparingRef = useRef(false);
   const recorder = useAudioRecorder(RecordingPresets.HIGH_QUALITY);
   const recorderRef = useRef(recorder);
   recorderRef.current = recorder;
@@ -143,10 +146,12 @@ export function MessageComposer({
     } catch {
       // 录音已停止
     }
-    try {
-      await setAudioModeAsync({ allowsRecording: false, playsInSilentMode: true });
-    } catch {
-      // 忽略
+    if (Platform.OS === 'ios') {
+      try {
+        await setAudioModeAsync({ allowsRecording: false, playsInSilentMode: true });
+      } catch {
+        // 忽略
+      }
     }
     if (discard) return;
     if (elapsedMs < 800) {
@@ -172,15 +177,30 @@ export function MessageComposer({
   const finishRef = useRef(finishRecording);
   finishRef.current = finishRecording;
 
+  /** 麦克风权限只问一次并缓存：已授权时按住说话不用再等异步授权 */
+  const ensureMicPermission = async (): Promise<boolean> => {
+    if (Platform.OS === 'web') return true;
+    if (permRef.current === true) return true;
+    try {
+      const permission = await requestRecordingPermissionsAsync();
+      permRef.current = !!permission.granted;
+      return permRef.current;
+    } catch {
+      return false;
+    }
+  };
+
   const beginRecording = async () => {
-    if (recordingRef.current || busy) return;
+    if (recordingRef.current || preparingRef.current || busy) return;
     if (!onSendVoice) {
       toast.show('语音消息暂未开放');
       return;
     }
+    preparingRef.current = true;
+    setPreparing(true);
     try {
-      const permission = await requestRecordingPermissionsAsync();
-      if (!permission.granted) {
+      const allowed = await ensureMicPermission();
+      if (!allowed) {
         toast.show('需要麦克风权限才能发语音');
         return;
       }
@@ -188,10 +208,13 @@ export function MessageComposer({
         toast.show('说话时间太短');
         return;
       }
-      try {
-        await setAudioModeAsync({ allowsRecording: true, playsInSilentMode: true });
-      } catch {
-        // 部分平台不支持，忽略
+      // allowsRecording 只在 iOS 需要；Android 直接 prepare 即可，少一次原生调用更快
+      if (Platform.OS === 'ios') {
+        try {
+          await setAudioModeAsync({ allowsRecording: true, playsInSilentMode: true });
+        } catch {
+          // 忽略
+        }
       }
       await recorderRef.current.prepareToRecordAsync();
       if (!pressingRef.current) {
@@ -218,6 +241,9 @@ export function MessageComposer({
       releaseWebMic();
       setRecording(false);
       toast.show(err?.message || '录音启动失败，请检查麦克风权限');
+    } finally {
+      preparingRef.current = false;
+      setPreparing(false);
     }
   };
   const beginRef = useRef(beginRecording);
@@ -226,10 +252,14 @@ export function MessageComposer({
   const panResponder = useMemo(
     () =>
       PanResponder.create({
+        // 捕获阶段直接接管触摸：避免长按时子元素/父级把手势抢走
         onStartShouldSetPanResponder: () => true,
+        onStartShouldSetPanResponderCapture: () => true,
         onMoveShouldSetPanResponder: () => true,
+        onMoveShouldSetPanResponderCapture: () => true,
         onPanResponderGrant: () => {
           pressingRef.current = true;
+          cancelRef.current = false;
           setPanel(null);
           void beginRef.current();
         },
@@ -297,9 +327,9 @@ export function MessageComposer({
     const next = !voiceMode;
     setVoiceMode(next);
     if (next) {
-      requestRecordingPermissionsAsync()
-        .then((permission) => {
-          if (!permission.granted) toast.show('需要麦克风权限才能发语音');
+      ensureMicPermission()
+        .then((granted) => {
+          if (!granted) toast.show('需要麦克风权限才能发语音');
         })
         .catch(() => undefined);
     }
@@ -527,8 +557,16 @@ export function MessageComposer({
                 },
               ]}
             >
-              <Text style={[styles.wxHoldText, { color: cancelSend ? '#dc2626' : recording ? t.accent : t.text }]}>
-                {recording ? (cancelSend ? '松开 取消' : '松开 发送') : busy ? '发送中…' : '按住 说话'}
+              <Text style={[styles.wxHoldText, { color: cancelSend ? '#dc2626' : recording || preparing ? t.accent : t.text }]}>
+                {recording
+                  ? cancelSend
+                    ? '松开 取消'
+                    : '松开 发送'
+                  : preparing
+                    ? '正在准备…'
+                    : busy
+                      ? '发送中…'
+                      : '按住 说话'}
               </Text>
             </View>
           ) : (
@@ -607,7 +645,7 @@ export function MessageComposer({
           )}
         </View>
 
-        {recording ? (
+        {recording || preparing ? (
           <View pointerEvents="none" style={styles.recWrap}>
             <View
               style={[
@@ -630,9 +668,13 @@ export function MessageComposer({
                 <Ionicons name={cancelSend ? 'trash-outline' : 'mic'} size={26} color="#ffffff" />
               </Animated.View>
               <Text style={styles.recTime}>
-                {Math.floor(recSec / 60)}:{String(Math.floor(recSec % 60)).padStart(2, '0')}
+                {recording
+                  ? `${Math.floor(recSec / 60)}:${String(Math.floor(recSec % 60)).padStart(2, '0')}`
+                  : '准备中'}
               </Text>
-              <Text style={styles.recHint}>{cancelSend ? '松开手指，取消发送' : '松开发送 · 上滑取消'}</Text>
+              <Text style={styles.recHint}>
+                {!recording ? '正在打开麦克风…' : cancelSend ? '松开手指，取消发送' : '松开发送 · 上滑取消'}
+              </Text>
             </View>
           </View>
         ) : null}

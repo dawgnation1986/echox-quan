@@ -2,10 +2,10 @@ import { Ionicons } from '@expo/vector-icons';
 import { useNavigation } from '@react-navigation/native';
 import { NativeStackNavigationProp } from '@react-navigation/native-stack';
 import React, { useEffect, useRef, useState } from 'react';
-import { Alert, Image, Platform, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
+import { Alert, Animated, Easing, Image, Platform, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
-import { Avatar, Btn, Field, Press, useToast } from '../../shared/components/ui';
+import { Avatar, Btn, FadeIn, Field, Press, useToast } from '../../shared/components/ui';
 import { RootStackParamList } from '../../shared/navigation';
 import { colors } from '../../shared/theme/theme';
 import { useTheme } from '../../shared/theme/theme-mode';
@@ -14,7 +14,7 @@ import { useAuth } from '../../shared/lib/auth';
 import { DEFAULT_MODEL_CONFIG, DEFAULT_SYSTEM_PROMPT, ModelConfig, PROVIDERS, ToolRule } from '../types';
 import { defaultToolRule } from '../approval';
 import { fetchRemoteModels, RemoteModel, resolveModelCapabilities, testModelConnection } from '../model';
-import { useModelConfig } from '../store';
+import { loadSavedModels, saveSavedModels, savedModelId, upsertSavedModel, useModelConfig } from '../store';
 import { logoForModel } from '../modelCatalog';
 import { openAppBatterySettings, openBatteryOptimizationSettings } from '../keepalive';
 
@@ -130,14 +130,38 @@ export function AgentSettingsScreen() {
       const providerKeys = { ...(draft.providerKeys || {}) };
       if (apiKey) providerKeys[draft.provider] = apiKey;
       else delete providerKeys[draft.provider];
+      const baseUrl = draft.baseUrl.trim();
+      const model = draft.model.trim();
       await saveConfig({
         ...draft,
-        baseUrl: draft.baseUrl.trim(),
+        baseUrl,
         apiKey,
         providerKeys,
-        model: draft.model.trim(),
+        model,
         systemPrompt: draft.systemPrompt.trim() || DEFAULT_SYSTEM_PROMPT,
       });
+      // 同步「已配置模型」清单：地址、Key、模型都完整的才会出现在模型选择列表里
+      try {
+        const list = await loadSavedModels();
+        const id = savedModelId(draft.provider, model);
+        if (apiKey && baseUrl && model) {
+          await saveSavedModels(
+            upsertSavedModel(list, {
+              id,
+              provider: draft.provider,
+              baseUrl,
+              apiKey,
+              model,
+              addedAt: Date.now(),
+            }),
+          );
+        } else if (!apiKey) {
+          const next = list.filter((item) => item.id !== id);
+          if (next.length !== list.length) await saveSavedModels(next);
+        }
+      } catch {
+        // 同步失败不影响保存
+      }
       toast.show('模型配置已保存');
       return true;
     } catch {
@@ -311,6 +335,7 @@ export function AgentSettingsScreen() {
         keyboardShouldPersistTaps="handled"
         showsVerticalScrollIndicator={false}
       >
+        <FadeIn>
         {Platform.OS === 'web' ? (
           <View style={[styles.card, cardChrome, { marginBottom: 12 }]}>
             <Text style={[styles.cardTitle, { color: t.muted }]}>仅 APP 可用</Text>
@@ -379,7 +404,7 @@ export function AgentSettingsScreen() {
             expanded={openSection === 'provider'}
             onPress={() => toggleSection('provider')}
           />
-          {openSection === 'provider' ? (
+          <Collapsible open={openSection === 'provider'}>
             <View style={[styles.panel, { backgroundColor: t.bg, borderColor: t.line }]}>
               <View style={styles.providerWrap}>
                 {PROVIDERS.map((provider) => {
@@ -452,7 +477,7 @@ export function AgentSettingsScreen() {
                 placeholder="保存后生效"
               />
             </View>
-          ) : null}
+          </Collapsible>
           <View style={[styles.rowDivider, { backgroundColor: t.line }]} />
           <SettingRow
             icon="albums-outline"
@@ -461,7 +486,7 @@ export function AgentSettingsScreen() {
             expanded={openSection === 'context'}
             onPress={() => toggleSection('context')}
           />
-          {openSection === 'context' ? (
+          <Collapsible open={openSection === 'context'}>
             <View style={[styles.panel, { backgroundColor: t.bg, borderColor: t.line }]}>
               <Text style={[styles.panelHint, { color: t.faint }]}>按估算 tokens 自动裁掉最早消息；默认 500K，可点选常用档位</Text>
               <View style={styles.chips}>
@@ -477,7 +502,7 @@ export function AgentSettingsScreen() {
                 })}
               </View>
             </View>
-          ) : null}
+          </Collapsible>
           <View style={[styles.rowDivider, { backgroundColor: t.line }]} />
           <SettingRow
             icon="bulb-outline"
@@ -486,7 +511,7 @@ export function AgentSettingsScreen() {
             expanded={openSection === 'effort'}
             onPress={() => toggleSection('effort')}
           />
-          {openSection === 'effort' ? (
+          <Collapsible open={openSection === 'effort'}>
             <View style={[styles.panel, { backgroundColor: t.bg, borderColor: t.line }]}>
               <Text style={[styles.panelHint, { color: t.faint }]}>
                 按接口 reasoning_effort 定义（minimal/low/medium/high）；默认不传，不支持会自动忽略重试
@@ -510,7 +535,7 @@ export function AgentSettingsScreen() {
                 })}
               </View>
             </View>
-          ) : null}
+          </Collapsible>
           <View style={[styles.rowDivider, { backgroundColor: t.line }]} />
           <SettingRow
             icon="options-outline"
@@ -519,12 +544,12 @@ export function AgentSettingsScreen() {
             expanded={openSection === 'sampling'}
             onPress={() => toggleSection('sampling')}
           />
-          {openSection === 'sampling' ? (
+          <Collapsible open={openSection === 'sampling'}>
             <View style={[styles.panel, { backgroundColor: t.bg, borderColor: t.line }]}>
               <Stepper label="温度" hint="越低越稳定，越高越发散" value={draft.temperature} onChange={(value) => patch({ temperature: value })} step={0.1} min={0} max={1.5} digits={1} />
               <Stepper label="最大输出 tokens" hint="单次回复上限" value={draft.maxTokens} onChange={(value) => patch({ maxTokens: value })} step={256} min={256} max={8192} />
             </View>
-          ) : null}
+          </Collapsible>
           <View style={[styles.rowDivider, { backgroundColor: t.line }]} />
           <SettingRow
             icon="repeat-outline"
@@ -533,12 +558,12 @@ export function AgentSettingsScreen() {
             expanded={openSection === 'steps'}
             onPress={() => toggleSection('steps')}
           />
-          {openSection === 'steps' ? (
+          <Collapsible open={openSection === 'steps'}>
             <View style={[styles.panel, { backgroundColor: t.bg, borderColor: t.line }]}>
               <Stepper label="单轮最大步数" hint="工具调用循环上限（可点数字直接输入）" value={draft.maxSteps} onChange={(value) => patch({ maxSteps: value })} step={1} min={1} max={500} />
               <Stepper label="上下文轮数" hint="每次带给模型的最近轮数（可点数字直接输入）" value={draft.contextTurns} onChange={(value) => patch({ contextTurns: value })} step={1} min={2} max={500} />
             </View>
-          ) : null}
+          </Collapsible>
           <View style={[styles.rowDivider, { backgroundColor: t.line }]} />
           <SettingRow
             icon="document-text-outline"
@@ -547,7 +572,7 @@ export function AgentSettingsScreen() {
             expanded={openSection === 'prompt'}
             onPress={() => toggleSection('prompt')}
           />
-          {openSection === 'prompt' ? (
+          <Collapsible open={openSection === 'prompt'}>
             <View style={[styles.panel, { backgroundColor: t.bg, borderColor: t.line }]}>
               <View style={styles.promptHead}>
                 <Text style={[styles.fieldLabel, { color: t.muted }]}>系统提示词内容</Text>
@@ -563,7 +588,7 @@ export function AgentSettingsScreen() {
                 style={{ minHeight: 170 }}
               />
             </View>
-          ) : null}
+          </Collapsible>
         </View>
 
         {/* 工具与权限 */}
@@ -576,7 +601,7 @@ export function AgentSettingsScreen() {
             expanded={openSection === 'permission'}
             onPress={() => toggleSection('permission')}
           />
-          {openSection === 'permission' ? (
+          <Collapsible open={openSection === 'permission'}>
             <View style={[styles.panel, { backgroundColor: t.bg, borderColor: t.line }]}>
               {([
                 { key: 'manual' as const, icon: 'hand-left-outline' as const, title: '手动审批', desc: '重要操作由你确认，每次工具调用都会先询问', tint: t.text },
@@ -641,7 +666,7 @@ export function AgentSettingsScreen() {
                 </View>
               ) : null}
             </View>
-          ) : null}
+          </Collapsible>
           <View style={[styles.rowDivider, { backgroundColor: t.line }]} />
           <SettingRow
             icon="terminal-outline"
@@ -650,7 +675,7 @@ export function AgentSettingsScreen() {
             expanded={openSection === 'terminal'}
             onPress={() => toggleSection('terminal')}
           />
-          {openSection === 'terminal' ? (
+          <Collapsible open={openSection === 'terminal'}>
             <View style={[styles.panel, { backgroundColor: t.bg, borderColor: t.line }]}>
               <Text style={[styles.desc, { color: t.muted }]}>
                 Agent 调 system_shell 默认自动：内置 /system/bin/sh 优先，遇到 python / git / bash 等内置没有的命令会自动改试 Termux（首次自动弹系统权限申请）；也可以在对话的「模型配置 → 终端」里强制切 自动 / 内置 / Termux，失败会给出原因与回退结果。
@@ -659,7 +684,7 @@ export function AgentSettingsScreen() {
                 <Text style={{ color: t.accent, fontSize: 12.5, fontWeight: '700' }}>打开本地终端</Text>
               </Press>
             </View>
-          ) : null}
+          </Collapsible>
         </View>
 
         {/* 后台与存储 */}
@@ -672,7 +697,7 @@ export function AgentSettingsScreen() {
             expanded={openSection === 'keep'}
             onPress={() => toggleSection('keep')}
           />
-          {openSection === 'keep' ? (
+          <Collapsible open={openSection === 'keep'}>
             <View style={[styles.panel, { backgroundColor: t.bg, borderColor: t.line }]}>
               <Text style={[styles.desc, { color: t.muted }]}>
                 Agent 每完成一步都会把对话和步骤写进本机存储，被系统回收后重新打开能接着看，并可直接重试中断的那一步。想让后台跑得更稳，建议完成下面两件事：
@@ -702,7 +727,7 @@ export function AgentSettingsScreen() {
                 </Press>
               </View>
             </View>
-          ) : null}
+          </Collapsible>
           <View style={[styles.rowDivider, { backgroundColor: t.line }]} />
           <SettingRow
             icon="folder-open-outline"
@@ -711,7 +736,7 @@ export function AgentSettingsScreen() {
             expanded={openSection === 'sandbox'}
             onPress={() => toggleSection('sandbox')}
           />
-          {openSection === 'sandbox' ? (
+          <Collapsible open={openSection === 'sandbox'}>
             <View style={[styles.panel, { backgroundColor: t.bg, borderColor: t.line }]}>
               <Press onPress={() => navigation.navigate('LocalTerminal')} hitSlop={4} style={{ marginBottom: 10 }}>
                 <View style={styles.entryRow}>
@@ -732,7 +757,7 @@ export function AgentSettingsScreen() {
                 所有文件工具都会拦截 ../、绝对路径和跨出工作空间的访问；同级的 Source Code 只能通过「转发工具」只读查看，不能写入或删除。
               </Text>
             </View>
-          ) : null}
+          </Collapsible>
         </View>
 
         {/* 其他入口（独立卡片，和 WorkBuddy 我的页尾部按钮一致） */}
@@ -754,6 +779,7 @@ export function AgentSettingsScreen() {
           <Text style={[styles.saveBigText, { color: t.text }]}>{saving ? '保存中…' : dirty ? '保存修改' : '保存配置'}</Text>
         </Press>
         <Text style={[styles.footHint, { color: t.faint }]}>修改模型、审批或提示词后记得保存才会生效 · API Key 只保存在本机</Text>
+        </FadeIn>
       </ScrollView>
       {dirty && keyboardHeight === 0 ? (
         <View style={[styles.unsavedBar, { backgroundColor: t.card, borderTopColor: t.line, paddingBottom: Math.max(insets.bottom, 10) }]}>
@@ -765,6 +791,42 @@ export function AgentSettingsScreen() {
         </View>
       ) : null}
     </View>
+  );
+}
+
+/** 折叠展开：高度 + 透明度过渡（内容保持挂载，展开前先量高） */
+function Collapsible({ open, children }: { open: boolean; children: React.ReactNode }) {
+  const [height, setHeight] = useState(0);
+  const anim = useRef(new Animated.Value(open ? 1 : 0)).current;
+
+  useEffect(() => {
+    Animated.timing(anim, {
+      toValue: open ? 1 : 0,
+      duration: 250,
+      easing: Easing.out(Easing.cubic),
+      useNativeDriver: false,
+    }).start();
+  }, [open, anim]);
+
+  return (
+    <Animated.View
+      pointerEvents={open ? 'auto' : 'none'}
+      style={{
+        height: anim.interpolate({ inputRange: [0, 1], outputRange: [0, height] }),
+        opacity: anim,
+        overflow: 'hidden',
+      }}
+    >
+      <View
+        style={{ position: 'absolute', left: 0, right: 0, top: 0 }}
+        onLayout={(e) => {
+          const next = Math.round(e.nativeEvent.layout.height);
+          if (next && Math.abs(next - height) > 0.5) setHeight(next);
+        }}
+      >
+        {children}
+      </View>
+    </Animated.View>
   );
 }
 

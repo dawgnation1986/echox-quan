@@ -23,6 +23,7 @@
       },
       "permissions": [
         "INTERNET",
+        "RECORD_AUDIO",
         "VIBRATE",
         "POST_NOTIFICATIONS",
         "ACCESS_COARSE_LOCATION",
@@ -72,6 +73,13 @@
         }
       ],
       "expo-audio",
+      [
+        "expo-speech-recognition",
+        {
+          "microphonePermission": "允许 Echox 使用麦克风进行语音输入。",
+          "speechRecognitionPermission": "允许 Echox 使用语音识别，将语音转成文字。"
+        }
+      ],
       "expo-asset",
       "./plugins/with-packaging-fix"
     ],

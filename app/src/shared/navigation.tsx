@@ -268,6 +268,7 @@ function Tabs() {
       screenOptions={{
         headerShown: false,
         lazy: false,
+        animation: 'fade',
         sceneStyle: { backgroundColor: t.bg },
       }}
     >

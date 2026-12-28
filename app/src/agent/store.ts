@@ -1,7 +1,7 @@
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { useEffect, useState } from 'react';
 
-import { DEFAULT_MODEL_CONFIG, DEFAULT_SYSTEM_PROMPT, ModelConfig, AgentMessage } from './types';
+import { DEFAULT_MODEL_CONFIG, DEFAULT_SYSTEM_PROMPT, ModelConfig, AgentMessage, SavedModel } from './types';
 
 const MODEL_KEY = 'echox:agent:model:v1';
 const WORKSPACE_KEY = 'echox:agent:workspace:v1';
@@ -125,7 +125,15 @@ export async function saveMessages(workspace: string, messages: AgentMessage[]):
 }
 
 
-export type AgentThread = { id: string; title: string; updatedAt: number; pinned?: boolean; messages: AgentMessage[] };
+export type AgentThread = {
+  id: string;
+  title: string;
+  updatedAt: number;
+  pinned?: boolean;
+  /** 推荐问题是否已被关闭（一个对话只出现一次，关掉或发过消息后不再出现） */
+  suggestDismissed?: boolean;
+  messages: AgentMessage[];
+};
 export type ThreadsState = { activeId: string; threads: AgentThread[] };
 
 const THREADS_PREFIX = 'echox:agent:threads:v1:';
@@ -143,6 +151,111 @@ function sanitizeThread(thread: AgentThread): AgentThread {
     steps: msg.steps?.map((step) => (step.status === 'running' ? { ...step, status: 'error' as const, result: '运行被中断' } : step)),
   }));
   return { ...thread, messages };
+}
+
+/* ------------------------------------------------------------------ 已配置模型清单 */
+
+const MODELS_KEY = 'echox:agent:models:v1';
+
+export function savedModelId(provider: string, model: string): string {
+  return `${provider}|${model}`;
+}
+
+export function savedModelFromConfig(config: ModelConfig): SavedModel {
+  return {
+    id: savedModelId(config.provider, config.model),
+    provider: config.provider,
+    baseUrl: config.baseUrl,
+    apiKey: config.apiKey,
+    model: config.model,
+    addedAt: Date.now(),
+  };
+}
+
+export function upsertSavedModel(list: SavedModel[], entry: SavedModel): SavedModel[] {
+  const rest = list.filter((item) => item.id !== entry.id);
+  return [entry, ...rest];
+}
+
+const modelListeners = new Set<() => void>();
+
+export async function loadSavedModels(): Promise<SavedModel[]> {
+  try {
+    const raw = await AsyncStorage.getItem(MODELS_KEY);
+    if (raw !== null) {
+      const parsed = JSON.parse(raw);
+      if (Array.isArray(parsed)) {
+        return parsed
+          .filter((item: any) => item && typeof item.provider === 'string' && typeof item.model === 'string')
+          .map((item: any) => ({
+            id: savedModelId(String(item.provider), String(item.model)),
+            provider: String(item.provider),
+            baseUrl: String(item.baseUrl || ''),
+            apiKey: String(item.apiKey || ''),
+            model: String(item.model),
+            label: item.label ? String(item.label) : undefined,
+            addedAt: Number(item.addedAt) || Date.now(),
+          }))
+          .filter((item: SavedModel) => !!item.baseUrl.trim() && !!item.apiKey.trim());
+      }
+    }
+  } catch {
+    // 解析失败走迁移
+  }
+  // 首次升级：把已经配置好的当前模型迁进已配置清单
+  const config = await loadModelConfig();
+  if (modelReady(config)) {
+    const migrated = [savedModelFromConfig(config)];
+    try {
+      await AsyncStorage.setItem(MODELS_KEY, JSON.stringify(migrated));
+    } catch {
+      // 忽略
+    }
+    return migrated;
+  }
+  try {
+    await AsyncStorage.setItem(MODELS_KEY, JSON.stringify([]));
+  } catch {
+    // 忽略
+  }
+  return [];
+}
+
+export async function saveSavedModels(list: SavedModel[]): Promise<void> {
+  try {
+    await AsyncStorage.setItem(MODELS_KEY, JSON.stringify(list));
+    modelListeners.forEach((listener) => listener());
+  } catch {
+    // 忽略
+  }
+}
+
+export function useSavedModels(): [SavedModel[], (next: SavedModel[]) => Promise<void>, boolean] {
+  const [models, setModels] = useState<SavedModel[]>([]);
+  const [loaded, setLoaded] = useState(false);
+  useEffect(() => {
+    let alive = true;
+    loadSavedModels().then((next) => {
+      if (!alive) return;
+      setModels(next);
+      setLoaded(true);
+    });
+    const listener = () => {
+      loadSavedModels().then((next) => {
+        if (alive) setModels(next);
+      });
+    };
+    modelListeners.add(listener);
+    return () => {
+      alive = false;
+      modelListeners.delete(listener);
+    };
+  }, []);
+  const save = async (next: SavedModel[]) => {
+    setModels(next);
+    await saveSavedModels(next);
+  };
+  return [models, save, loaded];
 }
 
 export function newThread(): AgentThread {
@@ -166,6 +279,7 @@ export async function loadThreads(workspace: string): Promise<ThreadsState> {
           title: String(item.title || '新对话'),
           updatedAt: Number(item.updatedAt) || Date.now(),
           pinned: !!item.pinned,
+          suggestDismissed: !!item.suggestDismissed,
           messages: Array.isArray(item.messages) ? item.messages : [],
         }));
         const activeId = threads.some((item) => item.id === parsed.activeId) ? String(parsed.activeId) : threads[0].id;

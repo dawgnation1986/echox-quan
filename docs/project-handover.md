@@ -683,3 +683,14 @@ git -c http.proxy=http://127.0.0.1:7897 -c http.sslBackend=openssl push origin H
   - `DMScreen` / `ChatScreen` / `CustomerServiceScreen` 接入 `VoiceBubble` 与 `onSendVoice`；`Api.dmSend/sendMessage/sendServiceMessage` 增加 `voice` 参数，类型 `VoiceMessage/VoicePayload`。
 - 后台客服工作台：`ServiceController` 解析 `voice` 生成 `voice_url/voice_sec`，`service.blade.php` 与轮询 HTML 用 `<audio controls>` 播放语音。
 - 验证：`npx tsc --noEmit` 0 错；本地 curl 跑通上传/私信/群聊/客服收发；headless Chrome（fake media）走查 录音→发送→2″气泡→点播（显示当前秒）、上滑取消不产生消息、短按提示「说话时间太短」、切回键盘；`backend/web.html` 重建并上传线上，线上已执行语音字段升级 SQL。
+
+## Agent 页面二次整改 + 聊天语音修复（2026-12-28 晚）
+
+- **推荐问题一次性**：`AgentThread.suggestDismissed` 持久化；只在「全新对话（无消息）+ 已配置模型」时显示，带「可以试试」标题与关闭 ×（写入 thread 标记后本对话不再出现；发过消息同样消失）。
+- **语音输入（Agent）**：输入栏心电图形按钮从「任务运行设置」改为「语音输入」；`app/src/agent/voice.ts`（`useAgentVoiceInput`）封装 `expo-speech-recognition@3.1.3`（SDK 54 对应版本，Android SpeechRecognizer / iOS SFSpeechRecognizer / Web SpeechRecognition），事件 `result / volumechange / error / end` 驱动 `off → ready → recording → recognizing → review` 状态机；`app/src/agent/components/voice-input.tsx` 提供 `VoiceHoldBar`（[键盘][按住 说话][+]）与 `VoiceOverlay`（录音态「请说话… / 松开发送 / 取消 / 编辑」+ 实时声波；审阅态识别文本 + 取消发送 / 发送，点文字进输入框编辑）。Android/iOS 权限文案在 `app.json` 的 `expo-speech-recognition` config plugin，`android.permissions` 显式加 `RECORD_AUDIO`。
+- **任务运行设置移位**：加号附件面板顶部新增「任务运行设置」行（显示当前模型 · 权限模式），`sheet === 'task'` 支持返回上一级弹层。
+- **拍照提速**：附件弹层先 `closeSheet()`，等 240ms 弹层完全卸载后再拉起系统界面；相机分支先用 `getCameraPermissionsAsync()` 检查已授权再直接 `launchCameraAsync`，不再每次等权限请求。
+- **图片可点击查看**：待发送附件里的图片显示 56px 缩略图（右上 × 移除），已发送消息里的图片显示 96px 缩略图；点按统一打开 `app/src/agent/components/image-viewer.tsx`（全屏暗底、弹簧淡入、点图片 1x/1.8x 放大、点空白或右上关闭）。
+- **模型列表只保留已配置**：新增 `SavedModel`（`app/src/agent/types.ts`）与 `echox:agent:models:v1` 持久化（`store.ts`：`useSavedModels / loadSavedModels / saveSavedModels / upsertSavedModel / savedModelId`）；首次升级自动把当前已配置模型迁入清单，`AgentSettingsScreen` 保存时同步。选择模型弹层只展示清单（+ 当前配置若未入清单），每行可移除；新增「添加模型」三步弹层（`sheet='addModel'`）：选厂商（内置 logo + 自动填官方 Base URL）→ 填 API Key / 可改中转地址（`guessProviderByUrl` 自动识别厂商）→ `fetchRemoteModels` 拉取模型列表或手动输入（`logoForModel` 自动匹配 logo）→ 保存后才入库并切换。
+- **过渡动画**：消息气泡 `FadeIn`、推荐问题/附件 `FadeIn`、输入卡片/语音栏互相切换动画与语音栏滑入、语音全屏层淡入上滑 + 声波条动画、审阅/识别态切换 `FadeIn`、模型/添加模型步骤 `FadeIn`、设置页分组折叠 `Collapsible`（高度 + 透明度 250ms）与页面 `FadeIn`、底部 Tab 切换 `animation: 'fade'`、图片查看器弹入。
+- **聊天语音长按修复**（`MessageComposer`）：录音按住条 PanResponder 改为捕获阶段接管（`onStartShouldSetPanResponderCapture/onMoveShouldSetPanResponderCapture`），按下立即进入「准备中」并显示浮层，麦克风权限缓存（`ensureMicPermission`，进入语音模式时预请求），录音前仅 iOS 设置 `allowsRecording`，Android 直接 prepare，减少按住到出状态之间的异步等待。

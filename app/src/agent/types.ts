@@ -53,6 +53,19 @@ export type AgentChange = { path: string; action: '新增' | '修改' | '删除'
 
 export type AgentAttachment = { name: string; path: string; kind: 'image' | 'file'; mime?: string };
 
+/** 已配置好的模型（只有完整填了地址/Key/模型的才会进入模型选择列表） */
+export type SavedModel = {
+  /** `${provider}|${model}`（同一厂商同一模型只保留一条） */
+  id: string;
+  provider: string;
+  baseUrl: string;
+  apiKey: string;
+  model: string;
+  /** 面板展示名（可选） */
+  label?: string;
+  addedAt: number;
+};
+
 export type AgentMessage = {
   id: string;
   role: 'user' | 'assistant';

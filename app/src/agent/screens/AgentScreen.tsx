@@ -14,6 +14,7 @@ import {
   Dimensions,
   Easing,
   Image,
+  Keyboard,
   Modal,
   Platform,
   Pressable,
@@ -35,7 +36,7 @@ import { useKeyboardHeight } from '../../shared/lib/useKeyboardHeight';
 import { useAuth } from '../../shared/lib/auth';
 import { useTheme } from '../../shared/theme/theme-mode';
 import { colors } from '../../shared/theme/theme';
-import { AgentAttachment, AgentMessage, AgentStep, PermissionMode, PROVIDERS, ReasoningEffort, SkillInfo, TerminalBackend } from '../types';
+import { AgentAttachment, AgentMessage, AgentStep, PermissionMode, PROVIDERS, ReasoningEffort, SavedModel, SkillInfo, TerminalBackend } from '../types';
 import {
   AgentThread,
   loadThreads,
@@ -43,19 +44,25 @@ import {
   loadWorkspaceName,
   modelReady,
   newThread,
+  savedModelId,
   saveThreads,
   saveWorkspaceIcons,
   saveWorkspaceName,
   threadTitleFrom,
+  upsertSavedModel,
   useModelConfig,
+  useSavedModels,
   WORKSPACE_ICONS,
 } from '../store';
-import { createWorkspace, deleteWorkspace, listWorkspaces, listWorkspaceDir, listWorkspaceTree, readWorkspaceFile, sanitizeWorkspaceName, workspaceRelPath } from '../fs';
+import { createWorkspace, deleteWorkspace, listWorkspaces, listWorkspaceDir, listWorkspaceTree, readWorkspaceFile, sanitizeWorkspaceName, workspaceRelPath, workspaceFileUri } from '../fs';
 import { runAgent } from '../runner';
 import { notifyAgentFinished } from '../keepalive';
-import { chatCompletion, resolveModelCapabilities } from '../model';
+import { chatCompletion, fetchRemoteModels, RemoteModel, resolveModelCapabilities } from '../model';
+import { ImageViewer, PreviewImage } from '../components/image-viewer';
+import { VoiceHoldBar, VoiceOverlay } from '../components/voice-input';
+import { useAgentVoiceInput } from '../voice';
 import { BUILTIN_SKILLS, listInstalledSkills, skillDisplayName } from '../skills';
-import { logoForModel, MODEL_PRESETS } from '../modelCatalog';
+import { logoForModel } from '../modelCatalog';
 import { estimateTokens, formatTokens } from '../tokens';
 
 type Nav = NativeStackNavigationProp<RootStackParamList>;
@@ -81,7 +88,7 @@ const TERMINAL_OPTIONS = [
   { key: 'termux' as const, label: 'Termux', desc: '强制走 Termux bash（完整 Linux）；失败会说明原因并回退内置 sh' },
 ];
 
-type SheetKind = '' | 'attach' | 'task' | 'workspace' | 'wsIcon' | 'history' | 'model' | 'modelConfig' | 'permission' | 'effort' | 'memory' | 'terminal';
+type SheetKind = '' | 'attach' | 'task' | 'workspace' | 'wsIcon' | 'history' | 'model' | 'addModel' | 'modelConfig' | 'permission' | 'effort' | 'memory' | 'terminal';
 
 type MenuState = { kind: 'message' | 'thread'; id: string; x: number; y: number };
 
@@ -100,6 +107,30 @@ function nowId(prefix: string): string {
 
 function providerLabel(key: string): string {
   return PROVIDERS.find((item) => item.key === key)?.label || key || '自定义';
+}
+
+/** 根据接口地址识别厂商（用于添加模型时改 Base URL 后自动换厂商与 logo） */
+function guessProviderByUrl(url: string): string {
+  const lower = String(url || '').toLowerCase();
+  if (!lower.trim()) return '';
+  const rules: [RegExp, string][] = [
+    [/deepseek/, 'deepseek'],
+    [/dashscope|aliyuncs/, 'qwen'],
+    [/bigmodel|zhipu|z\.ai/, 'zhipu'],
+    [/moonshot/, 'moonshot'],
+    [/api\.openai\.com/, 'openai'],
+    [/openrouter/, 'openrouter'],
+    [/generativelanguage|googleapis/, 'gemini'],
+    [/siliconflow/, 'siliconflow'],
+    [/api\.groq\.com/, 'groq'],
+    [/anthropic/, 'anthropic'],
+    [/api\.x\.ai/, 'xai'],
+    [/11434|ollama/, 'ollama'],
+  ];
+  for (const [re, key] of rules) {
+    if (re.test(lower)) return key;
+  }
+  return '';
 }
 
 export function AgentScreen() {
@@ -160,6 +191,19 @@ function AgentWorkbench() {
   const [renameText, setRenameText] = useState('');
   const [wsIcons, setWsIcons] = useState<Record<string, string>>({});
   const [iconTarget, setIconTarget] = useState('');
+  const [preview, setPreview] = useState<PreviewImage | null>(null);
+  const [savedModels, saveSavedModels] = useSavedModels();
+  const [addStep, setAddStep] = useState<'provider' | 'config' | 'models'>('provider');
+  const [addProvider, setAddProvider] = useState('deepseek');
+  const [addBaseUrl, setAddBaseUrl] = useState('');
+  const [addKey, setAddKey] = useState('');
+  const [addModelName, setAddModelName] = useState('');
+  const [addModels, setAddModels] = useState<RemoteModel[]>([]);
+  const [addFilter, setAddFilter] = useState('');
+  const [addLoading, setAddLoading] = useState(false);
+  const [addError, setAddError] = useState('');
+  const [addSaving, setAddSaving] = useState(false);
+  const voiceBarIn = useRef(new Animated.Value(0)).current;
   const triedCapRef = useRef('');
   const inputRef = useRef<TextInput>(null);
 
@@ -380,25 +424,44 @@ function AgentWorkbench() {
     return null;
   }, [messages]);
 
+  // 模型选择列表只展示「已经配置完成」的模型（保存在本机的已配置清单）
   const modelOptions = useMemo(() => {
-    const list = MODEL_PRESETS.slice();
-    if (config.model && !list.some((item) => item.provider === config.provider && item.model === config.model)) {
-      list.unshift({ provider: config.provider, model: config.model });
-    }
-    const keys = config.providerKeys || {};
-    return list.map((item) => {
-      const isCurrent = item.provider === config.provider;
-      const key = isCurrent ? config.apiKey : keys[item.provider] || '';
-      return {
-        ...item,
-        active: isCurrent && item.model === config.model,
-        hasKey: !!key.trim(),
+    const list = savedModels
+      .filter((item) => item.apiKey.trim() && item.baseUrl.trim() && item.model.trim())
+      .map((item) => ({
+        id: item.id,
+        provider: item.provider,
+        baseUrl: item.baseUrl,
+        apiKey: item.apiKey,
+        model: item.model,
+        label: item.label,
+        active: item.provider === config.provider && item.model === config.model,
         providerName: providerLabel(item.provider),
         logo: logoForModel(item.provider, item.model),
         title: item.label || item.model,
-      };
-    });
-  }, [config.provider, config.model, config.apiKey, config.providerKeys]);
+      }));
+    if (configured && !list.some((item) => item.active)) {
+      list.unshift({
+        id: savedModelId(config.provider, config.model),
+        provider: config.provider,
+        baseUrl: config.baseUrl,
+        apiKey: config.apiKey,
+        model: config.model,
+        label: undefined,
+        active: true,
+        providerName: providerLabel(config.provider),
+        logo: logoForModel(config.provider, config.model),
+        title: config.model,
+      });
+    }
+    return list;
+  }, [savedModels, config.provider, config.model, config.apiKey, config.baseUrl, configured]);
+
+  const filteredAddModels = useMemo(() => {
+    const keyword = addFilter.trim().toLowerCase();
+    if (!keyword) return addModels;
+    return addModels.filter((item) => item.id.toLowerCase().includes(keyword));
+  }, [addModels, addFilter]);
 
   const openSheetFromDrawer = useCallback(
     (kind: SheetKind) => {
@@ -510,12 +573,23 @@ function AgentWorkbench() {
         let name = '';
         let mime = '';
         if (kind === 'camera') {
-          const perm = await ImagePicker.requestCameraPermissionsAsync();
-          if (!perm.granted) {
+          // 先查已有权限（已授权时不用再走一次系统权限请求，直接唤起相机更快）
+          let granted = false;
+          try {
+            const current = await ImagePicker.getCameraPermissionsAsync();
+            granted = !!current.granted;
+            if (!granted) {
+              const perm = await ImagePicker.requestCameraPermissionsAsync();
+              granted = !!perm.granted;
+            }
+          } catch {
+            granted = false;
+          }
+          if (!granted) {
             toast.show('需要相机权限才能拍照');
             return;
           }
-          const res = await ImagePicker.launchCameraAsync({ quality: 0.9 });
+          const res = await ImagePicker.launchCameraAsync({ mediaTypes: ['images'], quality: 0.85, exif: false });
           if (res.canceled || !res.assets?.length) return;
           const asset = res.assets[0];
           uri = asset.uri;
@@ -553,6 +627,14 @@ function AgentWorkbench() {
     },
     [toast],
   );
+
+  /** 弹层收起有 200ms 动画：先把弹层完全关掉再拉起系统相机/相册，否则安卓上要等弹层消失后才唤起相机 */
+  const pickFromAttach = (kind: 'camera' | 'image' | 'file') => {
+    closeSheet();
+    setTimeout(() => {
+      void pickAttachment(kind);
+    }, 240);
+  };
 
   const send = useCallback(
     (raw?: string) => {
@@ -601,6 +683,49 @@ function AgentWorkbench() {
     },
     [applyMessages, attachments, buildUserContext, configured, input, navigation, quote, running, startRun],
   );
+
+  // 语音输入（Agent 对话）：按住说话 → 系统语音识别 → 审阅后发送 / 编辑 / 取消
+  const voice = useAgentVoiceInput({
+    onSend: (text) => send(text),
+    onEdit: (text) => {
+      setInput((prev) => (prev.trim() ? `${prev}${text}` : text));
+      setTimeout(() => inputRef.current?.focus(), 80);
+    },
+    onError: (message) => toast.show(message),
+  });
+  const voiceOpen = voice.stage !== 'off';
+  const voiceOff = voice.stage === 'off';
+
+  // 进入语音模式时收起键盘
+  useEffect(() => {
+    if (voiceOpen) Keyboard.dismiss();
+  }, [voiceOpen]);
+
+  // 语音栏滑入动画：只在进入/退出语音模式时触发，录音→审阅阶段不重播（避免按住的手指丢失）
+  useEffect(() => {
+    Animated.timing(voiceBarIn, {
+      toValue: voiceOff ? 0 : 1,
+      duration: 200,
+      easing: Easing.out(Easing.cubic),
+      useNativeDriver: true,
+    }).start();
+  }, [voiceOff, voiceBarIn]);
+
+  // Web 端兜底：识别层出现后松开鼠标也能结束录音
+  useEffect(() => {
+    if (Platform.OS !== 'web' || voice.stage !== 'recording') return;
+    const finish = () => voice.release();
+    const w = globalThis as any;
+    w.addEventListener?.('pointerup', finish);
+    w.addEventListener?.('mouseup', finish);
+    w.addEventListener?.('touchend', finish);
+    return () => {
+      w.removeEventListener?.('pointerup', finish);
+      w.removeEventListener?.('mouseup', finish);
+      w.removeEventListener?.('touchend', finish);
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [voice.stage]);
 
   const stop = () => {
     if (approvalResolveRef.current) answerApproval(false);
@@ -895,34 +1020,154 @@ function AgentWorkbench() {
     }
   };
 
-  const selectModelPreset = (provider: string, model: string) => {
-    const curKey = (config.apiKey || '').trim();
-    const keys = { ...(config.providerKeys || {}) };
-    if (curKey) keys[config.provider] = curKey;
-    const sameProvider = provider === config.provider;
-    const nextKey = sameProvider ? config.apiKey : keys[provider] || '';
-    const preset = PROVIDERS.find((item) => item.key === provider);
-    const baseUrl = sameProvider ? config.baseUrl : (preset?.baseUrl || config.baseUrl);
-    const changed = !sameProvider || model !== config.model;
+  const selectSavedModel = (item: { provider: string; baseUrl: string; apiKey: string; model: string; label?: string }) => {
+    const changed = item.provider !== config.provider || item.model !== config.model || item.baseUrl !== config.baseUrl;
     if (!changed) {
       closeSheet();
       return;
     }
+    const providerKeys = { ...(config.providerKeys || {}), [item.provider]: item.apiKey };
     saveConfig({
       ...config,
-      provider,
-      baseUrl,
-      model,
-      apiKey: nextKey,
-      providerKeys: keys,
+      provider: item.provider,
+      baseUrl: item.baseUrl,
+      apiKey: item.apiKey,
+      model: item.model,
+      providerKeys,
       capabilities: undefined,
     })
       .then(() => {
         closeSheet();
-        if (nextKey.trim()) toast.show(`已切换到 ${model}`);
-        else toast.show(`已切换到 ${model}，请先填写该服务商的 API Key`);
+        toast.show(`已切换到 ${item.label || item.model}`);
       })
       .catch(() => undefined);
+  };
+
+  const removeSavedModel = (item: { id: string; provider: string; baseUrl: string; apiKey: string; model: string; active?: boolean }) => {
+    const next = savedModels.filter((m) => m.id !== item.id);
+    saveSavedModels(next)
+      .then(() => {
+        if (!item.active) {
+          toast.show('已移除该模型');
+          return;
+        }
+        const fallback = next[0];
+        if (fallback) {
+          return saveConfig({
+            ...config,
+            provider: fallback.provider,
+            baseUrl: fallback.baseUrl,
+            apiKey: fallback.apiKey,
+            model: fallback.model,
+            providerKeys: { ...(config.providerKeys || {}), [fallback.provider]: fallback.apiKey },
+            capabilities: undefined,
+          }).then(() => toast.show(`已移除，并切换到 ${fallback.model}`));
+        }
+        toast.show('已移除；当前配置保留，可继续添加模型');
+        return undefined;
+      })
+      .catch(() => undefined);
+  };
+
+  const openAddModel = () => {
+    const first = PROVIDERS.find((item) => item.key === 'deepseek') || PROVIDERS[0];
+    setAddStep('provider');
+    setAddProvider(first.key);
+    setAddBaseUrl(first.baseUrl);
+    setAddModelName(first.model);
+    setAddKey('');
+    setAddModels([]);
+    setAddFilter('');
+    setAddError('');
+    openSheet('addModel');
+  };
+
+  const chooseAddProvider = (key: string) => {
+    const provider = PROVIDERS.find((item) => item.key === key) || PROVIDERS[PROVIDERS.length - 1];
+    setAddProvider(provider.key);
+    setAddBaseUrl(provider.baseUrl);
+    setAddModelName(provider.model);
+    setAddModels([]);
+    setAddFilter('');
+    setAddError('');
+    setAddStep('config');
+  };
+
+  const loadAddModels = async () => {
+    const baseUrl = addBaseUrl.trim();
+    const apiKey = addKey.trim();
+    setAddError('');
+    if (!baseUrl) {
+      setAddError('请填写接口地址 Base URL');
+      return;
+    }
+    if (!apiKey) {
+      setAddError('请填写 API Key');
+      return;
+    }
+    setAddLoading(true);
+    try {
+      const list = await fetchRemoteModels(baseUrl, apiKey);
+      const sorted = list.slice().sort((a, b) => a.id.localeCompare(b.id));
+      setAddModels(sorted);
+      setAddFilter('');
+      if (sorted.length) {
+        setAddStep('models');
+      } else {
+        setAddError('接口返回空模型列表，可在下面手动填写模型名称');
+      }
+    } catch (err: any) {
+      setAddError(err?.message || '获取模型列表失败，请检查接口地址与 API Key');
+    } finally {
+      setAddLoading(false);
+    }
+  };
+
+  const saveAddedModel = async (modelId: string) => {
+    const model = String(modelId || '').trim();
+    const baseUrl = addBaseUrl.trim();
+    const apiKey = addKey.trim();
+    const provider = addProvider || 'custom';
+    if (!model) {
+      setAddError('请先选择或填写模型名称');
+      return;
+    }
+    if (!baseUrl) {
+      setAddError('请填写接口地址 Base URL');
+      return;
+    }
+    if (!apiKey) {
+      setAddError('请填写 API Key');
+      return;
+    }
+    if (addSaving) return;
+    setAddSaving(true);
+    try {
+      const entry: SavedModel = {
+        id: savedModelId(provider, model),
+        provider,
+        baseUrl,
+        apiKey,
+        model,
+        addedAt: Date.now(),
+      };
+      await saveSavedModels(upsertSavedModel(savedModels, entry));
+      await saveConfig({
+        ...config,
+        provider,
+        baseUrl,
+        apiKey,
+        model,
+        providerKeys: { ...(config.providerKeys || {}), [provider]: apiKey },
+        capabilities: undefined,
+      });
+      closeSheet();
+      toast.show(`已添加并切换到 ${model}`);
+    } catch (err: any) {
+      toast.show(err?.message || '保存模型失败');
+    } finally {
+      setAddSaving(false);
+    }
   };
 
   const editInterjection = (item: AgentMessage) => {
@@ -1118,9 +1363,28 @@ function AgentWorkbench() {
   const activeThread = threads.find((item) => item.id === activeId);
   const headTitle = activeThread && activeThread.title && activeThread.title !== '新对话' ? activeThread.title : '新对话';
   const canSend = !!input.trim() || attachments.length > 0;
+  // 推荐问题只在「全新对话」里出现一次，可点 × 关闭；发过消息或关掉后不再出现
   const showSuggestions =
-    ready && !running && !input.trim() && !attachments.length && !menuVisible && !sheetOpen && !drawerOpen && !approvalReq;
+    ready &&
+    configured &&
+    messages.length === 0 &&
+    !activeThread?.suggestDismissed &&
+    !running &&
+    !input.trim() &&
+    !attachments.length &&
+    !menuVisible &&
+    !sheetOpen &&
+    !drawerOpen &&
+    !approvalReq &&
+    voiceOff;
   const suggestionList = SUGGESTIONS.slice(0, 3);
+  const dismissSuggestions = () => {
+    const tid = activeIdRef.current;
+    const nextThreads = threadsRef.current.map((item) => (item.id === tid ? { ...item, suggestDismissed: true } : item));
+    threadsRef.current = nextThreads;
+    setThreads(nextThreads);
+    saveThreads(workspaceRef.current, { activeId: tid, threads: nextThreads }).catch(() => undefined);
+  };
 
   if (storageState !== 'ready') {
     return (
@@ -1221,41 +1485,62 @@ function AgentWorkbench() {
         ) : (
           messages.map((item) =>
             item.role === 'user' ? (
-              <Press
-                key={item.id}
-                onLongPress={(e) => openMessageMenu(item, e)}
-                delayLongPress={340}
-                hitSlop={0}
-                style={styles.userRow}
-              >
-                <View style={[styles.userBubble, { backgroundColor: t.sunken }]}>
-                  {item.attachments?.length ? (
-                    <View style={styles.userAtts}>
-                      {item.attachments.map((att) => (
-                        <View key={att.path} style={[styles.userAttChip, { backgroundColor: t.bg, borderColor: t.line }]}>
-                          <Ionicons name={att.kind === 'image' ? 'image-outline' : 'document-outline'} size={12} color={t.accent} />
-                          <Text style={[styles.attName, { color: t.muted }]} numberOfLines={1}>{att.name}</Text>
-                        </View>
-                      ))}
-                    </View>
-                  ) : null}
-                  <Text style={[styles.userText, { color: t.text }]} selectable>
-                    {item.content}
-                  </Text>
-                </View>
-              </Press>
+              <FadeIn key={item.id}>
+                <Press
+                  onLongPress={(e) => openMessageMenu(item, e)}
+                  delayLongPress={340}
+                  hitSlop={0}
+                  style={styles.userRow}
+                >
+                  <View style={[styles.userBubble, { backgroundColor: t.sunken }]}>
+                    {item.attachments?.length ? (
+                      <View style={styles.userAtts}>
+                        {item.attachments.map((att) => {
+                          const uri = att.kind === 'image' ? workspaceFileUri(workspace, att.path) : null;
+                          if (att.kind === 'image' && uri) {
+                            return (
+                              <Press
+                                key={att.path}
+                                onPress={() => setPreview({ uri, title: att.name })}
+                                hitSlop={3}
+                                style={[styles.userAttThumb, { backgroundColor: t.bg, borderColor: t.line }]}
+                              >
+                                <Image source={{ uri }} style={styles.userAttThumbImg} resizeMode="cover" />
+                                <View style={styles.userAttThumbTag}>
+                                  <Ionicons name="expand-outline" size={10} color="#ffffff" />
+                                </View>
+                              </Press>
+                            );
+                          }
+                          return (
+                            <View key={att.path} style={[styles.userAttChip, { backgroundColor: t.bg, borderColor: t.line }]}>
+                              <Ionicons name={att.kind === 'image' ? 'image-outline' : 'document-outline'} size={12} color={t.accent} />
+                              <Text style={[styles.attName, { color: t.muted }]} numberOfLines={1}>{att.name}</Text>
+                            </View>
+                          );
+                        })}
+                      </View>
+                    ) : null}
+                    <Text style={[styles.userText, { color: t.text }]} selectable>
+                      {item.content}
+                    </Text>
+                  </View>
+                </Press>
+              </FadeIn>
             ) : (
-              <Press key={item.id} onLongPress={(e) => openMessageMenu(item, e)} delayLongPress={340} hitSlop={0}>
-                <AssistantBlock
-                  message={item}
-                  running={running && lastAssistant?.id === item.id}
-                  onRetry={() => retry(item.id)}
-                  onOpenFile={(path) => navigation.navigate('AgentFile', { path })}
-                  onOpenDiff={(entry) => navigation.navigate('AgentDiff', entry)}
-                  onManualToggle={() => { autoScrollRef.current = false; }}
-                  canRetry={!running}
-                />
-              </Press>
+              <FadeIn key={item.id}>
+                <Press onLongPress={(e) => openMessageMenu(item, e)} delayLongPress={340} hitSlop={0}>
+                  <AssistantBlock
+                    message={item}
+                    running={running && lastAssistant?.id === item.id}
+                    onRetry={() => retry(item.id)}
+                    onOpenFile={(path) => navigation.navigate('AgentFile', { path })}
+                    onOpenDiff={(entry) => navigation.navigate('AgentDiff', entry)}
+                    onManualToggle={() => { autoScrollRef.current = false; }}
+                    canRetry={!running}
+                  />
+                </Press>
+              </FadeIn>
             ),
           )
         )}
@@ -1384,7 +1669,13 @@ function AgentWorkbench() {
         ) : null}
 
         {showSuggestions ? (
-          <View style={styles.suggestWrap}>
+          <FadeIn key={`suggest-${activeId}`} style={styles.suggestWrap}>
+            <View style={styles.suggestHead}>
+              <Text style={[styles.suggestHeadText, { color: t.faint }]}>可以试试</Text>
+              <Press onPress={dismissSuggestions} hitSlop={8} style={[styles.suggestClose, { backgroundColor: t.sunken }]}>
+                <Ionicons name="close" size={12} color={t.muted} />
+              </Press>
+            </View>
             {suggestionList.map((item) => (
               <Press
                 key={item}
@@ -1395,24 +1686,70 @@ function AgentWorkbench() {
                 <Text style={[styles.suggestChatText, { color: t.text }]} numberOfLines={2}>{item}</Text>
               </Press>
             ))}
-          </View>
+          </FadeIn>
         ) : null}
 
         {attachments.length ? (
-          <ScrollView horizontal showsHorizontalScrollIndicator={false} style={{ marginBottom: 8 }} contentContainerStyle={{ gap: 6 }}>
-            {attachments.map((att, idx) => (
-              <View key={att.path} style={[styles.attChip, { backgroundColor: t.card, borderColor: t.line }]}>
-                <Ionicons name={att.kind === 'image' ? 'image-outline' : 'document-outline'} size={13} color={t.accent} />
-                <Text style={[styles.attName, { color: t.text }]} numberOfLines={1}>{att.name}</Text>
-                <Press onPress={() => setAttachments((prev) => prev.filter((_, i) => i !== idx))} hitSlop={6}>
-                  <Ionicons name="close-circle" size={15} color={t.muted} />
-                </Press>
-              </View>
-            ))}
-          </ScrollView>
+          <FadeIn style={{ marginBottom: 8 }}>
+            <ScrollView
+              horizontal
+              showsHorizontalScrollIndicator={false}
+              contentContainerStyle={{ gap: 8, alignItems: 'center', paddingRight: 4, paddingTop: 4 }}
+            >
+              {attachments.map((att, idx) => {
+                const uri = workspaceFileUri(workspace, att.path);
+                if (att.kind === 'image' && uri) {
+                  return (
+                    <View key={att.path} style={styles.attThumbBox}>
+                      <Press
+                        onPress={() => setPreview({ uri, title: att.name })}
+                        hitSlop={3}
+                        style={[styles.attThumb, { borderColor: t.line, backgroundColor: t.sunken }]}
+                      >
+                        <Image source={{ uri }} style={styles.attThumbImg} resizeMode="cover" />
+                      </Press>
+                      <Press
+                        onPress={() => setAttachments((prev) => prev.filter((_, i) => i !== idx))}
+                        hitSlop={10}
+                        style={styles.attThumbX}
+                      >
+                        <Ionicons name="close" size={11} color="#ffffff" />
+                      </Press>
+                    </View>
+                  );
+                }
+                return (
+                  <View key={att.path} style={[styles.attChip, { backgroundColor: t.card, borderColor: t.line }]}>
+                    <Ionicons name={att.kind === 'image' ? 'image-outline' : 'document-outline'} size={13} color={t.accent} />
+                    <Text style={[styles.attName, { color: t.text }]} numberOfLines={1}>{att.name}</Text>
+                    <Press onPress={() => setAttachments((prev) => prev.filter((_, i) => i !== idx))} hitSlop={6}>
+                      <Ionicons name="close-circle" size={15} color={t.muted} />
+                    </Press>
+                  </View>
+                );
+              })}
+            </ScrollView>
+          </FadeIn>
         ) : null}
 
-        {/* 输入卡片：上输入、下工具行 */}
+        {/* 输入卡片 / 语音栏：互斥显示；语音栏在录音/审阅阶段保持挂载（盖在识别层下面）保证松手能结束 */}
+        {voice.stage !== 'off' ? (
+          <Animated.View
+            style={{
+              opacity: voiceBarIn,
+              transform: [{ translateY: voiceBarIn.interpolate({ inputRange: [0, 1], outputRange: [12, 0] }) }],
+            }}
+          >
+            <VoiceHoldBar
+              pressed={!voiceOff && voice.stage !== 'ready'}
+              onExit={voice.exit}
+              onPlus={() => openSheet('attach')}
+              onPressIn={voice.start}
+              onPressOut={voice.release}
+            />
+          </Animated.View>
+        ) : (
+        <FadeIn key="text-card">
         <View style={[styles.inputCard, { backgroundColor: t.card, borderColor: t.line }, t.mode === 'soft' ? t.cardShadow : null]}>
           <TextInput
             ref={inputRef}
@@ -1433,7 +1770,7 @@ function AgentWorkbench() {
           />
           {input.length > 3500 ? <Text style={[styles.charCount, { color: t.faint }]}>{input.length}/4000</Text> : null}
           <View style={styles.inputToolbar}>
-            <Press onPress={() => openSheet('task')} hitSlop={6} style={styles.toolIconBtn}>
+            <Press onPress={voice.enter} hitSlop={6} style={styles.toolIconBtn}>
               <Ionicons name="pulse-outline" size={21} color={t.text} />
             </Press>
             <Press onPress={() => openSheet('model')} hitSlop={4} style={styles.modelPill}>
@@ -1470,7 +1807,23 @@ function AgentWorkbench() {
             )}
           </View>
         </View>
+        </FadeIn>
+        )}
       </View>
+
+      {/* 语音输入全屏层：录音 / 识别中 / 审阅 */}
+      {voice.stage !== 'off' && voice.stage !== 'ready' ? (
+        <VoiceOverlay
+          stage={voice.stage}
+          text={voice.text}
+          interim={voice.interim}
+          volumeRef={voice.volumeRef}
+          onCancel={voice.cancel}
+          onEdit={voice.edit}
+          onSend={voice.send}
+          onExit={voice.exit}
+        />
+      ) : null}
 
       {/* 左侧抽屉：工作区 / 新建任务 / 任务 / 最近 / 分组 / 工具与设置 */}
       <DrawerModal visible={drawerOpen} onClose={() => setDrawerOpen(false)}>
@@ -1673,7 +2026,7 @@ function AgentWorkbench() {
           <View>
             <View style={styles.attachTiles}>
               <Press
-                onPress={() => { closeSheet(); pickAttachment('camera'); }}
+                onPress={() => pickFromAttach('camera')}
                 hitSlop={4}
                 style={[styles.attachTile, { backgroundColor: t.card, borderColor: t.line }]}
               >
@@ -1681,7 +2034,7 @@ function AgentWorkbench() {
                 <Text style={[styles.attachTileText, { color: t.text }]}>拍照</Text>
               </Press>
               <Press
-                onPress={() => { closeSheet(); pickAttachment('image'); }}
+                onPress={() => pickFromAttach('image')}
                 hitSlop={4}
                 style={[styles.attachTile, { backgroundColor: t.card, borderColor: t.line }]}
               >
@@ -1689,7 +2042,7 @@ function AgentWorkbench() {
                 <Text style={[styles.attachTileText, { color: t.text }]}>照片 / 视频</Text>
               </Press>
               <Press
-                onPress={() => { closeSheet(); pickAttachment('file'); }}
+                onPress={() => pickFromAttach('file')}
                 hitSlop={4}
                 style={[styles.attachTile, { backgroundColor: t.card, borderColor: t.line }]}
               >
@@ -1698,6 +2051,15 @@ function AgentWorkbench() {
               </Press>
             </View>
             <View style={[styles.listCard, { backgroundColor: t.card, borderColor: t.line }]}>
+              <Press onPress={() => openSheet('task')} style={styles.listRow}>
+                <Ionicons name="options-outline" size={19} color={t.text} />
+                <Text style={[styles.listRowText, { color: t.text }]}>任务运行设置</Text>
+                <Text style={[styles.listRowValue, { color: t.faint }]} numberOfLines={1}>
+                  {configured ? config.model : '未配置'} · {PERM_LABEL[permissionMode]}
+                </Text>
+                <Ionicons name="chevron-forward" size={17} color={t.faint} />
+              </Press>
+              <View style={[styles.listDivider, { backgroundColor: t.line }]} />
               <Press
                 onPress={() => { closeSheet(); navigation.navigate('AgentSkills'); }}
                 style={styles.listRow}
@@ -1737,7 +2099,7 @@ function AgentWorkbench() {
 
         {sheet === 'task' ? (
           <View>
-            <SheetHeader title="任务运行设置" onClose={closeSheet} />
+            <SheetHeader title="任务运行设置" onClose={closeSheet} onBack={sheetStack.length ? backSheet : undefined} />
             <View style={[styles.listCard, { backgroundColor: t.card, borderColor: t.line }]}>
               <SettingRow
                 label="工作空间"
@@ -1906,42 +2268,290 @@ function AgentWorkbench() {
               }
             />
             <Text style={[styles.sheetSubText, { color: t.muted }]}>
-              当前服务商：{providerLabel(config.provider)} · 选中即切换服务商与模型，API Key 按服务商分别保存在本机
+              只显示已经配置好的模型，选中后当前会话立即生效。
             </Text>
-            <View style={[styles.listCard, { backgroundColor: t.card, borderColor: t.line }]}>
-              {modelOptions.map((item, idx) => (
-                <View key={`${item.provider}/${item.model}`}>
-                  {idx > 0 ? <View style={[styles.listDivider, { backgroundColor: t.line }]} /> : null}
-                  <Press onPress={() => selectModelPreset(item.provider, item.model)} style={styles.listRow} hitSlop={3}>
-                    <View style={styles.modelIcon}>
-                      {item.logo ? (
-                        <Image source={item.logo} style={styles.modelLogo} resizeMode="contain" />
-                      ) : (
-                        <View style={[styles.modelLogoFallback, { backgroundColor: item.active ? t.accentSoft : t.bg }]}>
-                          <Ionicons name="sparkles" size={15} color={item.active ? t.accent : t.muted} />
-                        </View>
-                      )}
+            {modelOptions.length ? (
+              <FadeIn key={`models-${modelOptions.length}`}>
+                <View style={[styles.listCard, { backgroundColor: t.card, borderColor: t.line }]}>
+                  {modelOptions.map((item, idx) => (
+                    <View key={item.id}>
+                      {idx > 0 ? <View style={[styles.listDivider, { backgroundColor: t.line }]} /> : null}
+                      <View style={styles.wsRow}>
+                        <Press onPress={() => selectSavedModel(item)} style={styles.wsRowMain} hitSlop={3}>
+                          <View style={styles.modelIcon}>
+                            {item.logo ? (
+                              <Image source={item.logo} style={styles.modelLogo} resizeMode="contain" />
+                            ) : (
+                              <View style={[styles.modelLogoFallback, { backgroundColor: item.active ? t.accentSoft : t.bg }]}>
+                                <Ionicons name="sparkles" size={15} color={item.active ? t.accent : t.muted} />
+                              </View>
+                            )}
+                          </View>
+                          <View style={{ flex: 1 }}>
+                            <Text style={[styles.modelName, { color: t.text }]} numberOfLines={1}>{item.title}</Text>
+                            <Text style={[styles.modelSub, { color: t.faint }]} numberOfLines={1}>
+                              {item.providerName}{item.label ? ` · ${item.model}` : ''}
+                            </Text>
+                          </View>
+                          {item.active ? <Ionicons name="checkmark" size={20} color={colors.success} /> : null}
+                        </Press>
+                        <Press onPress={() => removeSavedModel(item)} hitSlop={6} style={styles.wsDelete}>
+                          <Ionicons name="close-circle-outline" size={18} color={t.faint} />
+                        </Press>
+                      </View>
                     </View>
-                    <View style={{ flex: 1 }}>
-                      <Text style={[styles.modelName, { color: t.text }]} numberOfLines={1}>{item.title}</Text>
-                      <Text style={[styles.modelSub, { color: item.hasKey ? t.faint : '#d97706' }]} numberOfLines={1}>
-                        {item.providerName}{item.label ? ` · ${item.model}` : ''}{item.hasKey ? '' : ' · 未配置 Key'}
-                      </Text>
-                    </View>
-                    {item.active ? <Ionicons name="checkmark" size={20} color={colors.success} /> : null}
-                  </Press>
+                  ))}
                 </View>
-              ))}
-            </View>
+              </FadeIn>
+            ) : (
+              <View style={[styles.emptyModels, { backgroundColor: t.card, borderColor: t.line }]}>
+                <Ionicons name="hardware-chip-outline" size={22} color={t.faint} />
+                <Text style={[styles.emptyModelsText, { color: t.text }]}>还没有配置完成的模型</Text>
+                <Text style={[styles.emptyModelsSub, { color: t.faint }]}>
+                  点下面的「添加模型」：选厂商 → 填 API Key → 拉取模型 → 保存后才会出现在这里
+                </Text>
+              </View>
+            )}
+            <Press onPress={openAddModel} hitSlop={4} style={[styles.addModelBtn, { backgroundColor: t.text }]}>
+              <Ionicons name="add" size={18} color="#ffffff" />
+              <Text style={styles.addModelBtnText}>添加模型</Text>
+            </Press>
             <Press
               onPress={() => { closeSheet(); navigation.navigate('AgentSettings'); }}
               hitSlop={4}
               style={[styles.moreModelsRow, { backgroundColor: t.card, borderColor: t.line }]}
             >
               <Ionicons name="options-outline" size={17} color={t.muted} />
-              <Text style={[styles.moreModelsText, { color: t.text }]}>自定义模型 / 服务商与 API Key</Text>
+              <Text style={[styles.moreModelsText, { color: t.text }]}>完整设置（上下文、审批、终端等）</Text>
               <Ionicons name="chevron-forward" size={16} color={t.faint} />
             </Press>
+          </View>
+        ) : null}
+
+        {sheet === 'addModel' ? (
+          <View>
+            <SheetHeader
+              title={addStep === 'provider' ? '添加模型 · 选择厂商' : addStep === 'config' ? '添加模型 · 配置接口' : '添加模型 · 选择模型'}
+              sub={`第 ${addStep === 'provider' ? 1 : addStep === 'config' ? 2 : 3} / 3 步 · 保存后才会出现在模型列表`}
+              onClose={closeSheet}
+              onBack={
+                addStep === 'provider'
+                  ? sheetStack.length
+                    ? backSheet
+                    : undefined
+                  : () => {
+                      setAddError('');
+                      setAddStep(addStep === 'models' ? 'config' : 'provider');
+                    }
+              }
+            />
+            <FadeIn key={addStep}>
+              {addStep === 'provider' ? (
+                <View>
+                  <Text style={[styles.sheetSubText, { color: t.muted }]}>
+                    先选厂商，接口地址会自动填好；之后按厂商和模型名自动匹配 Logo。
+                  </Text>
+                  <View style={styles.providerGrid}>
+                    {PROVIDERS.map((provider) => {
+                      const logo = logoForModel(provider.key, provider.model);
+                      const active = addProvider === provider.key;
+                      return (
+                        <Press
+                          key={provider.key}
+                          onPress={() => chooseAddProvider(provider.key)}
+                          hitSlop={3}
+                          style={[
+                            styles.providerCell,
+                            { backgroundColor: t.card, borderColor: active ? t.accent : t.line },
+                          ]}
+                        >
+                          <View style={[styles.providerCellLogo, { backgroundColor: t.bg }]}>
+                            {logo ? (
+                              <Image source={logo} style={styles.providerLogoImg} resizeMode="contain" />
+                            ) : (
+                              <Ionicons name="sparkles" size={18} color={t.accent} />
+                            )}
+                          </View>
+                          <Text style={[styles.providerCellName, { color: t.text }]} numberOfLines={1}>
+                            {provider.label}
+                          </Text>
+                          <Text style={[styles.providerCellHost, { color: t.faint }]} numberOfLines={1}>
+                            {provider.baseUrl ? provider.baseUrl.replace(/^https?:\/\//, '').split('/')[0] : '自定义接口地址'}
+                          </Text>
+                        </Press>
+                      );
+                    })}
+                  </View>
+                </View>
+              ) : null}
+
+              {addStep === 'config' ? (
+                <View>
+                  <View style={[styles.addProviderHead, { backgroundColor: t.card, borderColor: t.line }]}>
+                    <View style={[styles.providerCellLogo, { backgroundColor: t.bg }]}>
+                      {logoForModel(addProvider, addModelName) ? (
+                        <Image source={logoForModel(addProvider, addModelName)!} style={styles.providerLogoImg} resizeMode="contain" />
+                      ) : (
+                        <Ionicons name="sparkles" size={18} color={t.accent} />
+                      )}
+                    </View>
+                    <View style={{ flex: 1 }}>
+                      <Text style={[styles.modelName, { color: t.text }]}>{providerLabel(addProvider)}</Text>
+                      <Text style={[styles.modelSub, { color: t.faint }]}>接口地址已按厂商自动填好，可改成中转地址</Text>
+                    </View>
+                  </View>
+                  <View style={styles.fieldBox}>
+                    <Text style={[styles.fieldLabel, { color: t.muted }]}>Base URL</Text>
+                    <TextInput
+                      value={addBaseUrl}
+                      onChangeText={(value) => {
+                        setAddBaseUrl(value);
+                        setAddError('');
+                        const guess = guessProviderByUrl(value);
+                        if (guess) setAddProvider(guess);
+                      }}
+                      placeholder="https://api.deepseek.com/v1"
+                      placeholderTextColor={t.faint}
+                      autoCapitalize="none"
+                      autoCorrect={false}
+                      style={[styles.fieldInput, { color: t.text, backgroundColor: t.card, borderColor: t.line }]}
+                    />
+                  </View>
+                  <View style={styles.fieldBox}>
+                    <Text style={[styles.fieldLabel, { color: t.muted }]}>API Key</Text>
+                    <TextInput
+                      value={addKey}
+                      onChangeText={(value) => {
+                        setAddKey(value);
+                        setAddError('');
+                      }}
+                      placeholder="sk-..."
+                      placeholderTextColor={t.faint}
+                      autoCapitalize="none"
+                      autoCorrect={false}
+                      secureTextEntry
+                      style={[styles.fieldInput, { color: t.text, backgroundColor: t.card, borderColor: t.line }]}
+                    />
+                  </View>
+                  {addError ? <Text style={styles.addError}>{addError}</Text> : null}
+                  <Press
+                    onPress={loadAddModels}
+                    disabled={addLoading}
+                    style={[styles.primaryBtn, { backgroundColor: t.text, opacity: addLoading ? 0.7 : 1 }]}
+                  >
+                    {addLoading ? (
+                      <ActivityIndicator size="small" color="#ffffff" />
+                    ) : (
+                      <Ionicons name="cloud-download-outline" size={17} color="#ffffff" />
+                    )}
+                    <Text style={styles.primaryBtnText}>{addLoading ? '正在获取模型列表…' : '获取模型列表'}</Text>
+                  </Press>
+                  <Press
+                    onPress={() => {
+                      setAddModels([]);
+                      setAddFilter('');
+                      setAddError('');
+                      setAddStep('models');
+                    }}
+                    hitSlop={4}
+                    style={styles.textBtn}
+                  >
+                    <Text style={[styles.textBtnText, { color: t.muted }]}>跳过拉取，手动填写模型名称</Text>
+                  </Press>
+                </View>
+              ) : null}
+
+              {addStep === 'models' ? (
+                <View>
+                  {addModels.length ? (
+                    <View style={[styles.addSearchBox, { backgroundColor: t.card, borderColor: t.line }]}>
+                      <Ionicons name="search" size={15} color={t.faint} />
+                      <TextInput
+                        value={addFilter}
+                        onChangeText={setAddFilter}
+                        placeholder={`搜索模型（共 ${addModels.length} 个）`}
+                        placeholderTextColor={t.faint}
+                        autoCapitalize="none"
+                        autoCorrect={false}
+                        style={[styles.addSearchInput, { color: t.text }]}
+                      />
+                      {addFilter ? (
+                        <Press onPress={() => setAddFilter('')} hitSlop={6}>
+                          <Ionicons name="close-circle" size={16} color={t.faint} />
+                        </Press>
+                      ) : null}
+                    </View>
+                  ) : (
+                    <Text style={[styles.sheetSubText, { color: t.muted }]}>
+                      没拉到模型列表也没关系，在下面手动填模型名称，保存时同样会自动匹配 Logo。
+                    </Text>
+                  )}
+                  {addModels.length ? (
+                    filteredAddModels.length ? (
+                      <View style={[styles.listCard, { backgroundColor: t.card, borderColor: t.line }]}>
+                        {filteredAddModels.slice(0, 80).map((item, idx) => {
+                          const logo = logoForModel(addProvider, item.id);
+                          const already = savedModels.some((m) => m.id === savedModelId(addProvider, item.id));
+                          return (
+                            <View key={item.id}>
+                              {idx > 0 ? <View style={[styles.listDivider, { backgroundColor: t.line }]} /> : null}
+                              <Press onPress={() => saveAddedModel(item.id)} disabled={addSaving} style={styles.listRow} hitSlop={3}>
+                                <View style={styles.modelIcon}>
+                                  {logo ? (
+                                    <Image source={logo} style={styles.modelLogo} resizeMode="contain" />
+                                  ) : (
+                                    <View style={[styles.modelLogoFallback, { backgroundColor: t.bg }]}>
+                                      <Ionicons name="sparkles" size={15} color={t.muted} />
+                                    </View>
+                                  )}
+                                </View>
+                                <Text style={[styles.modelName, { color: t.text, flex: 1 }]} numberOfLines={1}>
+                                  {item.id}
+                                </Text>
+                                {already ? (
+                                  <Text style={[styles.modelSub, { color: colors.success }]}>已添加</Text>
+                                ) : (
+                                  <Ionicons name="add-circle-outline" size={21} color={t.accent} />
+                                )}
+                              </Press>
+                            </View>
+                          );
+                        })}
+                      </View>
+                    ) : (
+                      <Text style={[styles.emptyModelsSub, { color: t.faint, paddingVertical: 12, textAlign: 'center' }]}>
+                        没有匹配「{addFilter}」的模型
+                      </Text>
+                    )
+                  ) : null}
+                  <View style={styles.fieldBox}>
+                    <Text style={[styles.fieldLabel, { color: t.muted }]}>手动填写模型名称</Text>
+                    <View style={{ flexDirection: 'row', gap: 8 }}>
+                      <TextInput
+                        value={addModelName}
+                        onChangeText={(value) => {
+                          setAddModelName(value);
+                          setAddError('');
+                        }}
+                        placeholder="例如 deepseek-chat"
+                        placeholderTextColor={t.faint}
+                        autoCapitalize="none"
+                        autoCorrect={false}
+                        style={[styles.fieldInput, { flex: 1, color: t.text, backgroundColor: t.card, borderColor: t.line }]}
+                      />
+                      <Press
+                        onPress={() => saveAddedModel(addModelName)}
+                        disabled={addSaving}
+                        style={[styles.addSmallBtn, { backgroundColor: t.accent }]}
+                      >
+                        <Text style={styles.addSmallBtnText}>{addSaving ? '保存中…' : '添加'}</Text>
+                      </Press>
+                    </View>
+                  </View>
+                  {addError ? <Text style={styles.addError}>{addError}</Text> : null}
+                </View>
+              ) : null}
+            </FadeIn>
           </View>
         ) : null}
 
@@ -2185,6 +2795,9 @@ function AgentWorkbench() {
           onSave={confirmRenameThread}
         />
       ) : null}
+
+      {/* 图片全屏预览：待发送附件与已发送消息里的图片共用 */}
+      <ImageViewer image={preview} onClose={() => setPreview(null)} />
     </View>
   );
 }
@@ -2769,7 +3382,20 @@ const styles = StyleSheet.create({
     paddingVertical: 10,
   },
   userText: { fontSize: 15, lineHeight: 22 },
-  userAtts: { gap: 5, marginBottom: 6 },
+  userAtts: { flexDirection: 'row', flexWrap: 'wrap', gap: 6, marginBottom: 6 },
+  userAttThumb: { width: 96, height: 96, borderRadius: 12, overflow: 'hidden', borderWidth: StyleSheet.hairlineWidth },
+  userAttThumbImg: { width: '100%', height: '100%' },
+  userAttThumbTag: {
+    position: 'absolute',
+    right: 5,
+    bottom: 5,
+    width: 19,
+    height: 19,
+    borderRadius: 10,
+    alignItems: 'center',
+    justifyContent: 'center',
+    backgroundColor: 'rgba(15,23,42,0.55)',
+  },
   userAttChip: { flexDirection: 'row', alignItems: 'center', gap: 4, paddingHorizontal: 8, paddingVertical: 4, borderRadius: 999, borderWidth: StyleSheet.hairlineWidth, alignSelf: 'flex-start' },
 
   assistantBlock: { marginBottom: 20, gap: 8 },
@@ -2840,18 +3466,36 @@ const styles = StyleSheet.create({
   pickerMeta: { flex: 1, fontSize: 10.5, textAlign: 'right' },
   pickerEmpty: { fontSize: 11.5, paddingVertical: 12, paddingHorizontal: 4 },
 
-  suggestWrap: { marginBottom: 8, gap: 7, alignItems: 'flex-start' },
+  suggestWrap: { marginBottom: 8, gap: 7, alignItems: 'stretch' },
+  suggestHead: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', paddingHorizontal: 6 },
+  suggestHeadText: { fontSize: 11, fontWeight: '700', letterSpacing: 0.3 },
+  suggestClose: { width: 22, height: 22, borderRadius: 11, alignItems: 'center', justifyContent: 'center' },
   suggestChatChip: {
     borderRadius: 16,
     borderWidth: StyleSheet.hairlineWidth,
     paddingHorizontal: 14,
     paddingVertical: 10,
     maxWidth: '100%',
+    alignSelf: 'flex-start',
   },
   suggestChatText: { fontSize: 13.5, lineHeight: 19 },
 
   attChip: { flexDirection: 'row', alignItems: 'center', gap: 5, maxWidth: 220, paddingHorizontal: 10, paddingVertical: 6, borderRadius: 999, borderWidth: StyleSheet.hairlineWidth },
   attName: { fontSize: 11.5, fontWeight: '600', maxWidth: 150 },
+  attThumbBox: { width: 58, height: 58 },
+  attThumb: { width: 58, height: 58, borderRadius: 14, overflow: 'hidden', borderWidth: StyleSheet.hairlineWidth },
+  attThumbImg: { width: '100%', height: '100%' },
+  attThumbX: {
+    position: 'absolute',
+    top: -5,
+    right: -5,
+    width: 19,
+    height: 19,
+    borderRadius: 10,
+    alignItems: 'center',
+    justifyContent: 'center',
+    backgroundColor: 'rgba(15,23,42,0.78)',
+  },
 
   inputCard: {
     borderRadius: 24,
@@ -2922,6 +3566,85 @@ const styles = StyleSheet.create({
   },
   attachTileText: { fontSize: 12.5, fontWeight: '600' },
 
+  emptyModels: {
+    alignItems: 'center',
+    gap: 6,
+    paddingVertical: 22,
+    paddingHorizontal: 22,
+    borderRadius: 18,
+    borderWidth: StyleSheet.hairlineWidth,
+  },
+  emptyModelsText: { fontSize: 14, fontWeight: '700', marginTop: 2 },
+  emptyModelsSub: { fontSize: 11.5, lineHeight: 17, textAlign: 'center' },
+  addModelBtn: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 6,
+    marginTop: 12,
+    height: 48,
+    borderRadius: 16,
+  },
+  addModelBtnText: { color: '#ffffff', fontSize: 14.5, fontWeight: '800' },
+  addSmallBtn: { height: 44, paddingHorizontal: 16, borderRadius: 14, alignItems: 'center', justifyContent: 'center' },
+  addSmallBtnText: { color: '#ffffff', fontSize: 13.5, fontWeight: '700' },
+  providerGrid: { flexDirection: 'row', flexWrap: 'wrap', gap: 9 },
+  providerCell: {
+    width: '31.5%',
+    borderRadius: 16,
+    borderWidth: StyleSheet.hairlineWidth,
+    alignItems: 'center',
+    paddingVertical: 12,
+    paddingHorizontal: 6,
+    gap: 5,
+  },
+  providerCellLogo: { width: 40, height: 40, borderRadius: 13, alignItems: 'center', justifyContent: 'center' },
+  providerLogoImg: { width: 24, height: 24 },
+  providerCellName: { fontSize: 12.5, fontWeight: '700', maxWidth: '100%' },
+  providerCellHost: { fontSize: 9, maxWidth: '100%' },
+  addProviderHead: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 10,
+    borderRadius: 16,
+    borderWidth: StyleSheet.hairlineWidth,
+    paddingHorizontal: 12,
+    paddingVertical: 10,
+    marginBottom: 12,
+  },
+  fieldBox: { marginBottom: 10 },
+  fieldLabel: { fontSize: 11.5, fontWeight: '700', marginBottom: 6, marginLeft: 2 },
+  fieldInput: {
+    height: 46,
+    borderRadius: 14,
+    borderWidth: StyleSheet.hairlineWidth,
+    paddingHorizontal: 13,
+    fontSize: 14,
+  },
+  addError: { color: '#dc2626', fontSize: 11.5, lineHeight: 16, marginBottom: 8, marginLeft: 2 },
+  primaryBtn: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 7,
+    height: 48,
+    borderRadius: 16,
+    marginTop: 2,
+  },
+  primaryBtnText: { color: '#ffffff', fontSize: 14.5, fontWeight: '800' },
+  textBtn: { alignItems: 'center', paddingVertical: 12 },
+  textBtnText: { fontSize: 12.5, fontWeight: '600' },
+  addSearchBox: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+    height: 44,
+    borderRadius: 14,
+    borderWidth: StyleSheet.hairlineWidth,
+    paddingHorizontal: 12,
+    marginBottom: 10,
+  },
+  addSearchInput: { flex: 1, fontSize: 13.5, padding: 0 },
   modelIcon: { width: 30, height: 30, alignItems: 'center', justifyContent: 'center' },
   modelLogo: { width: 26, height: 26 },
   modelLogoFallback: { width: 30, height: 30, borderRadius: 10, alignItems: 'center', justifyContent: 'center' },
