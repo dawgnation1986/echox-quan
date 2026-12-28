@@ -570,3 +570,35 @@ function content_images_store(array $images): ?string
     return $images ? json_encode($images, JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE) : null;
 }
 
+/** 清洗语音消息：{path, duration}，只接受 voice/ 上传路径，时长限制 1~60 秒 */
+function content_voice_normalize($raw): ?array
+{
+    if (is_string($raw)) {
+        $decoded = json_decode($raw, true);
+        $raw = is_array($decoded) ? $decoded : [];
+    }
+    if (!is_array($raw)) {
+        return null;
+    }
+    $path = trim((string)($raw['path'] ?? ''));
+    if ($path === '' || !preg_match('#^voice/[A-Za-z0-9_\-]+\.(m4a|webm|ogg|mp3|aac|wav|amr|3gp)$#i', $path)) {
+        return null;
+    }
+    $duration = (int)($raw['duration'] ?? 0);
+    return ['path' => $path, 'duration' => max(1, min(60, $duration ?: 1))];
+}
+
+function content_voice_public($raw): ?array
+{
+    $voice = content_voice_normalize($raw);
+    if (!$voice) {
+        return null;
+    }
+    return ['path' => $voice['path'], 'url' => upload_url($voice['path']), 'duration' => $voice['duration']];
+}
+
+function content_voice_store(?array $voice): ?string
+{
+    return $voice ? json_encode($voice, JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE) : null;
+}
+

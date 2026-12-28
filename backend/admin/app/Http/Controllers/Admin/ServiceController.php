@@ -104,6 +104,18 @@ class ServiceController extends Controller
                     ->orderBy('id')
                     ->limit(300)
                     ->get();
+                // 语音消息：解出可播放地址与时长，给 blade 渲染 audio 播放器
+                foreach ($messages as $msg) {
+                    $msg->voice_url = '';
+                    $msg->voice_sec = 0;
+                    if (($msg->msg_type ?? '') === 'voice' && !empty($msg->voice)) {
+                        $voiceData = json_decode((string)$msg->voice, true);
+                        if (is_array($voiceData) && !empty($voiceData['path'])) {
+                            $msg->voice_url = $this->uploadUrl((string)$voiceData['path']);
+                            $msg->voice_sec = max(1, (int)($voiceData['duration'] ?? 1));
+                        }
+                    }
+                }
             }
         }
 
@@ -238,13 +250,27 @@ class ServiceController extends Controller
                 ? (string)($sender['avatar'] ?? '')
                 : $chatAvatar;
 
+            $voiceUrl = '';
+            $voiceSec = 0;
+            if (($msg->msg_type ?? '') === 'voice' && !empty($msg->voice)) {
+                $voiceData = json_decode((string)$msg->voice, true);
+                if (is_array($voiceData) && !empty($voiceData['path'])) {
+                    $voiceUrl = $this->uploadUrl((string)$voiceData['path']);
+                    $voiceSec = max(1, (int)($voiceData['duration'] ?? 1));
+                }
+            }
+            if ($msg->msg_type === 'order') {
+                $bubbleHtml = '<div class="svc-order-msg"><div class="t">订单信息</div><div class="c">' . nl2br(e($msg->content)) . '</div></div>';
+            } elseif ($voiceUrl !== '') {
+                $bubbleHtml = '<div class="svc-bubble svc-bubble-voice"><audio controls preload="none" src="' . e($voiceUrl) . '"></audio><span class="svc-voice-dur">' . $voiceSec . '″</span></div>';
+            } else {
+                $bubbleHtml = '<div class="svc-bubble">' . nl2br(e($msg->content)) . '</div>';
+            }
             $html = '<div class="svc-msg ' . ($mine ? 'out' : 'in') . '">'
                 . '<div class="svc-msg-ava">'
                 . ($avatar !== '' ? '<img src="' . e($avatar) . '" alt="">' : e(mb_substr($name, 0, 1)))
                 . '</div><div class="svc-msg-body">'
-                . ($msg->msg_type === 'order'
-                    ? '<div class="svc-order-msg"><div class="t">订单信息</div><div class="c">' . nl2br(e($msg->content)) . '</div></div>'
-                    : '<div class="svc-bubble">' . nl2br(e($msg->content)) . '</div>')
+                . $bubbleHtml
                 . '<div class="svc-msg-time">' . $dt->format('H:i') . '</div>'
                 . '</div></div>';
 

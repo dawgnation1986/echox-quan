@@ -668,3 +668,18 @@ git -c http.proxy=http://127.0.0.1:7897 -c http.sslBackend=openssl push origin H
 - **模型 Logo 补充**：`nanobanana.png`（Nano Banana，琥珀色香蕉）；`PROVIDERS` 新增 `anthropic`（Claude）与 `xai`（Grok）预设；`MODEL_PRESETS` 新增 Claude Sonnet 4.5 / Opus 4.1 / Haiku 3.5、Grok 4 / Grok 3 Mini、Nano Banana（`gemini-2.5-flash-image`，`label` 仅展示名），`logoForModel` 新增 `MODEL_OVERRIDES`（Nano Banana 优先于 Gemini 厂商图）。
 - **Agent 设置页重排**（`AgentSettingsScreen.tsx`）：对齐 WorkBuddy「我的」分组卡片：圆形返回 + 居中标题、账号卡（`useAuth()` 头像/昵称/等级）、当前模型卡（Logo + 测试连接黑胶囊）、分组折叠列表（模型与对话：服务商与 API Key / 上下文窗口 / 思考强度 / 温度与输出 / 步数与轮数 / 系统提示词；工具与权限：操作审批 / 终端；后台与存储：后台保活 / 沙箱；技能插件、存储与下载目录入口；底部保存按钮）。根容器 `paddingBottom: useKeyboardHeight()`，键盘弹出时隐藏底部未保存条。
 - 验证：tsc 0 错；CDP 390×844（临时 web 预览，已还原占位门）走查消息长按菜单/插话引用条/队列发送→消费后顺序正确/线程置顶·重命名/工作区图标选择并持久化/模型列表滚动查看 Nano Banana·Claude·Grok/设置页折叠；服务端 web.html 已重建上传。
+
+## 语音消息（2026-12-28，微信式按住说话）
+
+- 数据：`direct_messages` / `messages` / `service_messages` 新增 `voice` TEXT（JSON：`{path,duration}`，duration 1~60 秒）；升级脚本 `backend/database/upgrade_20261228_voice.sql`，已写入 `schema.sql` 并登记 `schema_manifest.php`（后台数据检查可补装）。
+- 上传：`POST /api/upload/voice`（`api_upload_voice`，multipart 字段 `voice`，≤10MB，m4a/webm/ogg/mp3/aac/wav/amr/3gp，存 `storage/uploads/voice/`，由 `/uploads/voice/...` 静态访问；`router.php` 已补音频 MIME，nginx 按扩展名返回 audio/*）。
+- 发送/读取：
+  - `POST /api/dm/{id}/messages`、`POST /api/messages`、`POST /api/service/session/{id}/message`（`msg_type=voice`）均接受 `voice: {path,duration}`，落库 `type/msg_type='voice'`，`content` 为空；`content_voice_normalize/public/store` 负责清洗与输出 `{path,url,duration}`。
+  - 私信列表、群聊列表、客服消息对象均带 `voice`；私信会话列表与客服 `last_message` 预览为 `[语音]`；私信发语音给对方是客服账号时经 `service_bridge_dm(..., $voice)` 桥接为客服语音消息。
+- APP：
+  - `app/src/shared/lib/voice.ts`：`uploadVoice(uri)`（Web 端把 `blob:` 录音转 Blob 追加文件名，原生走 `{uri,name,type}`）与 `formatVoiceSeconds`。
+  - `MessageComposer`（variant="wechat"）新增 `onSendVoice`：左侧麦克风切换「按住 说话」/键盘；按住用 `PanResponder` 录音（`expo-audio` `useAudioRecorder(RecordingPresets.HIGH_QUALITY)`），上滑 >70px 进入取消区，松开 <0.8 秒提示「说话时间太短」，60 秒自动结束发送；录音时底部浮层显示脉冲麦克风/计时/提示；进入语音模式时预请求麦克风权限（Android `RECORD_AUDIO` 已在清单）。
+  - `app/src/shared/components/voice-bubble.tsx`：气泡内喇叭 + 三条声波柱（播放时 `Animated` 跳动）+ 秒数（播放时显示当前秒）；`useAudioPlayer/useAudioPlayerStatus` 点播/再点停，模块级互斥同一时间只播一条；群聊长按可删除。
+  - `DMScreen` / `ChatScreen` / `CustomerServiceScreen` 接入 `VoiceBubble` 与 `onSendVoice`；`Api.dmSend/sendMessage/sendServiceMessage` 增加 `voice` 参数，类型 `VoiceMessage/VoicePayload`。
+- 后台客服工作台：`ServiceController` 解析 `voice` 生成 `voice_url/voice_sec`，`service.blade.php` 与轮询 HTML 用 `<audio controls>` 播放语音。
+- 验证：`npx tsc --noEmit` 0 错；本地 curl 跑通上传/私信/群聊/客服收发；headless Chrome（fake media）走查 录音→发送→2″气泡→点播（显示当前秒）、上滑取消不产生消息、短按提示「说话时间太短」、切回键盘；`backend/web.html` 重建并上传线上，线上已执行语音字段升级 SQL。

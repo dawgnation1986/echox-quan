@@ -98,6 +98,9 @@
         }
         .svc-msg.in .svc-bubble{background:#fff;border:1px solid #e8eef8;color:var(--ink);border-top-left-radius:4px}
         .svc-msg.out .svc-bubble{background:#3b82f6;color:#fff;border-top-right-radius:4px}
+        .svc-bubble-voice{display:flex;align-items:center;gap:8px;padding:7px 10px}
+        .svc-bubble-voice audio{height:32px;max-width:220px;display:block}
+        .svc-voice-dur{font-size:11px;opacity:.85;white-space:nowrap}
         .svc-msg-time{font-size:9.5px;color:#a8b3c4}
         .svc-order-msg{
             background:#fff;border:1px solid #cfe0ff;border-radius:12px;padding:11px 13px;
@@ -332,6 +335,11 @@
                                     <div class="svc-order-msg">
                                         <div class="t">订单信息</div>
                                         <div class="c">{!! nl2br(e($msg->content)) !!}</div>
+                                    </div>
+                                @elseif (!empty($msg->voice_url))
+                                    <div class="svc-bubble svc-bubble-voice">
+                                        <audio controls preload="none" src="{{ $msg->voice_url }}"></audio>
+                                        <span class="svc-voice-dur">{{ max(1, (int)($msg->voice_sec ?? 1)) }}″</span>
                                     </div>
                                 @else
                                     <div class="svc-bubble">{!! nl2br(e($msg->content)) !!}</div>

@@ -52,6 +52,7 @@ function api_message_list(): void
             'id' => $mid,
             'content' => $r['content'],
             'images' => content_images_public($r['images'] ?? null),
+            'voice' => content_voice_public($r['voice'] ?? null),
             'type' => $r['type'],
             'red_packet_id' => $rpId,
             'red_packet' => $rpId > 0 ? ($rpMap[$rpId] ?? null) : null,
@@ -143,14 +144,20 @@ function api_message_send(): void
     $user = require_user();
     $content = trim((string)input('content'));
     $images = content_images_normalize(input('images', []), 6);
-    if ($content === '' && !$images) {
+    $voice = content_voice_normalize(input('voice'));
+    if ($voice) {
+        // 语音消息单独一条，不带文字和图片
+        $content = '';
+        $images = [];
+    }
+    if ($content === '' && !$images && !$voice) {
         json_fail('说点什么吧');
     }
     if (mb_strlen($content) > 300) {
         json_fail('单条消息最多 300 字');
     }
-    db()->prepare('INSERT INTO messages (user_id, content, images, created_at) VALUES (?,?,?,NOW())')
-        ->execute([(int)$user['id'], $content, content_images_store($images)]);
+    db()->prepare('INSERT INTO messages (user_id, content, images, voice, type, created_at) VALUES (?,?,?,?,?,NOW())')
+        ->execute([(int)$user['id'], $content, content_images_store($images), content_voice_store($voice), $voice ? 'voice' : 'text']);
     $messageId = (int)db()->lastInsertId();
     db()->prepare('UPDATE users SET heat = heat + 1 WHERE id = ?')->execute([(int)$user['id']]);
     json_ok(['id' => $messageId], '已发送');

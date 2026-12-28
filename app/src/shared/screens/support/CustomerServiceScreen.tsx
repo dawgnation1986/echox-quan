@@ -17,6 +17,7 @@ import { Avatar, Backdrop, Empty, Loader, Press, TopBar, useToast } from '../../
 import { RichText } from '../../components/rich-text';
 import { MessageImages } from '../../components/message-images';
 import { MessageComposer } from '../../components/message-composer';
+import { VoiceBubble } from '../../components/voice-bubble';
 import { formatCount } from '../../lib/utils';
 
 type Nav = NativeStackNavigationProp<RootStackParamList>;
@@ -158,6 +159,24 @@ export function CustomerServiceScreen() {
       setTimeout(() => scrollRef.current?.scrollToEnd({ animated: true }), 60);
     } catch (error) {
       toast.show(error instanceof ApiError ? error.message : '发送失败');
+      throw error;
+    }
+  };
+
+  const sendVoice = async (voice: { path: string; url: string; duration: number }) => {
+    if (!user || !session) {
+      if (!user) navigation.navigate('Login');
+      throw new Error('未登录');
+    }
+    try {
+      const data = await Api.sendServiceMessage(session.id, {
+        msg_type: 'voice',
+        voice: { path: voice.path, duration: voice.duration },
+      });
+      appendMessage(data.message);
+      setTimeout(() => scrollRef.current?.scrollToEnd({ animated: true }), 60);
+    } catch (error) {
+      toast.show(error instanceof ApiError ? error.message : '语音发送失败');
       throw error;
     }
   };
@@ -317,7 +336,8 @@ export function CustomerServiceScreen() {
               {messages.map((item, index) => {
                 const divider = needTimeDivider(messages, index);
                 const isOrder = item.msg_type === 'order';
-                const pure = !isOrder && !!item.content && isEmojiOnly(item.content) && !(item.images && item.images.length);
+                const isVoice = item.msg_type === 'voice' && !!item.voice;
+                const pure = !isOrder && !isVoice && !!item.content && isEmojiOnly(item.content) && !(item.images && item.images.length);
                 return (
                   <React.Fragment key={item.id}>
                     {divider ? (
@@ -345,6 +365,8 @@ export function CustomerServiceScreen() {
                           </View>
                           <Text style={[styles.orderMsgText, { color: t.text }]}>{item.content}</Text>
                         </View>
+                      ) : item.voice ? (
+                        <VoiceBubble voice={item.voice} mine={item.mine} accentColor={t.accent} />
                       ) : (
                         <View
                           style={[
@@ -399,6 +421,7 @@ export function CustomerServiceScreen() {
               maxLength={500}
               bottomInset={bottomPad}
               variant="wechat"
+              onSendVoice={user ? sendVoice : undefined}
             />
           </>
         )}

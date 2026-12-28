@@ -75,6 +75,7 @@ return [
             'red_packet_id' => 'upgrade_20261217_red_packet.sql',
             'type' => 'upgrade_20261218_red_packet_tip.sql',
             'gift_id' => 'upgrade_20261220_gift.sql',
+            'voice' => 'upgrade_20261228_voice.sql',
         ],
         'forum_replies' => [
             'images' => 'upgrade_20261217_chat_images.sql',
@@ -94,6 +95,7 @@ return [
             'images' => 'upgrade_20261217_chat_images.sql',
             'red_packet_id' => 'upgrade_20261217_red_packet.sql',
             'gift_id' => 'upgrade_20261220_gift.sql',
+            'voice' => 'upgrade_20261228_voice.sql',
         ],
         'notifications' => [
             'order_id' => 'upgrade_20261213_orders.sql',
@@ -134,6 +136,7 @@ return [
         ],
         'service_messages' => [
             'images' => 'upgrade_20261217_chat_images.sql',
+            'voice' => 'upgrade_20261228_voice.sql',
         ],
         'source_orders' => [
             'coupon_id' => 'upgrade_20261214_coupons.sql',

@@ -17,6 +17,7 @@ import { Avatar, Backdrop, Empty, Loader, Press, TopBar, useToast } from '../../
 import { RichText } from '../../shared/components/rich-text';
 import { MessageImages } from '../../shared/components/message-images';
 import { MessageComposer } from '../../shared/components/message-composer';
+import { VoiceBubble } from '../../shared/components/voice-bubble';
 import { RedPacketBubble, RedPacketModal, RedPacketSendModal, RedPacketTip } from '../../shared/components/red-packet';
 import { timeAgo } from '../../shared/lib/utils';
 
@@ -72,6 +73,20 @@ export function ChatScreen() {
       await load();
     } catch (error) {
       toast.show(error instanceof ApiError ? error.message : '发送失败');
+      throw error;
+    }
+  };
+
+  const sendVoice = async (voice: { path: string; url: string; duration: number }) => {
+    if (!user) {
+      navigation.navigate('Login');
+      throw new Error('未登录');
+    }
+    try {
+      await Api.sendMessage('', [], { path: voice.path, duration: voice.duration });
+      await load();
+    } catch (error) {
+      toast.show(error instanceof ApiError ? error.message : '语音发送失败');
       throw error;
     }
   };
@@ -144,7 +159,8 @@ export function ChatScreen() {
                 return <RedPacketTip key={item.id} packet={item.red_packet} viewerId={user?.id} />;
               }
               const mine = user?.id === item.user.id;
-              const pure = !!item.content && isEmojiOnly(item.content) && !(item.images && item.images.length);
+              const isVoice = item.type === 'voice' && !!item.voice;
+              const pure = !isVoice && !!item.content && isEmojiOnly(item.content) && !(item.images && item.images.length);
               return (
                 <View key={item.id} style={[styles.row, mine && styles.rowMine]}>
                   {!mine ? (
@@ -168,6 +184,13 @@ export function ChatScreen() {
                             fromAvatar: mine ? user?.avatar : item.user.avatar,
                           })
                         }
+                        onLongPress={mine ? () => confirmDelete(item) : undefined}
+                      />
+                    ) : item.voice ? (
+                      <VoiceBubble
+                        voice={item.voice}
+                        mine={mine}
+                        accentColor={colors.blueDark}
                         onLongPress={mine ? () => confirmDelete(item) : undefined}
                       />
                     ) : (
@@ -220,6 +243,7 @@ export function ChatScreen() {
           maxLength={300}
           bottomInset={bottomPad}
           variant="wechat"
+          onSendVoice={user ? sendVoice : undefined}
           onRedPacket={user ? () => setRedSendOpen(true) : () => navigation.navigate('Login')}
         />
       </KeyboardAvoidingView>

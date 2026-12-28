@@ -209,6 +209,7 @@ $routes = [
     ['POST', '/forum/replies/{id}/delete', 'api_forum_reply_delete'],
     ['POST', '/forum/upload-image', 'api_forum_upload_image'],
     ['POST', '/upload/image', 'api_forum_upload_image'],
+    ['POST', '/upload/voice', 'api_upload_voice'],
     ['POST', '/forum/topics/{id}/edit', 'api_forum_topic_update'],
     ['POST', '/forum/topics/{id}/delete', 'api_forum_topic_delete'],
     ['POST', '/forum/topics/{id}/favorite', 'api_forum_topic_favorite'],

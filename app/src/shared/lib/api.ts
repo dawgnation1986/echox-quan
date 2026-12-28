@@ -627,10 +627,21 @@ export type GiftInfo = {
   contact?: string;
 };
 
+/** 语音消息：url 可直接播放，path 为上传后的相对路径，duration 为秒 */
+export type VoiceMessage = {
+  path?: string;
+  url: string;
+  duration: number;
+};
+
+/** 发送语音时提交的载荷 */
+export type VoicePayload = { path: string; duration: number };
+
 export type ChatMessage = {
   id: number;
   content: string;
   images?: string[];
+  voice?: VoiceMessage | null;
   type: string;
   red_packet_id?: number;
   red_packet?: RedPacketInfo | null;
@@ -662,6 +673,7 @@ export type DMMessage = {
   content: string;
   type?: string;
   images?: string[];
+  voice?: VoiceMessage | null;
   red_packet_id?: number;
   red_packet?: RedPacketInfo | null;
   gift_id?: number;
@@ -827,6 +839,7 @@ export type ServiceMessage = {
   from_avatar: string;
   content: string;
   images?: string[];
+  voice?: VoiceMessage | null;
   msg_type: string;
   order_id: number;
   created_at: string;
@@ -1086,7 +1099,10 @@ export const Api = {
       `/service/session/${id}/messages?after_id=${afterId}`,
     ),
 
-  sendServiceMessage: (id: number, payload: { content?: string; images?: string[]; msg_type?: string; order_id?: number }) =>
+  sendServiceMessage: (
+    id: number,
+    payload: { content?: string; images?: string[]; voice?: { path: string; duration: number } | null; msg_type?: string; order_id?: number },
+  ) =>
     request<{ message: ServiceMessage }>(`/service/session/${id}/message`, { method: 'POST', body: payload }),
 
   readServiceSession: (id: number) => request(`/service/session/${id}/read`, { method: 'POST' }),
@@ -1109,8 +1125,8 @@ export const Api = {
   dmMessages: (userId: number, afterId = 0) =>
     request<{ list: DMMessage[]; user: User }>(`/dm/${userId}/messages?after_id=${afterId}`),
 
-  dmSend: (userId: number, content: string, images: string[] = []) =>
-    request<{ id: number }>(`/dm/${userId}/messages`, { method: 'POST', body: { content, images } }),
+  dmSend: (userId: number, content: string, images: string[] = [], voice: VoicePayload | null = null) =>
+    request<{ id: number }>(`/dm/${userId}/messages`, { method: 'POST', body: { content, images, voice } }),
 
   sendRedPacket: (scene: 'dm' | 'group', amount: string, greeting: string, toId = 0, cover = 'default') =>
     request<{ id: number; message_id: number; balance: string }>('/redpackets', {
@@ -1298,8 +1314,8 @@ export const Api = {
       `/messages?after_id=${afterId}&limit=50`,
     ),
 
-  sendMessage: (content: string, images: string[] = []) =>
-    request<{ id: number }>('/messages', { method: 'POST', body: { content, images } }),
+  sendMessage: (content: string, images: string[] = [], voice: VoicePayload | null = null) =>
+    request<{ id: number }>('/messages', { method: 'POST', body: { content, images, voice } }),
 
   likeMessage: (id: number) =>
     request<{ liked: boolean; likes: number }>(`/messages/${id}/like`, { method: 'POST' }),

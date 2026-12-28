@@ -26,6 +26,9 @@ if (strpos($uri, '/uploads/') === 0) {
             'zip' => 'application/zip', 'rar' => 'application/vnd.rar',
             '7z' => 'application/x-7z-compressed', 'apk' => 'application/vnd.android.package-archive',
             'pdf' => 'application/pdf', 'txt' => 'text/plain; charset=utf-8',
+            'm4a' => 'audio/mp4', 'mp3' => 'audio/mpeg', 'aac' => 'audio/aac', 'wav' => 'audio/wav',
+            'ogg' => 'audio/ogg', 'opus' => 'audio/ogg', 'webm' => 'audio/webm', 'amr' => 'audio/amr',
+            '3gp' => 'audio/3gpp',
         ][$ext] ?? 'application/octet-stream';
         header('Content-Type: ' . $mime);
         header('Content-Length: ' . filesize($real));

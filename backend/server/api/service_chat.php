@@ -54,6 +54,7 @@ function service_message_public(array $r, int $uid, array $senders = []): array
         'from_avatar' => $from ? $from['avatar'] : '',
         'content' => $r['content'],
         'images' => content_images_public($r['images'] ?? null),
+        'voice' => content_voice_public($r['voice'] ?? null),
         'msg_type' => $r['msg_type'] ?: 'text',
         'order_id' => (int)$r['order_id'],
         'created_at' => $r['created_at'],
@@ -140,7 +141,7 @@ function service_general_session(int $uid, int $serviceId): ?array
  * 旧版 APP 的「联系客服」走的是私信接口，这里把私信桥接进总对话，
  * 保证老版本发来的消息在后台客服工作台里能看到，历史记录也不会丢。
  */
-function service_bridge_dm(int $fromId, int $toId, string $content): void
+function service_bridge_dm(int $fromId, int $toId, string $content, ?array $voice = null): void
 {
     $account = service_account();
     if (!$account) {
@@ -156,19 +157,19 @@ function service_bridge_dm(int $fromId, int $toId, string $content): void
         return;
     }
     $content = trim($content);
-    if ($content === '') {
+    if ($content === '' && !$voice) {
         return;
     }
     db()->prepare(
-        'INSERT INTO service_messages (session_id, from_id, to_id, content, msg_type, order_id, created_at)
-         VALUES (?,?,?,?,"text",0,NOW())'
-    )->execute([(int)$session['id'], $fromId, $toId, $content]);
+        'INSERT INTO service_messages (session_id, from_id, to_id, content, voice, msg_type, order_id, created_at)
+         VALUES (?,?,?,?,?,?,0,NOW())'
+    )->execute([(int)$session['id'], $fromId, $toId, $content, content_voice_store($voice), $voice ? 'voice' : 'text']);
 
     $unreadField = $fromId === $serviceId ? 'user_unread' : 'service_unread';
     // 不覆盖 service_id，后台手动切换的接待员不该被老版本发来的私信冲掉
     db()->prepare(
         'UPDATE service_sessions SET last_message = ?, last_at = NOW(), ' . $unreadField . ' = ' . $unreadField . ' + 1 WHERE id = ?'
-    )->execute([body_preview($content, 80), (int)$session['id']]);
+    )->execute([$voice ? '[语音]' : body_preview($content, 80), (int)$session['id']]);
 }
 
 function service_mark_user_read(int $sessionId, int $uid): void
@@ -293,6 +294,7 @@ function api_service_send(int $sessionId): void
     $serviceId = (int)$account['id'];
     $msgType = (string)input('msg_type', 'text');
     $order = null;
+    $voice = null;
 
     if ($msgType === 'order') {
         $orderId = (int)$session['order_id'];
@@ -312,6 +314,13 @@ function api_service_send(int $sessionId): void
             . "\n状态：" . $statusText
             . "\n物流：" . $logistics
             . "\n金额：" . (int)$order['amount'] . ' 回生点';
+    } elseif ($msgType === 'voice') {
+        $voice = content_voice_normalize(input('voice'));
+        if (!$voice) {
+            json_fail('语音消息无效，请重新录制');
+        }
+        $content = '';
+        $images = [];
     } else {
         $content = trim((string)input('content'));
         $images = content_images_normalize(input('images', []), 6);
@@ -324,9 +333,9 @@ function api_service_send(int $sessionId): void
     }
 
     db()->prepare(
-        'INSERT INTO service_messages (session_id, from_id, to_id, content, images, msg_type, order_id, created_at)
-         VALUES (?,?,?,?,?,?,?,NOW())'
-    )->execute([$sessionId, $uid, $serviceId, $content, isset($images) ? content_images_store($images) : null, $msgType, $order ? (int)$order['id'] : (int)$session['order_id']]);
+        'INSERT INTO service_messages (session_id, from_id, to_id, content, images, voice, msg_type, order_id, created_at)
+         VALUES (?,?,?,?,?,?,?,?,NOW())'
+    )->execute([$sessionId, $uid, $serviceId, $content, isset($images) ? content_images_store($images) : null, content_voice_store($voice), $msgType, $order ? (int)$order['id'] : (int)$session['order_id']]);
     $messageId = (int)db()->lastInsertId();
 
     // 用户发消息不改 service_id：这条会话由谁接待由后台决定
@@ -334,7 +343,7 @@ function api_service_send(int $sessionId): void
         'UPDATE service_sessions
          SET last_message = ?, last_at = NOW(), service_unread = service_unread + 1
          WHERE id = ?'
-    )->execute([body_preview($content !== '' ? $content : '[图片]', 80), $sessionId]);
+    )->execute([$voice ? '[语音]' : body_preview($content !== '' ? $content : '[图片]', 80), $sessionId]);
 
     $stmt = db()->prepare('SELECT * FROM service_messages WHERE id = ? LIMIT 1');
     $stmt->execute([$messageId]);

@@ -194,7 +194,7 @@ function api_dm_conversations(): void
                 'level' => $r['user_level'],
                 'exp' => $r['user_exp'],
             ]),
-            'last_message' => ((int)($r['red_packet_id'] ?? 0) > 0 ? '[红包] ' : '') . (($r['type'] ?? '') === 'gift' || (int)($r['gift_id'] ?? 0) > 0 ? '[礼物] ' : '') . body_preview((string)$r['content'], 60),
+            'last_message' => trim(((int)($r['red_packet_id'] ?? 0) > 0 ? '[红包] ' : '') . (($r['type'] ?? '') === 'gift' || (int)($r['gift_id'] ?? 0) > 0 ? '[礼物] ' : '') . (($r['type'] ?? '') === 'voice' ? '[语音] ' : '') . body_preview((string)$r['content'], 60)),
             'unread' => $unread[$otherId] ?? 0,
             'updated_at' => $r['created_at'],
         ];
@@ -232,6 +232,7 @@ function api_dm_messages(int $userId): void
             'content' => $r['content'],
             'type' => (string)($r['type'] ?? 'text'),
             'images' => content_images_public($r['images'] ?? null),
+            'voice' => content_voice_public($r['voice'] ?? null),
             'created_at' => $r['created_at'],
             'read' => $r['read_at'] !== null,
             'red_packet_id' => $rpId,
@@ -253,19 +254,25 @@ function api_dm_send(int $userId): void
     social_user($userId);
     $content = trim((string)input('content'));
     $images = content_images_normalize(input('images', []), 6);
-    if ($content === '' && !$images) {
+    $voice = content_voice_normalize(input('voice'));
+    if ($voice) {
+        // 语音消息单独一条，不带文字和图片
+        $content = '';
+        $images = [];
+    }
+    if ($content === '' && !$images && !$voice) {
         json_fail('私信内容不能为空');
     }
     if (mb_strlen($content) > 500) {
         json_fail('私信最多 500 字');
     }
-    db()->prepare('INSERT INTO direct_messages (from_id, to_id, content, images, created_at) VALUES (?, ?, ?, ?, NOW())')
-        ->execute([$uid, $userId, $content, content_images_store($images)]);
+    db()->prepare('INSERT INTO direct_messages (from_id, to_id, content, images, voice, type, created_at) VALUES (?, ?, ?, ?, ?, ?, NOW())')
+        ->execute([$uid, $userId, $content, content_images_store($images), content_voice_store($voice), $voice ? 'voice' : 'text']);
     $messageId = (int)db()->lastInsertId();
     // 对方是客服账号时，同步进客服会话（老版本 APP 的「联系客服」仍走私信）
-    $preview = $content !== '' ? $content : '[图片]';
+    $preview = $voice ? '[语音]' : ($content !== '' ? $content : '[图片]');
     if (function_exists('service_bridge_dm')) {
-        service_bridge_dm($uid, $userId, $preview);
+        service_bridge_dm($uid, $userId, $preview, $voice);
     }
     notify(
         $userId,
@@ -502,4 +509,24 @@ function api_source_buy(int $id): void
         'discount' => $saved,
         'coupon_discount' => number_format($couponDiscount, 2, '.', ''),
     ], $message);
+}
+
+/* ------------------------------------------------------------------ 语音上传 */
+
+/** POST /upload/voice —— 聊天语音上传（字段 voice，≤10MB，m4a/webm/ogg/mp3/aac/wav/amr/3gp） */
+function api_upload_voice(): void
+{
+    require_user();
+    $file = $_FILES['voice'] ?? $_FILES['file'] ?? null;
+    if (!is_array($file) || ($file['error'] ?? UPLOAD_ERR_NO_FILE) !== UPLOAD_ERR_OK) {
+        json_fail('请选择要上传的语音');
+    }
+    if ((int)($file['size'] ?? 0) <= 0) {
+        json_fail('语音文件为空');
+    }
+    if ((int)($file['size'] ?? 0) > 10 * 1024 * 1024) {
+        json_fail('语音不能超过 10MB');
+    }
+    $path = save_upload($file, 'voice', ['m4a', 'webm', 'ogg', 'mp3', 'aac', 'wav', 'amr', '3gp'], 10 * 1024 * 1024);
+    json_ok(['path' => $path, 'url' => upload_url($path)], '上传成功');
 }

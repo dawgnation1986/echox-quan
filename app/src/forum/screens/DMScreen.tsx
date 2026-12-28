@@ -20,6 +20,7 @@ import { MessageImages } from '../../shared/components/message-images';
 import { MessageComposer } from '../../shared/components/message-composer';
 import { RedPacketBubble, RedPacketModal, RedPacketSendModal, RedPacketTip } from '../../shared/components/red-packet';
 import { GiftBubble } from '../../shared/components/gift';
+import { VoiceBubble } from '../../shared/components/voice-bubble';
 import { timeAgo } from '../../shared/lib/utils';
 
 type Nav = NativeStackNavigationProp<RootStackParamList>;
@@ -88,6 +89,20 @@ export function DMScreen() {
     }
   };
 
+  const sendVoice = async (voice: { path: string; url: string; duration: number }) => {
+    if (!user) {
+      navigation.navigate('Login');
+      throw new Error('未登录');
+    }
+    try {
+      await Api.dmSend(id, '', [], { path: voice.path, duration: voice.duration });
+      await load();
+    } catch (error) {
+      toast.show(error instanceof ApiError ? error.message : '语音发送失败');
+      throw error;
+    }
+  };
+
   const nickname = other?.nickname || route.params.nickname || '私信';
 
   return (
@@ -122,7 +137,8 @@ export function DMScreen() {
                 return <RedPacketTip key={item.id} packet={item.red_packet} viewerId={user.id} />;
               }
               const mine = item.from_id === user.id;
-              const pure = !!item.content && isEmojiOnly(item.content) && !(item.images && item.images.length);
+              const isVoice = item.type === 'voice' && !!item.voice;
+              const pure = !isVoice && !!item.content && isEmojiOnly(item.content) && !(item.images && item.images.length);
               return (
                 <View key={item.id} style={[styles.row, mine && styles.rowMine]}>
                   {!mine ? (
@@ -152,6 +168,8 @@ export function DMScreen() {
                         gift={item.gift}
                         onPress={() => navigation.navigate('Gift', { id: (item.gift as GiftInfo).id })}
                       />
+                    ) : item.voice ? (
+                      <VoiceBubble voice={item.voice} mine={mine} accentColor={t.accent} />
                     ) : (
                       <View
                         style={[
@@ -192,6 +210,7 @@ export function DMScreen() {
           maxLength={500}
           bottomInset={bottomPad}
           variant="wechat"
+          onSendVoice={user ? sendVoice : undefined}
           onRedPacket={user ? () => setRedSendOpen(true) : () => navigation.navigate('Login')}
           onGift={
             user
