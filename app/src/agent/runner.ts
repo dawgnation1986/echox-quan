@@ -53,16 +53,23 @@ function nextStepId(): string {
 export function runAgent(opts: RunOptions): { promise: Promise<AgentMessage>; abort: () => void } {
   const { config, history, workspace, onUpdate, onApproval, consumePendingUserMessages } = opts;
   const controller = new AbortController();
-  const assistant: AgentMessage = {
+  const createAssistant = (): AgentMessage => ({
     id: `a${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`,
     role: 'assistant',
     content: '',
     steps: [],
     files: [],
     ts: Date.now(),
+  });
+  let assistant: AgentMessage = createAssistant();
+  let contentParts: string[] = [];
+  let thinkingParts: string[] = [];
+  /** 插话被消费后另起一条 assistant 气泡，让对话顺序变成：上一段回复 → 用户插话 → 新的回复 */
+  const restartAssistant = () => {
+    assistant = createAssistant();
+    contentParts = [];
+    thinkingParts = [];
   };
-  const contentParts: string[] = [];
-  const thinkingParts: string[] = [];
 
   const emit = () => {
     onUpdate({
@@ -156,6 +163,7 @@ export function runAgent(opts: RunOptions): { promise: Promise<AgentMessage>; ab
         if (!result.toolCalls.length) {
           if (takePending() > 0) {
             apiMessages.push({ role: 'assistant', content: result.content || '' });
+            restartAssistant();
             continue;
           }
           return assistant;
@@ -252,7 +260,7 @@ export function runAgent(opts: RunOptions): { promise: Promise<AgentMessage>; ab
             content: (outcome.text || '').slice(0, 8000) || (outcome.ok ? 'OK' : '失败'),
           });
         }
-        takePending();
+        if (takePending() > 0) restartAssistant();
         if (round === maxSteps - 1) hitLimit = true;
       }
 

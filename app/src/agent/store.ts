@@ -125,7 +125,7 @@ export async function saveMessages(workspace: string, messages: AgentMessage[]):
 }
 
 
-export type AgentThread = { id: string; title: string; updatedAt: number; messages: AgentMessage[] };
+export type AgentThread = { id: string; title: string; updatedAt: number; pinned?: boolean; messages: AgentMessage[] };
 export type ThreadsState = { activeId: string; threads: AgentThread[] };
 
 const THREADS_PREFIX = 'echox:agent:threads:v1:';
@@ -165,6 +165,7 @@ export async function loadThreads(workspace: string): Promise<ThreadsState> {
           id: String(item.id || newThread().id),
           title: String(item.title || '新对话'),
           updatedAt: Number(item.updatedAt) || Date.now(),
+          pinned: !!item.pinned,
           messages: Array.isArray(item.messages) ? item.messages : [],
         }));
         const activeId = threads.some((item) => item.id === parsed.activeId) ? String(parsed.activeId) : threads[0].id;
@@ -194,3 +195,45 @@ export async function saveThreads(workspace: string, state: ThreadsState): Promi
     // 忽略
   }
 }
+
+const WS_ICONS_KEY = 'echox:agent:ws_icons:v1';
+
+/** 工作区自定义图标（图标名来自 Ionicons，内置图标库见 WORKSPACE_ICONS） */
+export async function loadWorkspaceIcons(): Promise<Record<string, string>> {
+  try {
+    const raw = await AsyncStorage.getItem(WS_ICONS_KEY);
+    const parsed = raw ? JSON.parse(raw) : {};
+    if (parsed && typeof parsed === 'object') {
+      const out: Record<string, string> = {};
+      Object.keys(parsed).forEach((key) => {
+        if (typeof parsed[key] === 'string' && parsed[key]) out[key] = parsed[key];
+      });
+      return out;
+    }
+  } catch {
+    // 读取失败按默认图标
+  }
+  return {};
+}
+
+export async function saveWorkspaceIcons(map: Record<string, string>): Promise<void> {
+  try {
+    await AsyncStorage.setItem(WS_ICONS_KEY, JSON.stringify(map || {}));
+  } catch {
+    // 忽略
+  }
+}
+
+/** 工作区内置图标库（均为 Ionicons 图标名） */
+export const WORKSPACE_ICONS: string[] = [
+  'desktop-outline', 'laptop-outline', 'folder-outline', 'folder-open-outline', 'code-slash-outline', 'terminal-outline',
+  'server-outline', 'cloud-outline', 'cube-outline', 'layers-outline', 'rocket-outline', 'planet-outline', 'flask-outline',
+  'construct-outline', 'briefcase-outline', 'book-outline', 'school-outline', 'color-palette-outline', 'brush-outline',
+  'camera-outline', 'image-outline', 'videocam-outline', 'musical-notes-outline', 'headset-outline', 'game-controller-outline',
+  'football-outline', 'basketball-outline', 'cafe-outline', 'restaurant-outline', 'airplane-outline', 'leaf-outline',
+  'flame-outline', 'heart-outline', 'star-outline', 'trophy-outline', 'medal-outline', 'gift-outline', 'bag-handle-outline',
+  'cart-outline', 'home-outline', 'business-outline', 'map-outline', 'compass-outline', 'globe-outline', 'chatbubbles-outline',
+  'document-text-outline', 'archive-outline', 'shield-checkmark-outline', 'key-outline', 'bulb-outline', 'analytics-outline',
+  'hardware-chip-outline', 'git-branch-outline', 'bug-outline', 'flash-outline', 'sparkles-outline', 'paw-outline',
+  'flower-outline', 'moon-outline', 'sunny-outline', 'snow-outline', 'earth-outline',
+];

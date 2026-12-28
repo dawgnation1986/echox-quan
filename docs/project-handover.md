@@ -659,3 +659,12 @@ git -c http.proxy=http://127.0.0.1:7897 -c http.sslBackend=openssl push origin H
 - 跨服务商切换：`ModelConfig.providerKeys` 按服务商分别保存 API Key；选择模型面板里未配置 Key 的服务商显示橙色「未配置 Key」，切换后输入栏模型 pill 显示该厂 logo + 未配置提示点；`AgentSettingsScreen` 预设 chip 带 logo，切换服务商带出已存 Key，保存时同步 `providerKeys`。
 - 左侧抽屉重排：工作区选择 / 新建任务 / 置顶（当前工作区文件夹 + 会话，仅当前会话显示删除）/ 最近（其他工作区会话）/ 分组（工作空间）/ 工具与设置（技能插件、本地终端、SSH 终端、Agent 设置），移除原底部图标栏。
 - 实测：`npx tsc --noEmit` 通过；用 CDP（390×844）临时 web 预览走查聊天、抽屉滑入中间帧、附件面板、任务设置、选择模型（滚动 + 切换 gpt-4o-mini 后 `providerKeys.deepseek` 保留）、模型配置、思考强度、权限模式、工作空间、新建对话；验证后已恢复 Web 占位门并重建上传 `backend/web.html`。
+
+### Agent 二次补充（2026-12-28 晚）
+
+- **插话（不等本轮停）**：运行中在输入框输入文字时，发送键变为上箭头（空输入时才是停/方形按钮）；发送后消息进 `interjections` 队列，不打断当前模型请求，输入框上方出现「插话」队列条（点条可编辑、右侧 `…` 编辑/删除）。runner 在 `consumePendingUserMessages` 取走插话后调用 `restartAssistant()` 另起一条 assistant 气泡，对话顺序为：上一段回复 → 用户插话 → 新回复；若中止则取消未发送插话。
+- **长按菜单**：`Press`（`shared/components/ui.tsx`）支持 `onLongPress`/`delayLongPress`；对话消息长按弹出 `PopoverMenu`（插话 / 编辑 / 删除，助手消息为 插话 / 复制 / 删除；编辑仅空闲时，删除需确认）；抽屉/历史会话长按弹出 置顶 / 重命名 / 删除任务，`AgentThread.pinned` 置顶排序，「置顶」独立分组；重命名用居中 `RenameDialog`。
+- **工作区图标**：`store.ts` 新增 `loadWorkspaceIcons/saveWorkspaceIcons/WORKSPACE_ICONS`（62 个 Ionicons 内置图标，键 `echox:agent:ws_icons:v1`）；工作空间弹层每行加调色板按钮 → 网格图标选择器 `wsIcon` 弹层；抽屉顶部与分组使用自定义图标。
+- **模型 Logo 补充**：`nanobanana.png`（Nano Banana，琥珀色香蕉）；`PROVIDERS` 新增 `anthropic`（Claude）与 `xai`（Grok）预设；`MODEL_PRESETS` 新增 Claude Sonnet 4.5 / Opus 4.1 / Haiku 3.5、Grok 4 / Grok 3 Mini、Nano Banana（`gemini-2.5-flash-image`，`label` 仅展示名），`logoForModel` 新增 `MODEL_OVERRIDES`（Nano Banana 优先于 Gemini 厂商图）。
+- **Agent 设置页重排**（`AgentSettingsScreen.tsx`）：对齐 WorkBuddy「我的」分组卡片：圆形返回 + 居中标题、账号卡（`useAuth()` 头像/昵称/等级）、当前模型卡（Logo + 测试连接黑胶囊）、分组折叠列表（模型与对话：服务商与 API Key / 上下文窗口 / 思考强度 / 温度与输出 / 步数与轮数 / 系统提示词；工具与权限：操作审批 / 终端；后台与存储：后台保活 / 沙箱；技能插件、存储与下载目录入口；底部保存按钮）。根容器 `paddingBottom: useKeyboardHeight()`，键盘弹出时隐藏底部未保存条。
+- 验证：tsc 0 错；CDP 390×844（临时 web 预览，已还原占位门）走查消息长按菜单/插话引用条/队列发送→消费后顺序正确/线程置顶·重命名/工作区图标选择并持久化/模型列表滚动查看 Nano Banana·Claude·Grok/设置页折叠；服务端 web.html 已重建上传。

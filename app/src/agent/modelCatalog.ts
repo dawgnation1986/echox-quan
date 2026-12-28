@@ -28,6 +28,7 @@ export const MODEL_LOGO: Record<string, ImageSourcePropType> = {
   baidu: require('../../assets/models/baidu.png'),
   cohere: require('../../assets/models/cohere.png'),
   perplexity: require('../../assets/models/perplexity.png'),
+  nanobanana: require('../../assets/models/nanobanana.png'),
 };
 
 /** 服务商 key → logo key（服务商 key 与 logo key 基本一致，这里处理个别别名） */
@@ -83,8 +84,17 @@ export function providerLogo(provider: string): ImageSourcePropType | null {
   return MODEL_LOGO[key] || null;
 }
 
+/** 模型专属 logo：同一个服务商下单独命名的模型先匹配（如 Gemini 下的 Nano Banana） */
+const MODEL_OVERRIDES: [RegExp, string][] = [
+  [/nano[\s_-]?banana/i, 'nanobanana'],
+  [/flash-image/i, 'nanobanana'],
+];
+
 /** 优先按服务商取 logo；自定义服务商时按模型名关键字匹配（Claude / Grok / Llama 等） */
 export function logoForModel(provider: string, model: string): ImageSourcePropType | null {
+  for (const [re, key] of MODEL_OVERRIDES) {
+    if (re.test(model || '') && MODEL_LOGO[key]) return MODEL_LOGO[key];
+  }
   if (provider && provider !== 'custom') {
     const direct = providerLogo(provider);
     if (direct) return direct;
@@ -97,7 +107,7 @@ export function logoForModel(provider: string, model: string): ImageSourcePropTy
   return providerLogo(provider);
 }
 
-export type ModelPreset = { provider: string; model: string };
+export type ModelPreset = { provider: string; model: string; /** 面板展示名（如 Claude Sonnet 4.5 / Nano Banana），不传则显示模型 id */ label?: string };
 
 /** 选择模型面板里的内置模型清单（跨服务商平铺，选中即切换服务商 + 模型） */
 export const MODEL_PRESETS: ModelPreset[] = [
@@ -114,8 +124,14 @@ export const MODEL_PRESETS: ModelPreset[] = [
   { provider: 'zhipu', model: 'glm-4-air' },
   { provider: 'openai', model: 'gpt-4o-mini' },
   { provider: 'openai', model: 'gpt-4o' },
-  { provider: 'gemini', model: 'gemini-2.0-flash' },
+  { provider: 'gemini', model: 'gemini-2.0-flash', label: 'Gemini 2.0 Flash' },
+  { provider: 'gemini', model: 'gemini-2.5-flash-image', label: 'Nano Banana' },
   { provider: 'gemini', model: 'gemini-1.5-pro' },
+  { provider: 'anthropic', model: 'claude-sonnet-4-5', label: 'Claude Sonnet 4.5' },
+  { provider: 'anthropic', model: 'claude-opus-4-1', label: 'Claude Opus 4.1' },
+  { provider: 'anthropic', model: 'claude-3-5-haiku-latest', label: 'Claude 3.5 Haiku' },
+  { provider: 'xai', model: 'grok-4', label: 'Grok 4' },
+  { provider: 'xai', model: 'grok-3-mini', label: 'Grok 3 Mini' },
   { provider: 'siliconflow', model: 'Qwen/Qwen2.5-7B-Instruct' },
   { provider: 'siliconflow', model: 'deepseek-ai/DeepSeek-V3' },
   { provider: 'siliconflow', model: 'deepseek-ai/DeepSeek-R1' },

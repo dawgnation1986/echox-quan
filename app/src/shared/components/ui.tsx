@@ -5,6 +5,7 @@ import {
   ActivityIndicator,
   Animated,
   Easing,
+  GestureResponderEvent,
   KeyboardTypeOptions,
   Pressable,
   StyleProp,
@@ -88,12 +89,16 @@ export function Backdrop() {
 export function Press({
   children,
   onPress,
+  onLongPress,
+  delayLongPress = 320,
   style,
   disabled,
   hitSlop = 8,
 }: {
   children: React.ReactNode;
   onPress?: () => void;
+  onLongPress?: (event: GestureResponderEvent) => void;
+  delayLongPress?: number;
   style?: StyleProp<ViewStyle>;
   disabled?: boolean;
   hitSlop?: number;
@@ -109,6 +114,8 @@ export function Press({
   return (
     <AnimatedPressable
       onPress={onPress}
+      onLongPress={onLongPress}
+      delayLongPress={delayLongPress}
       disabled={disabled}
       hitSlop={hitSlop}
       onPressIn={() => !disabled && animate(0.965)}

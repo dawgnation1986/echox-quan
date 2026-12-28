@@ -32,19 +32,23 @@ import { timeAgo } from '../../shared/lib/utils';
 import { hasPublicAccess, initStorage, PUBLIC_ROOT_PATH, requestPublicAccess } from '../../shared/lib/storage';
 import { isTermuxInstalled, isTermuxPermissionGranted, nativeFs, openTermuxApp, requestTermuxPermission } from '../../shared/lib/native';
 import { useKeyboardHeight } from '../../shared/lib/useKeyboardHeight';
+import { useAuth } from '../../shared/lib/auth';
 import { useTheme } from '../../shared/theme/theme-mode';
 import { colors } from '../../shared/theme/theme';
 import { AgentAttachment, AgentMessage, AgentStep, PermissionMode, PROVIDERS, ReasoningEffort, SkillInfo, TerminalBackend } from '../types';
 import {
   AgentThread,
   loadThreads,
+  loadWorkspaceIcons,
   loadWorkspaceName,
   modelReady,
   newThread,
   saveThreads,
+  saveWorkspaceIcons,
   saveWorkspaceName,
   threadTitleFrom,
   useModelConfig,
+  WORKSPACE_ICONS,
 } from '../store';
 import { createWorkspace, deleteWorkspace, listWorkspaces, listWorkspaceDir, listWorkspaceTree, readWorkspaceFile, sanitizeWorkspaceName, workspaceRelPath } from '../fs';
 import { runAgent } from '../runner';
@@ -77,7 +81,18 @@ const TERMINAL_OPTIONS = [
   { key: 'termux' as const, label: 'Termux', desc: '强制走 Termux bash（完整 Linux）；失败会说明原因并回退内置 sh' },
 ];
 
-type SheetKind = '' | 'attach' | 'task' | 'workspace' | 'history' | 'model' | 'modelConfig' | 'permission' | 'effort' | 'memory' | 'terminal';
+type SheetKind = '' | 'attach' | 'task' | 'workspace' | 'wsIcon' | 'history' | 'model' | 'modelConfig' | 'permission' | 'effort' | 'memory' | 'terminal';
+
+type MenuState = { kind: 'message' | 'thread'; id: string; x: number; y: number };
+
+type MenuItem = {
+  key: string;
+  icon: keyof typeof Ionicons.glyphMap;
+  label: string;
+  danger?: boolean;
+  divided?: boolean;
+  onPress: () => void;
+};
 
 function nowId(prefix: string): string {
   return `${prefix}${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`;
@@ -111,6 +126,7 @@ function AgentWorkbench() {
   const { t } = useTheme();
   const toast = useToast();
   const keyboardHeight = useKeyboardHeight();
+  const { user } = useAuth();
 
   const [config, saveConfig, configLoaded] = useModelConfig();
   const [workspace, setWorkspace] = useState('default');
@@ -137,7 +153,15 @@ function AgentWorkbench() {
   const [sheet, setSheet] = useState<SheetKind>('task');
   const [sheetOpen, setSheetOpen] = useState(false);
   const [sheetStack, setSheetStack] = useState<SheetKind[]>([]);
+  const [interjections, setInterjections] = useState<AgentMessage[]>([]);
+  const [quote, setQuote] = useState<{ id: string; text: string } | null>(null);
+  const [menu, setMenu] = useState<MenuState | null>(null);
+  const [renameTarget, setRenameTarget] = useState<{ id: string; title: string } | null>(null);
+  const [renameText, setRenameText] = useState('');
+  const [wsIcons, setWsIcons] = useState<Record<string, string>>({});
+  const [iconTarget, setIconTarget] = useState('');
   const triedCapRef = useRef('');
+  const inputRef = useRef<TextInput>(null);
 
   const scrollRef = useRef<ScrollView>(null);
   const autoScrollRef = useRef(true);
@@ -301,6 +325,7 @@ function AgentWorkbench() {
     let alive = true;
     (async () => {
       const saved = await loadWorkspaceName();
+      const icons = await loadWorkspaceIcons();
       const list = listWorkspaces();
       const name = list.some((item) => item.name === saved) ? saved : 'default';
       const state = await loadThreads(name);
@@ -308,6 +333,7 @@ function AgentWorkbench() {
       workspaceRef.current = name;
       threadsRef.current = state.threads;
       setWorkspace(name);
+      setWsIcons(icons);
       setWorkspaces(list);
       setThreads(state.threads);
       loadThread(state.activeId, state.threads);
@@ -369,6 +395,7 @@ function AgentWorkbench() {
         hasKey: !!key.trim(),
         providerName: providerLabel(item.provider),
         logo: logoForModel(item.provider, item.model),
+        title: item.label || item.model,
       };
     });
   }, [config.provider, config.model, config.apiKey, config.providerKeys]);
@@ -393,6 +420,10 @@ function AgentWorkbench() {
         consumePendingUserMessages: () => {
           const list = pendingInjectRef.current;
           pendingInjectRef.current = [];
+          if (list.length) {
+            setInterjections((prev) => prev.filter((item) => !list.some((sent) => sent.id === item.id)));
+            applyMessages([...messagesRef.current, ...list]);
+          }
           return list;
         },
         onUpdate: (assistant) => {
@@ -406,15 +437,25 @@ function AgentWorkbench() {
       abortRef.current = handle.abort;
       handle.promise.then((final) => {
         abortRef.current = null;
+        const leftover = pendingInjectRef.current;
         pendingInjectRef.current = [];
         setRunning(false);
+        if (leftover.length) {
+          setInterjections([]);
+          if (final.aborted) {
+            toast.show('已停止本轮，未发送的插话已取消');
+          } else {
+            applyMessages([...messagesRef.current, ...leftover]);
+            toast.show('插话没赶上本轮，已放回对话');
+          }
+        }
         const wasBackground = AppState.currentState !== 'active';
         if (wasBackground && !final.error) {
           notifyAgentFinished(ws, final.content || '这一轮已结束').catch(() => undefined);
         }
       });
     },
-    [applyMessages, askApproval, config],
+    [applyMessages, askApproval, config, toast],
   );
 
   const buildUserContext = useCallback(
@@ -527,6 +568,9 @@ function AgentWorkbench() {
       }
       const sendText = text || '请查看我上传的附件';
       let context = buildUserContext(sendText);
+      if (quote && quote.text.trim()) {
+        context = [context, `用户长按引用了此前的一条消息并插话：\n"""${quote.text.trim().slice(0, 2000)}"""`].filter(Boolean).join('\n\n');
+      }
       if (pendingAtts.length) {
         const attCtx = pendingAtts
           .map((att) => `<attachment path="${att.path}" kind="${att.kind}" name="${att.name}">用户上传的${att.kind === 'image' ? '图片' : '文件'}，已保存在工作空间 ${att.path}</attachment>`)
@@ -542,19 +586,20 @@ function AgentWorkbench() {
         ts: Date.now(),
       };
       if (pendingAtts.length) setAttachments([]);
+      setInput('');
+      setQuote(null);
       if (running) {
-        applyMessages([...messagesRef.current, userMsg]);
-        pendingInjectRef.current.push(userMsg);
-        setInput('');
-        toast.show('已插入当前对话，AI 下一步就会看到');
+        // 插话：先进队列，不打断当前模型的思考；本轮完成/下一个工具轮次时由 runner 取出发送
+        const next = [...pendingInjectRef.current, userMsg];
+        pendingInjectRef.current = next;
+        setInterjections(next);
         return;
       }
       autoScrollRef.current = true;
       applyMessages([...messagesRef.current, userMsg]);
-      setInput('');
       startRun([...messagesRef.current]);
     },
-    [applyMessages, attachments, buildUserContext, configured, input, navigation, running, startRun],
+    [applyMessages, attachments, buildUserContext, configured, input, navigation, quote, running, startRun],
   );
 
   const stop = () => {
@@ -880,7 +925,194 @@ function AgentWorkbench() {
       .catch(() => undefined);
   };
 
+  const editInterjection = (item: AgentMessage) => {
+    const next = pendingInjectRef.current.filter((q) => q.id !== item.id);
+    pendingInjectRef.current = next;
+    setInterjections(next);
+    setInput(item.content);
+    setTimeout(() => inputRef.current?.focus(), 80);
+  };
+
+  const removeInterjection = (item: AgentMessage) => {
+    const next = pendingInjectRef.current.filter((q) => q.id !== item.id);
+    pendingInjectRef.current = next;
+    setInterjections(next);
+  };
+
+  const openInterjectionMenu = (item: AgentMessage) => {
+    Alert.alert('插话（本轮完成后发送）', item.content, [
+      { text: '编辑', onPress: () => editInterjection(item) },
+      { text: '删除', style: 'destructive', onPress: () => removeInterjection(item) },
+      { text: '取消', style: 'cancel' },
+    ]);
+  };
+
+  const openMessageMenu = (msg: AgentMessage, e: any) => {
+    const x = Number(e?.nativeEvent?.pageX ?? 260);
+    const y = Number(e?.nativeEvent?.pageY ?? 320);
+    setMenu({ kind: 'message', id: msg.id, x, y });
+  };
+
+  const startQuote = (msg: AgentMessage) => {
+    const text = msg.content.trim();
+    if (!text) {
+      toast.show('这条消息没有可引用的文字');
+      return;
+    }
+    setQuote({ id: msg.id, text });
+    setTimeout(() => inputRef.current?.focus(), 80);
+  };
+
+  const editMessage = (msg: AgentMessage) => {
+    if (running) {
+      toast.show('正在运行，先长按选「插话」补充消息');
+      return;
+    }
+    const list = messagesRef.current;
+    const idx = list.findIndex((m) => m.id === msg.id);
+    if (idx < 0) return;
+    applyMessages(list.slice(0, idx));
+    setInput(msg.content);
+    setQuote(null);
+    setTimeout(() => inputRef.current?.focus(), 80);
+    toast.show('已放回输入框，修改后可重新发送');
+  };
+
+  const deleteMessage = (msg: AgentMessage) => {
+    if (running && msg.role === 'assistant') {
+      toast.show('正在运行，先停止再删除这条回复');
+      return;
+    }
+    Alert.alert('删除消息', '确定删除这条消息？', [
+      { text: '取消', style: 'cancel' },
+      {
+        text: '删除',
+        style: 'destructive',
+        onPress: () => {
+          applyMessages(messagesRef.current.filter((m) => m.id !== msg.id));
+          if (quote?.id === msg.id) setQuote(null);
+        },
+      },
+    ]);
+  };
+
+  const openThreadMenu = (thread: AgentThread, e: any) => {
+    const x = Number(e?.nativeEvent?.pageX ?? 140);
+    const y = Number(e?.nativeEvent?.pageY ?? 280);
+    setMenu({ kind: 'thread', id: thread.id, x, y });
+  };
+
+  const togglePinThread = (thread: AgentThread) => {
+    if (running) {
+      toast.show('正在运行，先停止再置顶');
+      return;
+    }
+    const next = threadsRef.current.map((item) => (item.id === thread.id ? { ...item, pinned: !item.pinned } : item));
+    threadsRef.current = next;
+    setThreads(next);
+    saveThreads(workspaceRef.current, { activeId: activeIdRef.current, threads: next }).catch(() => undefined);
+    toast.show(thread.pinned ? '已取消置顶' : '已置顶');
+  };
+
+  const startRenameThread = (thread: AgentThread) => {
+    setRenameTarget({ id: thread.id, title: thread.title });
+    setRenameText(thread.title);
+  };
+
+  const confirmRenameThread = () => {
+    if (!renameTarget) return;
+    const title = renameText.trim().slice(0, 30);
+    if (!title) {
+      toast.show('名称不能为空');
+      return;
+    }
+    const next = threadsRef.current.map((item) => (item.id === renameTarget.id ? { ...item, title } : item));
+    threadsRef.current = next;
+    setThreads(next);
+    saveThreads(workspaceRef.current, { activeId: activeIdRef.current, threads: next }).catch(() => undefined);
+    setRenameTarget(null);
+    toast.show('已重命名');
+  };
+
+  const wsIconName = (name: string) => wsIcons[name] || 'desktop-outline';
+
+  const openIconPicker = (name: string) => {
+    setIconTarget(name);
+    openSheet('wsIcon');
+  };
+
+  const chooseWorkspaceIcon = (icon: string) => {
+    const name = iconTarget || workspace;
+    const next = { ...wsIcons, [name]: icon };
+    setWsIcons(next);
+    saveWorkspaceIcons(next).catch(() => undefined);
+    toast.show('已更换工作区图标');
+    if (sheetStack.length) backSheet();
+    else closeSheet();
+  };
+
   const sortedThreads = useMemo(() => threads.slice().sort((a, b) => b.updatedAt - a.updatedAt), [threads]);
+  const pinnedThreads = useMemo(() => sortedThreads.filter((item) => item.pinned), [sortedThreads]);
+  const recentCurrent = useMemo(() => sortedThreads.filter((item) => !item.pinned), [sortedThreads]);
+  const menuMessage = menu?.kind === 'message' ? messages.find((item) => item.id === menu.id) || null : null;
+  const menuThread = menu?.kind === 'thread' ? threads.find((item) => item.id === menu.id) || null : null;
+  const menuItems: MenuItem[] = [];
+  if (menuThread) {
+    menuItems.push(
+      {
+        key: 'pin',
+        icon: menuThread.pinned ? 'pin' : 'pin-outline',
+        label: menuThread.pinned ? '取消置顶' : '置顶',
+        onPress: () => togglePinThread(menuThread),
+      },
+      { key: 'rename', icon: 'create-outline', label: '重命名', onPress: () => startRenameThread(menuThread) },
+      {
+        key: 'delete',
+        icon: 'trash-outline',
+        label: '删除任务',
+        danger: true,
+        divided: true,
+        onPress: () => removeThread(menuThread),
+      },
+    );
+  } else if (menuMessage) {
+    menuItems.push({
+      key: 'quote',
+      icon: 'chatbubble-ellipses-outline',
+      label: '插话',
+      onPress: () => startQuote(menuMessage),
+    });
+    if (menuMessage.role === 'user') {
+      menuItems.push({ key: 'edit', icon: 'create-outline', label: '编辑', onPress: () => editMessage(menuMessage) });
+      menuItems.push({
+        key: 'delete',
+        icon: 'trash-outline',
+        label: '删除',
+        danger: true,
+        divided: true,
+        onPress: () => deleteMessage(menuMessage),
+      });
+    } else {
+      menuItems.push({
+        key: 'copy',
+        icon: 'copy-outline',
+        label: '复制',
+        onPress: () => {
+          Clipboard.setStringAsync(menuMessage.content)
+            .then(() => toast.show('已复制'))
+            .catch(() => undefined);
+        },
+      });
+      menuItems.push({
+        key: 'delete',
+        icon: 'trash-outline',
+        label: '删除',
+        danger: true,
+        divided: true,
+        onPress: () => deleteMessage(menuMessage),
+      });
+    }
+  }
   const bottomGap = Math.max(insets.bottom, 8) + 8;
   const lastAssistant = [...messages].reverse().find((item) => item.role === 'assistant');
   const activeThread = threads.find((item) => item.id === activeId);
@@ -989,7 +1221,13 @@ function AgentWorkbench() {
         ) : (
           messages.map((item) =>
             item.role === 'user' ? (
-              <View key={item.id} style={styles.userRow}>
+              <Press
+                key={item.id}
+                onLongPress={(e) => openMessageMenu(item, e)}
+                delayLongPress={340}
+                hitSlop={0}
+                style={styles.userRow}
+              >
                 <View style={[styles.userBubble, { backgroundColor: t.sunken }]}>
                   {item.attachments?.length ? (
                     <View style={styles.userAtts}>
@@ -1005,18 +1243,19 @@ function AgentWorkbench() {
                     {item.content}
                   </Text>
                 </View>
-              </View>
+              </Press>
             ) : (
-              <AssistantBlock
-                key={item.id}
-                message={item}
-                running={running && lastAssistant?.id === item.id}
-                onRetry={() => retry(item.id)}
-                onOpenFile={(path) => navigation.navigate('AgentFile', { path })}
-                onOpenDiff={(entry) => navigation.navigate('AgentDiff', entry)}
-                onManualToggle={() => { autoScrollRef.current = false; }}
-                canRetry={!running}
-              />
+              <Press key={item.id} onLongPress={(e) => openMessageMenu(item, e)} delayLongPress={340} hitSlop={0}>
+                <AssistantBlock
+                  message={item}
+                  running={running && lastAssistant?.id === item.id}
+                  onRetry={() => retry(item.id)}
+                  onOpenFile={(path) => navigation.navigate('AgentFile', { path })}
+                  onOpenDiff={(entry) => navigation.navigate('AgentDiff', entry)}
+                  onManualToggle={() => { autoScrollRef.current = false; }}
+                  canRetry={!running}
+                />
+              </Press>
             ),
           )
         )}
@@ -1036,6 +1275,30 @@ function AgentWorkbench() {
             </Press>
             <Press onPress={() => answerApproval(true)} hitSlop={4} style={[styles.approvalBtn, { backgroundColor: t.accent, borderColor: t.accent }]}>
               <Text style={[styles.approvalBtnText, { color: colors.white }]}>允许</Text>
+            </Press>
+          </View>
+        ) : null}
+
+        {interjections.map((item) => (
+          <View key={item.id} style={[styles.queueBar, { backgroundColor: t.sunken }]}>
+            <Press onPress={() => editInterjection(item)} hitSlop={4} style={styles.queueMain}>
+              <Ionicons name="apps-outline" size={15} color={t.muted} />
+              <View style={[styles.queueTag, { backgroundColor: t.card }]}>
+                <Text style={[styles.queueTagText, { color: t.accent }]}>插话</Text>
+              </View>
+              <Text style={[styles.queueText, { color: t.text }]} numberOfLines={1}>{item.content}</Text>
+            </Press>
+            <Press onPress={() => openInterjectionMenu(item)} hitSlop={6} style={styles.queueMore}>
+              <Ionicons name="ellipsis-horizontal" size={17} color={t.muted} />
+            </Press>
+          </View>
+        ))}
+        {quote ? (
+          <View style={[styles.quoteBar, { backgroundColor: t.card, borderColor: t.line }]}>
+            <Ionicons name="chatbubble-ellipses-outline" size={14} color={t.muted} />
+            <Text style={[styles.quoteText, { color: t.muted }]} numberOfLines={1}>引用：{quote.text}</Text>
+            <Press onPress={() => setQuote(null)} hitSlop={6}>
+              <Ionicons name="close-circle" size={17} color={t.faint} />
             </Press>
           </View>
         ) : null}
@@ -1152,9 +1415,16 @@ function AgentWorkbench() {
         {/* 输入卡片：上输入、下工具行 */}
         <View style={[styles.inputCard, { backgroundColor: t.card, borderColor: t.line }, t.mode === 'soft' ? t.cardShadow : null]}>
           <TextInput
+            ref={inputRef}
             value={input}
             onChangeText={setInput}
-            placeholder={configured ? (running ? 'AI 在干活…输入消息可直接插入当前对话' : '发消息…') : '先配置模型，再开始对话'}
+            placeholder={
+              configured
+                ? running
+                  ? '插话：模型思考中可以继续输入，发送后本轮完成自动带给它…'
+                  : '发消息…'
+                : '先配置模型，再开始对话'
+            }
             placeholderTextColor={t.faint}
             multiline
             maxLength={4000}
@@ -1184,9 +1454,9 @@ function AgentWorkbench() {
                 <Ionicons name="add" size={24} color={t.text} />
               </Animated.View>
             </Press>
-            {running ? (
-              <Press onPress={stop} hitSlop={6} style={[styles.sendBtn, { backgroundColor: t.danger }]}>
-                <Ionicons name="stop" size={15} color={colors.white} />
+            {running && !canSend ? (
+              <Press onPress={stop} hitSlop={6} style={[styles.sendBtn, { backgroundColor: t.text }]}>
+                <Ionicons name="stop" size={14} color={colors.white} />
               </Press>
             ) : (
               <Press
@@ -1207,7 +1477,7 @@ function AgentWorkbench() {
         <View style={[styles.drawerInner, { paddingTop: insets.top + 14, backgroundColor: t.card }]}>
           <Press onPress={() => openSheetFromDrawer('workspace')} hitSlop={4} style={styles.drawerWs}>
             <View style={styles.drawerWsIcon}>
-              <Ionicons name="desktop-outline" size={20} color={t.text} />
+              <Ionicons name={wsIconName(workspace) as any} size={20} color={t.text} />
               <View style={styles.drawerWsDot} />
             </View>
             <Text style={[styles.drawerWsName, { color: t.text }]} numberOfLines={1}>{workspace}</Text>
@@ -1224,19 +1494,57 @@ function AgentWorkbench() {
             showsVerticalScrollIndicator={false}
             contentContainerStyle={{ paddingBottom: Math.max(insets.bottom, 12) + 14 }}
           >
-            <View style={styles.drawerSectionRow}>
-              <Text style={[styles.drawerSection, { color: t.faint }]}>置顶</Text>
+            {pinnedThreads.length ? (
+              <>
+                <View style={styles.drawerSectionRow}>
+                  <Text style={[styles.drawerSection, { color: t.faint }]}>置顶</Text>
+                  <Ionicons name="chevron-down" size={12} color={t.faint} />
+                </View>
+                {pinnedThreads.map((thread) => {
+                  const active = thread.id === activeId;
+                  return (
+                    <View key={thread.id} style={[styles.drawerTaskRow, active && { backgroundColor: t.sunken }]}>
+                      <Press
+                        onPress={() => switchThread(thread.id)}
+                        onLongPress={(e) => openThreadMenu(thread, e)}
+                        delayLongPress={340}
+                        hitSlop={2}
+                        style={styles.drawerTaskMain}
+                      >
+                        <Text
+                          style={[styles.drawerTaskText, { color: t.text }, active && styles.drawerTaskTextActive]}
+                          numberOfLines={1}
+                        >
+                          {thread.title}
+                        </Text>
+                      </Press>
+                      <Ionicons name="pin" size={13} color={t.faint} style={{ marginRight: active ? 0 : 8 }} />
+                      {active ? (
+                        <Press onPress={() => removeThread(thread)} hitSlop={6} style={styles.drawerTaskDel}>
+                          <Ionicons name="trash-outline" size={14} color={t.faint} />
+                        </Press>
+                      ) : null}
+                    </View>
+                  );
+                })}
+              </>
+            ) : null}
+
+            <View style={[styles.drawerSectionRow, pinnedThreads.length ? { marginTop: 12 } : null]}>
+              <Text style={[styles.drawerSection, { color: t.faint }]}>最近</Text>
               <Ionicons name="chevron-down" size={12} color={t.faint} />
             </View>
-            <View style={styles.drawerGroupRow}>
-              <Ionicons name="folder-outline" size={16} color={t.muted} />
-              <Text style={[styles.drawerGroupText, { color: t.text }]} numberOfLines={1}>{workspace}</Text>
-            </View>
-            {sortedThreads.slice(0, 5).map((thread) => {
+            {recentCurrent.slice(0, 6).map((thread) => {
               const active = thread.id === activeId;
               return (
                 <View key={thread.id} style={[styles.drawerTaskRow, active && { backgroundColor: t.sunken }]}>
-                  <Press onPress={() => switchThread(thread.id)} hitSlop={2} style={styles.drawerTaskMain}>
+                  <Press
+                    onPress={() => switchThread(thread.id)}
+                    onLongPress={(e) => openThreadMenu(thread, e)}
+                    delayLongPress={340}
+                    hitSlop={2}
+                    style={styles.drawerTaskMain}
+                  >
                     <Text
                       style={[styles.drawerTaskText, { color: t.text }, active && styles.drawerTaskTextActive]}
                       numberOfLines={1}
@@ -1252,32 +1560,26 @@ function AgentWorkbench() {
                 </View>
               );
             })}
-            {sortedThreads.length > 5 ? (
+            {recentThreads.map((item) => (
+              <Press
+                key={`${item.ws}-${item.thread.id}`}
+                onPress={() => openRecentThread(item.ws, item.thread.id)}
+                hitSlop={2}
+                style={[styles.drawerTaskRow, { paddingLeft: 8, paddingVertical: 9 }]}
+              >
+                <View style={{ flex: 1 }}>
+                  <Text style={[styles.drawerTaskText, { color: t.text }]} numberOfLines={1}>{item.thread.title}</Text>
+                  <Text style={[styles.drawerRecentWs, { color: t.faint }]} numberOfLines={1}>{item.ws}</Text>
+                </View>
+              </Press>
+            ))}
+            {!recentCurrent.length && !recentThreads.length ? (
+              <Text style={[styles.drawerEmptyText, { color: t.faint }]}>还没有任务，输入一句话开始吧</Text>
+            ) : null}
+            {sortedThreads.length > 6 ? (
               <Press onPress={() => openSheetFromDrawer('history')} hitSlop={4} style={styles.drawerMoreRow}>
                 <Text style={[styles.drawerMoreText, { color: t.muted }]}>查看更多（{sortedThreads.length}）</Text>
               </Press>
-            ) : null}
-
-            {recentThreads.length ? (
-              <>
-                <View style={[styles.drawerSectionRow, { marginTop: 12 }]}>
-                  <Text style={[styles.drawerSection, { color: t.faint }]}>最近</Text>
-                  <Ionicons name="chevron-down" size={12} color={t.faint} />
-                </View>
-                {recentThreads.map((item) => (
-                  <Press
-                    key={`${item.ws}-${item.thread.id}`}
-                    onPress={() => openRecentThread(item.ws, item.thread.id)}
-                    hitSlop={2}
-                    style={[styles.drawerTaskRow, { paddingLeft: 8, paddingVertical: 9 }]}
-                  >
-                    <View style={{ flex: 1 }}>
-                      <Text style={[styles.drawerTaskText, { color: t.text }]} numberOfLines={1}>{item.thread.title}</Text>
-                      <Text style={[styles.drawerRecentWs, { color: t.faint }]} numberOfLines={1}>{item.ws}</Text>
-                    </View>
-                  </Press>
-                ))}
-              </>
             ) : null}
 
             <View style={[styles.drawerSectionRow, { marginTop: 12 }]}>
@@ -1288,7 +1590,7 @@ function AgentWorkbench() {
               const active = item.name === workspace;
               return (
                 <Press key={item.name} onPress={() => chooseWorkspace(item.name)} hitSlop={2} style={styles.drawerGroupRow}>
-                  <Ionicons name={active ? 'folder-open-outline' : 'folder-outline'} size={16} color={active ? t.accent : t.muted} />
+                  <Ionicons name={wsIconName(item.name) as any} size={16} color={active ? t.accent : t.muted} />
                   <Text style={[styles.drawerGroupText, { color: active ? t.accent : t.text }]} numberOfLines={1}>{item.name}</Text>
                   <Text style={[styles.drawerGroupCount, { color: t.faint }]}>{item.fileCount}</Text>
                 </Press>
@@ -1465,7 +1767,7 @@ function AgentWorkbench() {
           <View>
             <SheetHeader title="工作空间" onClose={closeSheet} onBack={sheetStack.length ? backSheet : undefined} />
             <Text style={[styles.sheetSubText, { color: t.muted }]}>
-              Agent 只能读写所选工作空间内的文件；Source Code 需通过转发工具只读访问。
+              Agent 只能读写所选工作空间内的文件；Source Code 需通过转发工具只读访问。点右侧调色板按钮可从内置图标库更换工作空间图标。
             </Text>
             <View style={[styles.listCard, { backgroundColor: t.card, borderColor: t.line }]}>
               {workspaces.map((item, idx) => {
@@ -1475,10 +1777,13 @@ function AgentWorkbench() {
                     {idx > 0 ? <View style={[styles.listDivider, { backgroundColor: t.line }]} /> : null}
                     <View style={styles.wsRow}>
                       <Press onPress={() => chooseWorkspace(item.name)} style={styles.wsRowMain} hitSlop={4}>
-                        <Ionicons name={active ? 'folder-open-outline' : 'folder-outline'} size={18} color={active ? t.accent : t.muted} />
+                        <Ionicons name={wsIconName(item.name) as any} size={18} color={active ? t.accent : t.muted} />
                         <Text style={[styles.wsName, { color: active ? t.accent : t.text }]} numberOfLines={1}>{item.name}</Text>
                         <Text style={[styles.wsCount, { color: t.faint }]}>{item.fileCount} 个文件</Text>
                         {active ? <Ionicons name="checkmark-circle" size={18} color={t.accent} /> : null}
+                      </Press>
+                      <Press onPress={() => openIconPicker(item.name)} hitSlop={6} style={styles.wsDelete}>
+                        <Ionicons name="color-palette-outline" size={17} color={t.accent} />
                       </Press>
                       {item.name !== 'default' ? (
                         <Press onPress={() => removeWorkspace(item.name)} hitSlop={6} style={styles.wsDelete}>
@@ -1508,6 +1813,38 @@ function AgentWorkbench() {
           </View>
         ) : null}
 
+        {sheet === 'wsIcon' ? (
+          <View>
+            <SheetHeader
+              title="选择工作区图标"
+              sub={`工作区：${iconTarget}`}
+              onClose={closeSheet}
+              onBack={sheetStack.length ? backSheet : undefined}
+            />
+            <Text style={[styles.sheetSubText, { color: t.muted }]}>
+              内置 {WORKSPACE_ICONS.length} 个图标，点一下立即生效。
+            </Text>
+            <View style={styles.iconGrid}>
+              {WORKSPACE_ICONS.map((icon) => {
+                const active = wsIconName(iconTarget) === icon;
+                return (
+                  <Press
+                    key={icon}
+                    onPress={() => chooseWorkspaceIcon(icon)}
+                    hitSlop={3}
+                    style={[
+                      styles.iconCell,
+                      { backgroundColor: active ? t.accent : t.card, borderColor: active ? t.accent : t.line },
+                    ]}
+                  >
+                    <Ionicons name={icon as any} size={22} color={active ? colors.white : t.text} />
+                  </Press>
+                );
+              })}
+            </View>
+          </View>
+        ) : null}
+
         {sheet === 'history' ? (
           <View>
             <SheetHeader
@@ -1529,7 +1866,13 @@ function AgentWorkbench() {
                   <View key={thread.id}>
                     {idx > 0 ? <View style={[styles.listDivider, { backgroundColor: t.line }]} /> : null}
                     <View style={styles.wsRow}>
-                      <Press onPress={() => switchThread(thread.id)} style={styles.wsRowMain} hitSlop={4}>
+                      <Press
+                        onPress={() => switchThread(thread.id)}
+                        onLongPress={(e) => openThreadMenu(thread, e)}
+                        delayLongPress={340}
+                        style={styles.wsRowMain}
+                        hitSlop={4}
+                      >
                         <Ionicons name={active ? 'chatbubble-ellipses' : 'chatbubble-ellipses-outline'} size={17} color={active ? t.accent : t.muted} />
                         <View style={{ flex: 1 }}>
                           <Text style={[styles.wsName, { color: active ? t.accent : t.text }]} numberOfLines={1}>{thread.title}</Text>
@@ -1580,9 +1923,9 @@ function AgentWorkbench() {
                       )}
                     </View>
                     <View style={{ flex: 1 }}>
-                      <Text style={[styles.modelName, { color: t.text }]} numberOfLines={1}>{item.model}</Text>
+                      <Text style={[styles.modelName, { color: t.text }]} numberOfLines={1}>{item.title}</Text>
                       <Text style={[styles.modelSub, { color: item.hasKey ? t.faint : '#d97706' }]} numberOfLines={1}>
-                        {item.providerName}{item.hasKey ? '' : ' · 未配置 Key'}
+                        {item.providerName}{item.label ? ` · ${item.model}` : ''}{item.hasKey ? '' : ' · 未配置 Key'}
                       </Text>
                     </View>
                     {item.active ? <Ionicons name="checkmark" size={20} color={colors.success} /> : null}
@@ -1827,7 +2170,127 @@ function AgentWorkbench() {
           </View>
         ) : null}
       </SheetModal>
+
+      {/* 长按菜单（消息 / 任务） */}
+      {menu && menuItems.length ? (
+        <PopoverMenu open x={menu.x} y={menu.y} items={menuItems} onClose={() => setMenu(null)} />
+      ) : null}
+
+      {/* 重命名任务 */}
+      {renameTarget ? (
+        <RenameDialog
+          value={renameText}
+          onChangeText={setRenameText}
+          onCancel={() => setRenameTarget(null)}
+          onSave={confirmRenameThread}
+        />
+      ) : null}
     </View>
+  );
+}
+
+function PopoverMenu({
+  open,
+  x,
+  y,
+  items,
+  onClose,
+}: {
+  open: boolean;
+  x: number;
+  y: number;
+  items: MenuItem[];
+  onClose: () => void;
+}) {
+  const { t } = useTheme();
+  const { width, height } = Dimensions.get('window');
+  const { mounted, anim } = useOverlayAnim(open);
+  if (!mounted) return null;
+  const cardW = 188;
+  const cardH = items.length * 48 + 20 + (items.some((item) => item.divided) ? 12 : 0);
+  const left = Math.min(Math.max(12, x - cardW / 2), width - cardW - 12);
+  const top = Math.min(Math.max(76, y - 36), height - cardH - 28);
+  const opacity = anim.interpolate({ inputRange: [0, 1], outputRange: [0, 1], extrapolate: 'clamp' });
+  const scale = anim.interpolate({ inputRange: [0, 1], outputRange: [0.9, 1], extrapolate: 'clamp' });
+  return (
+    <Modal visible transparent animationType="none" statusBarTranslucent onRequestClose={onClose}>
+      <View style={styles.overlayRoot}>
+        <Pressable style={StyleSheet.absoluteFill} onPress={onClose} />
+        <Animated.View
+          style={[
+            styles.popoverCard,
+            {
+              left,
+              top,
+              width: cardW,
+              backgroundColor: t.card,
+              borderColor: t.line,
+              opacity,
+              transform: [{ scale }],
+            },
+          ]}
+        >
+          {items.map((item) => (
+            <View key={item.key}>
+              {item.divided ? <View style={[styles.popoverDivider, { backgroundColor: t.line }]} /> : null}
+              <Press
+                onPress={() => {
+                  onClose();
+                  item.onPress();
+                }}
+                hitSlop={2}
+                style={styles.popoverRow}
+              >
+                <Ionicons name={item.icon} size={18} color={item.danger ? '#e5484d' : t.text} />
+                <Text style={[styles.popoverLabel, { color: item.danger ? '#e5484d' : t.text }]}>{item.label}</Text>
+              </Press>
+            </View>
+          ))}
+        </Animated.View>
+      </View>
+    </Modal>
+  );
+}
+
+function RenameDialog({
+  value,
+  onChangeText,
+  onCancel,
+  onSave,
+}: {
+  value: string;
+  onChangeText: (text: string) => void;
+  onCancel: () => void;
+  onSave: () => void;
+}) {
+  const { t } = useTheme();
+  return (
+    <Modal visible transparent animationType="fade" statusBarTranslucent onRequestClose={onCancel}>
+      <View style={styles.dialogMask}>
+        <Pressable style={StyleSheet.absoluteFill} onPress={onCancel} />
+        <View style={[styles.dialogCard, { backgroundColor: t.card }]}>
+          <Text style={[styles.dialogTitle, { color: t.text }]}>重命名任务</Text>
+          <TextInput
+            value={value}
+            onChangeText={onChangeText}
+            autoFocus
+            maxLength={30}
+            placeholder="任务名称"
+            placeholderTextColor={t.faint}
+            style={[styles.dialogInput, { color: t.text, backgroundColor: t.bg, borderColor: t.line }]}
+            onSubmitEditing={onSave}
+          />
+          <View style={styles.dialogActions}>
+            <Press onPress={onCancel} style={[styles.dialogBtn, { backgroundColor: t.bg }]}>
+              <Text style={[styles.dialogBtnText, { color: t.muted }]}>取消</Text>
+            </Press>
+            <Press onPress={onSave} style={[styles.dialogBtn, { backgroundColor: t.text }]}>
+              <Text style={[styles.dialogBtnText, { color: colors.white }]}>保存</Text>
+            </Press>
+          </View>
+        </View>
+      </View>
+    </Modal>
   );
 }
 
@@ -2539,6 +3002,55 @@ const styles = StyleSheet.create({
   drawerToolTitle: { fontSize: 13.5, fontWeight: '600' },
   drawerToolSub: { fontSize: 10.5, marginTop: 2 },
   drawerToolDivider: { height: StyleSheet.hairlineWidth, marginLeft: 54 },
+
+  queueBar: { flexDirection: 'row', alignItems: 'center', borderRadius: 16, paddingLeft: 10, marginBottom: 8 },
+  queueMain: { flex: 1, flexDirection: 'row', alignItems: 'center', gap: 7, paddingVertical: 10 },
+  queueTag: { paddingHorizontal: 6, paddingVertical: 2, borderRadius: 6 },
+  queueTagText: { fontSize: 10, fontWeight: '800' },
+  queueText: { flex: 1, fontSize: 13, fontWeight: '500' },
+  queueMore: { width: 38, height: 40, alignItems: 'center', justifyContent: 'center' },
+  quoteBar: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 7,
+    borderWidth: StyleSheet.hairlineWidth,
+    borderRadius: 14,
+    paddingHorizontal: 11,
+    paddingVertical: 8,
+    marginBottom: 8,
+  },
+  quoteText: { flex: 1, fontSize: 11.5 },
+  drawerEmptyText: { fontSize: 12, paddingHorizontal: 10, paddingVertical: 12 },
+  iconGrid: { flexDirection: 'row', flexWrap: 'wrap', gap: 8, paddingHorizontal: 2, paddingBottom: 6 },
+  iconCell: {
+    width: 50,
+    height: 50,
+    borderRadius: 14,
+    borderWidth: StyleSheet.hairlineWidth,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  popoverCard: {
+    position: 'absolute',
+    borderRadius: 20,
+    borderWidth: StyleSheet.hairlineWidth,
+    paddingVertical: 6,
+    shadowColor: '#0f172a',
+    shadowOpacity: 0.18,
+    shadowRadius: 22,
+    shadowOffset: { width: 0, height: 10 },
+    elevation: 12,
+  },
+  popoverRow: { flexDirection: 'row', alignItems: 'center', gap: 11, paddingHorizontal: 16, paddingVertical: 12 },
+  popoverLabel: { fontSize: 14.5, fontWeight: '600' },
+  popoverDivider: { height: StyleSheet.hairlineWidth, marginHorizontal: 12, marginVertical: 4 },
+  dialogMask: { flex: 1, backgroundColor: 'rgba(10,12,16,0.42)', alignItems: 'center', justifyContent: 'center', paddingHorizontal: 28 },
+  dialogCard: { width: '100%', maxWidth: 330, borderRadius: 22, padding: 18, gap: 12 },
+  dialogTitle: { fontSize: 16, fontWeight: '800' },
+  dialogInput: { height: 46, borderRadius: 13, borderWidth: StyleSheet.hairlineWidth, paddingHorizontal: 12, fontSize: 14.5 },
+  dialogActions: { flexDirection: 'row', gap: 10 },
+  dialogBtn: { flex: 1, height: 42, borderRadius: 21, alignItems: 'center', justifyContent: 'center' },
+  dialogBtnText: { fontSize: 14, fontWeight: '700' },
 
   gateHeader: { paddingHorizontal: 18, paddingBottom: 10 },
   gateHeadTitle: { fontSize: 20, fontWeight: '800' },

@@ -5,10 +5,12 @@ import React, { useEffect, useRef, useState } from 'react';
 import { Alert, Image, Platform, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
-import { Btn, Field, Press, TopBar, useToast } from '../../shared/components/ui';
+import { Avatar, Btn, Field, Press, useToast } from '../../shared/components/ui';
 import { RootStackParamList } from '../../shared/navigation';
 import { colors } from '../../shared/theme/theme';
 import { useTheme } from '../../shared/theme/theme-mode';
+import { useKeyboardHeight } from '../../shared/lib/useKeyboardHeight';
+import { useAuth } from '../../shared/lib/auth';
 import { DEFAULT_MODEL_CONFIG, DEFAULT_SYSTEM_PROMPT, ModelConfig, PROVIDERS, ToolRule } from '../types';
 import { defaultToolRule } from '../approval';
 import { fetchRemoteModels, RemoteModel, resolveModelCapabilities, testModelConnection } from '../model';
@@ -86,6 +88,9 @@ export function AgentSettingsScreen() {
   const { t } = useTheme();
   const toast = useToast();
   const soft = t.mode === 'soft';
+  const keyboardHeight = useKeyboardHeight();
+  const { user } = useAuth();
+  const [openSection, setOpenSection] = useState('');
   const [saved, saveConfig, loaded] = useModelConfig();
   const [draft, setDraft] = useState<ModelConfig>({ ...DEFAULT_MODEL_CONFIG });
   const [testing, setTesting] = useState(false);
@@ -283,11 +288,26 @@ export function AgentSettingsScreen() {
     });
     return unsub;
   }, [navigation, dirty, draft, saved, saving]);
+  const providerName = PROVIDERS.find((item) => item.key === draft.provider)?.label || draft.provider;
+  const contextText = (size: number) => (size >= 1000000 ? '1M' : size >= 1000 ? Math.round(size / 1000) + 'K' : String(size));
+  const permText = ({ manual: '手动审批', auto: '自动审批', full: '完全访问', custom: '自定义' } as Record<string, string>)[draft.permissionMode || 'auto'] || '自动审批';
+  const effortText = ({ off: '默认', minimal: '极低', low: '低', medium: '中', high: '高' } as Record<string, string>)[draft.reasoningEffort || 'off'] || '默认';
+  const terminalText = ({ auto: '自动', builtin: '内置 sh', termux: 'Termux' } as Record<string, string>)[draft.terminalBackend || 'auto'] || '自动';
+  const isDefaultPrompt = draft.systemPrompt.trim() === DEFAULT_SYSTEM_PROMPT.trim();
+  const toggleSection = (key: string) => setOpenSection((prev) => (prev === key ? '' : key));
+  const modelLogoImage = logoForModel(draft.provider, draft.model);
+
   return (
-    <View style={[styles.root, { backgroundColor: t.bg }]}>
-      <TopBar title="Agent 设置" subtitle="模型、保活与沙箱" onBack={() => navigation.goBack()} />
+    <View style={[styles.root, { backgroundColor: t.bg, paddingBottom: keyboardHeight }]}>
+      <View style={[styles.header, { paddingTop: insets.top + 6 }]}>
+        <Press onPress={() => navigation.goBack()} hitSlop={8} style={[styles.headBtn, { backgroundColor: t.card, borderColor: t.line }]}>
+          <Ionicons name="chevron-back" size={22} color={t.text} />
+        </Press>
+        <Text style={[styles.headTitle, { color: t.text }]}>Agent 设置</Text>
+        <View style={{ width: 38 }} />
+      </View>
       <ScrollView
-        contentContainerStyle={{ padding: 16, paddingBottom: insets.bottom + (dirty ? 112 : 40) }}
+        contentContainerStyle={{ paddingHorizontal: 14, paddingTop: 8, paddingBottom: insets.bottom + (dirty ? 132 : 44) }}
         keyboardShouldPersistTaps="handled"
         showsVerticalScrollIndicator={false}
       >
@@ -300,111 +320,177 @@ export function AgentSettingsScreen() {
           </View>
         ) : null}
 
-        <View style={[styles.card, cardChrome, { marginBottom: 12 }]}>
-          <View style={styles.cardHead}>
-            <Text style={[styles.cardTitle, { color: t.muted }]}>服务商预设</Text>
-            <Text style={[styles.cardHint, { color: t.faint }]}>兼容 OpenAI Chat Completions</Text>
-          </View>
-          <View style={styles.providerWrap}>
-            {PROVIDERS.map((provider) => {
-              const active = draft.provider === provider.key;
-              return (
-                <Press
-                  key={provider.key}
-                  onPress={() => {
-                    const keys = { ...(draft.providerKeys || {}) };
-                    if (draft.apiKey.trim()) keys[draft.provider] = draft.apiKey.trim();
-                    const nextKey = provider.key === draft.provider ? draft.apiKey : keys[provider.key] || '';
-                    patch({
-                      provider: provider.key,
-                      baseUrl: provider.baseUrl || draft.baseUrl,
-                      model: provider.model || draft.model,
-                      apiKey: nextKey,
-                      providerKeys: keys,
-                    });
-                  }}
-                  style={[styles.providerChip, { backgroundColor: active ? t.accent : t.sunken }]}
-                  hitSlop={4}
-                >
-                  {logoForModel(provider.key, provider.model) ? (
-                    <View style={styles.providerLogoWrap}>
-                      <Image source={logoForModel(provider.key, provider.model)!} style={styles.providerLogo} resizeMode="contain" />
-                    </View>
-                  ) : null}
-                  <Text style={[styles.providerText, { color: active ? colors.white : t.body }]}>{provider.label}</Text>
-                </Press>
-              );
-            })}
-          </View>
+        {/* 账号卡片：头像与名称读 APP 当前登录账号 */}
+        <View style={[styles.profileCard, cardChrome]}>
+          <Press
+            onPress={() => {
+              if (user) navigation.navigate('EditProfile');
+              else navigation.navigate('Login');
+            }}
+            hitSlop={4}
+            style={styles.profileMain}
+          >
+            <Avatar uri={user?.avatar} name={user?.nickname || user?.username} size={50} />
+            <View style={{ flex: 1 }}>
+              <Text style={[styles.profileName, { color: t.text }]} numberOfLines={1}>
+                {user?.nickname || user?.username || '未登录'}
+              </Text>
+              <Text style={[styles.profileSub, { color: t.faint }]} numberOfLines={1}>
+                {user
+                  ? `@${user.username} · LV${user.level ?? 0}${user.level_title ? ' ' + user.level_title : ''}`
+                  : '登录后同步账号头像与昵称'}
+              </Text>
+            </View>
+            <Ionicons name="chevron-forward" size={18} color={t.faint} />
+          </Press>
         </View>
 
-        <View style={[styles.card, cardChrome, { marginBottom: 12 }]}>
-          <View style={styles.cardHead}>
-            <Text style={[styles.cardTitle, { color: t.muted }]}>模型自定义</Text>
-            <Text style={[styles.cardHint, { color: t.faint }]}>Key 只保存在本机</Text>
+        {/* 当前模型状态卡 */}
+        <View style={[styles.statusCard, cardChrome]}>
+          <View style={styles.statusLeft}>
+            <View style={[styles.statusLogoWrap, { backgroundColor: t.bg }]}>
+              {modelLogoImage ? (
+                <Image source={modelLogoImage} style={styles.statusLogo} resizeMode="contain" />
+              ) : (
+                <Ionicons name="sparkles" size={20} color={t.accent} />
+              )}
+            </View>
+            <View style={{ flex: 1 }}>
+              <Text style={[styles.statusTitle, { color: t.text }]} numberOfLines={1}>
+                {draft.model || '未选择模型'}
+              </Text>
+              <Text style={[styles.statusSub, { color: t.faint }]} numberOfLines={1}>
+                {providerName} · {draft.apiKey.trim() ? 'API Key 已填写' : '未填写 API Key'}
+              </Text>
+            </View>
           </View>
-          <Field label="Base URL" value={draft.baseUrl} onChangeText={(value) => patch({ baseUrl: value })} placeholder="https://api.deepseek.com/v1" />
-          <Field label="API Key" value={draft.apiKey} onChangeText={(value) => patch({ apiKey: value })} placeholder="sk-..." secure />
-          <Field label="模型名称" value={draft.model} onChangeText={(value) => patch({ model: value })} placeholder="deepseek-chat" />
-          <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8, marginBottom: 8 }}>
-            <Press onPress={() => { fetchedKeyRef.current = ''; loadModels(false); }} hitSlop={4} style={[styles.modelFetchBtn, { backgroundColor: t.accentSoft }]}>
-              <Ionicons name="cloud-download-outline" size={14} color={t.accent} />
-              <Text style={[styles.modelFetchText, { color: t.accent }]}>{loadingModels ? '拉取中…' : '从 API 拉取可用模型'}</Text>
-            </Press>
-            {draft.contextWindow ? <Text style={[styles.modelCtxText, { color: t.faint }]}>上下文 {draft.contextWindow.toLocaleString()} tokens{draft.capabilities?.source ? ' · ' + draft.capabilities.source : ''}</Text> : null}
-          </View>
-          {modelsError ? <Text style={[styles.modelsErr, { color: '#b45309' }]}>{modelsError}</Text> : null}
-          {remoteModels.length ? (
-            <View style={styles.modelChips}>
-              {remoteModels.map((item) => {
-                const active = draft.model === item.id;
-                return (
-                  <Press
-                    key={item.id}
-                    onPress={() => { selectModel(item); }}
-                    hitSlop={4}
-                    style={[styles.modelChip, { backgroundColor: active ? t.accent : t.sunken }]}
-                  >
-                    <Text style={[styles.modelChipText, { color: active ? colors.white : t.text }]} numberOfLines={1}>{item.id}</Text>
-                  </Press>
-                );
-              })}
+          <Press onPress={runTest} hitSlop={4} disabled={testing} style={[styles.testPill, { backgroundColor: t.text }]}>
+            <Text style={[styles.testPillText, { color: colors.white }]}>{testing ? '测试中…' : '测试连接'}</Text>
+          </Press>
+        </View>
+
+        {/* 模型与对话 */}
+        <Text style={[styles.groupTitle, { color: t.faint }]}>模型与对话</Text>
+        <View style={[styles.groupCard, cardChrome]}>
+          <SettingRow
+            icon="key-outline"
+            title="服务商与 API Key"
+            value={providerName}
+            expanded={openSection === 'provider'}
+            onPress={() => toggleSection('provider')}
+          />
+          {openSection === 'provider' ? (
+            <View style={[styles.panel, { backgroundColor: t.bg, borderColor: t.line }]}>
+              <View style={styles.providerWrap}>
+                {PROVIDERS.map((provider) => {
+                  const active = draft.provider === provider.key;
+                  return (
+                    <Press
+                      key={provider.key}
+                      onPress={() => {
+                        const keys = { ...(draft.providerKeys || {}) };
+                        if (draft.apiKey.trim()) keys[draft.provider] = draft.apiKey.trim();
+                        const nextKey = provider.key === draft.provider ? draft.apiKey : keys[provider.key] || '';
+                        patch({
+                          provider: provider.key,
+                          baseUrl: provider.baseUrl || draft.baseUrl,
+                          model: provider.model || draft.model,
+                          apiKey: nextKey,
+                          providerKeys: keys,
+                        });
+                      }}
+                      style={[styles.providerChip, { backgroundColor: active ? t.accent : t.card }]}
+                      hitSlop={4}
+                    >
+                      {logoForModel(provider.key, provider.model) ? (
+                        <View style={styles.providerLogoWrap}>
+                          <Image source={logoForModel(provider.key, provider.model)!} style={styles.providerLogo} resizeMode="contain" />
+                        </View>
+                      ) : null}
+                      <Text style={[styles.providerText, { color: active ? colors.white : t.body }]}>{provider.label}</Text>
+                    </Press>
+                  );
+                })}
+              </View>
+              <Text style={[styles.panelHint, { color: t.faint }]}>兼容 OpenAI Chat Completions，API Key 只保存在本机</Text>
+              <Field label="Base URL" value={draft.baseUrl} onChangeText={(value) => patch({ baseUrl: value })} placeholder="https://api.deepseek.com/v1" />
+              <Field label="API Key" value={draft.apiKey} onChangeText={(value) => patch({ apiKey: value })} placeholder="sk-..." secure />
+              <Field label="模型名称" value={draft.model} onChangeText={(value) => patch({ model: value })} placeholder="deepseek-chat" />
+              <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8, marginBottom: 8 }}>
+                <Press onPress={() => { fetchedKeyRef.current = ''; loadModels(false); }} hitSlop={4} style={[styles.modelFetchBtn, { backgroundColor: t.accentSoft }]}>
+                  <Ionicons name="cloud-download-outline" size={14} color={t.accent} />
+                  <Text style={[styles.modelFetchText, { color: t.accent }]}>{loadingModels ? '拉取中…' : '从 API 拉取可用模型'}</Text>
+                </Press>
+                {draft.contextWindow ? (
+                  <Text style={[styles.modelCtxText, { color: t.faint }]}>
+                    上下文 {draft.contextWindow.toLocaleString()} tokens{draft.capabilities?.source ? ' · ' + draft.capabilities.source : ''}
+                  </Text>
+                ) : null}
+              </View>
+              {modelsError ? <Text style={[styles.modelsErr, { color: '#b45309' }]}>{modelsError}</Text> : null}
+              {remoteModels.length ? (
+                <View style={styles.modelChips}>
+                  {remoteModels.map((item) => {
+                    const active = draft.model === item.id;
+                    return (
+                      <Press
+                        key={item.id}
+                        onPress={() => { selectModel(item); }}
+                        hitSlop={4}
+                        style={[styles.modelChip, { backgroundColor: active ? t.accent : t.card }]}
+                      >
+                        <Text style={[styles.modelChipText, { color: active ? colors.white : t.text }]} numberOfLines={1}>{item.id}</Text>
+                      </Press>
+                    );
+                  })}
+                </View>
+              ) : null}
+              <Field
+                label="对话接口（自动拼接）"
+                value={`${draft.baseUrl.trim().replace(/\/+$/, '')}/chat/completions`}
+                onChangeText={() => undefined}
+                placeholder="保存后生效"
+              />
             </View>
           ) : null}
-          <Field
-            label="对话接口（自动拼接）"
-            value={`${draft.baseUrl.trim().replace(/\/+$/, '')}/chat/completions`}
-            onChangeText={() => undefined}
-            placeholder="保存后生效"
+          <View style={[styles.rowDivider, { backgroundColor: t.line }]} />
+          <SettingRow
+            icon="albums-outline"
+            title="上下文窗口"
+            value={contextText(draft.contextWindow || 64000)}
+            expanded={openSection === 'context'}
+            onPress={() => toggleSection('context')}
           />
-          <View style={styles.stepperGroup}>
-            <Stepper label="温度" hint="越低越稳定，越高越发散" value={draft.temperature} onChange={(value) => patch({ temperature: value })} step={0.1} min={0} max={1.5} digits={1} />
-            <Stepper label="最大输出 tokens" hint="单次回复上限" value={draft.maxTokens} onChange={(value) => patch({ maxTokens: value })} step={256} min={256} max={8192} />
-            <Stepper label="单轮最大步数" hint="工具调用循环上限（可点数字直接输入）" value={draft.maxSteps} onChange={(value) => patch({ maxSteps: value })} step={1} min={1} max={500} />
-            <Stepper label="上下文轮数" hint="每次带给模型的最近轮数（可点数字直接输入）" value={draft.contextTurns} onChange={(value) => patch({ contextTurns: value })} step={1} min={2} max={500} />
-            <View style={styles.chipRow}>
-              <View style={{ flex: 1 }}>
-                <Text style={[styles.stepperLabel, { color: t.text }]}>上下文长度</Text>
-                <Text style={[styles.stepperHint, { color: t.faint }]}>按估算 tokens 自动裁掉最早消息</Text>
-              </View>
+          {openSection === 'context' ? (
+            <View style={[styles.panel, { backgroundColor: t.bg, borderColor: t.line }]}>
+              <Text style={[styles.panelHint, { color: t.faint }]}>按估算 tokens 自动裁掉最早消息；默认 500K，可点选常用档位</Text>
               <View style={styles.chips}>
                 {[8000, 16000, 32000, 64000, 128000, 256000, 300000, 500000, 512000, 1000000].map((size) => {
                   const active = (draft.contextWindow || 64000) === size;
                   return (
                     <Press key={size} onPress={() => patch({ contextWindow: size })} hitSlop={4}>
-                      <View style={[styles.chip, { backgroundColor: active ? t.accent : t.sunken }]}>
-                        <Text style={[styles.chipText, { color: active ? colors.white : t.muted }]}>{size >= 1000000 ? '1M' : size >= 1000 ? Math.round(size / 1000) + 'K' : size}</Text>
+                      <View style={[styles.chip, { backgroundColor: active ? t.accent : t.card }]}>
+                        <Text style={[styles.chipText, { color: active ? colors.white : t.muted }]}>{contextText(size)}</Text>
                       </View>
                     </Press>
                   );
                 })}
               </View>
             </View>
-            <View style={styles.chipRow}>
-              <View style={{ flex: 1 }}>
-                <Text style={[styles.stepperLabel, { color: t.text }]}>思考强度</Text>
-                <Text style={[styles.stepperHint, { color: t.faint }]}>按接口 reasoning_effort 定义（minimal/low/medium/high）；默认不传，不支持会自动忽略重试</Text>
-              </View>
+          ) : null}
+          <View style={[styles.rowDivider, { backgroundColor: t.line }]} />
+          <SettingRow
+            icon="bulb-outline"
+            title="思考强度"
+            value={effortText}
+            expanded={openSection === 'effort'}
+            onPress={() => toggleSection('effort')}
+          />
+          {openSection === 'effort' ? (
+            <View style={[styles.panel, { backgroundColor: t.bg, borderColor: t.line }]}>
+              <Text style={[styles.panelHint, { color: t.faint }]}>
+                按接口 reasoning_effort 定义（minimal/low/medium/high）；默认不传，不支持会自动忽略重试
+              </Text>
               <View style={styles.chips}>
                 {([
                   { key: 'off' as const, label: '默认' },
@@ -416,7 +502,7 @@ export function AgentSettingsScreen() {
                   const active = (draft.reasoningEffort || 'off') === item.key;
                   return (
                     <Press key={item.key} onPress={() => patch({ reasoningEffort: item.key })} hitSlop={4}>
-                      <View style={[styles.chip, { backgroundColor: active ? t.accent : t.sunken }]}>
+                      <View style={[styles.chip, { backgroundColor: active ? t.accent : t.card }]}>
                         <Text style={[styles.chipText, { color: active ? colors.white : t.muted }]}>{item.label}</Text>
                       </View>
                     </Press>
@@ -424,167 +510,252 @@ export function AgentSettingsScreen() {
                 })}
               </View>
             </View>
-          </View>
-          <View style={styles.promptHead}>
-            <Text style={[styles.fieldLabel, { color: t.muted }]}>系统提示词</Text>
-            <Press onPress={() => patch({ systemPrompt: DEFAULT_SYSTEM_PROMPT })} hitSlop={6}>
-              <Text style={[styles.resetLink, { color: t.accent }]}>恢复默认</Text>
-            </Press>
-          </View>
-          <Field
-            value={draft.systemPrompt}
-            onChangeText={(value) => patch({ systemPrompt: value })}
-            placeholder="告诉 Agent 它的角色与边界"
-            multiline
-            style={{ minHeight: 170 }}
+          ) : null}
+          <View style={[styles.rowDivider, { backgroundColor: t.line }]} />
+          <SettingRow
+            icon="options-outline"
+            title="温度与输出上限"
+            value={`${draft.temperature.toFixed(1)} · ${draft.maxTokens} tokens`}
+            expanded={openSection === 'sampling'}
+            onPress={() => toggleSection('sampling')}
           />
-          <View style={styles.btnRow}>
-            <Btn label="保存配置" onPress={save} loading={saving} style={{ flex: 1 }} />
-            <Btn label="测试连接" variant="soft" onPress={runTest} loading={testing} style={{ flex: 1 }} />
-          </View>
-        </View>
-
-        <View style={[styles.card, cardChrome, { marginBottom: 12 }]}>
-          <View style={styles.cardHead}>
-            <Text style={[styles.cardTitle, { color: t.muted }]}>操作审批</Text>
-            <Text style={[styles.cardHint, { color: t.faint }]}>Agent 调用工具前</Text>
-          </View>
-          {([
-            { key: 'manual' as const, icon: 'hand-left-outline' as const, title: '手动审批', desc: '重要操作由你确认，每次工具调用都会先询问', tint: t.text },
-            { key: 'auto' as const, icon: 'shield-checkmark-outline' as const, title: '自动审批', desc: '由 AI 审核，只读查询直接放行，危险操作再询问你', tint: t.accent },
-            { key: 'full' as const, icon: 'warning-outline' as const, title: '完全访问', desc: '不经审批，直接在本机运行（谨慎开启）', tint: '#b45309' },
-            { key: 'custom' as const, icon: 'settings-outline' as const, title: '自定义', desc: '按工具设置 允许 / 询问 / 禁止 规则', tint: t.text },
-          ]).map((item) => {
-            const active = (draft.permissionMode || 'auto') === item.key;
-            return (
-              <Press key={item.key} onPress={() => patch({ permissionMode: item.key })} hitSlop={4}>
-                <View style={[styles.permRow, { backgroundColor: active ? t.sunken : 'transparent', borderRadius: t.radius.control }]}>
-                  <Ionicons name={item.icon} size={18} color={item.tint} />
-                  <View style={{ flex: 1 }}>
-                    <Text style={[styles.permTitle, { color: item.key === 'auto' ? t.accent : item.key === 'full' ? '#b45309' : t.text }]}>{item.title}</Text>
-                    <Text style={[styles.permDesc, { color: t.faint }]}>{item.desc}</Text>
-                  </View>
-                  {active ? <Ionicons name="checkmark" size={17} color={t.accent} /> : null}
-                </View>
-              </Press>
-            );
-          })}
-          {(draft.permissionMode || 'auto') === 'custom' ? (
-            <View style={[styles.rulesBox, { borderTopColor: t.line }]}>
-              <Text style={[styles.rulesHint, { color: t.faint }]}>
-                点一下在 允许 → 询问 → 禁止 之间切换；没设置的工具，读取类默认允许、写入/命令/删除默认询问。
-              </Text>
-              {[
-                { name: 'list_files', label: '列目录' },
-                { name: 'read_file', label: '读文件' },
-                { name: 'write_file', label: '写文件' },
-                { name: 'make_dir', label: '建目录' },
-                { name: 'delete_path', label: '删除文件 / 目录' },
-                { name: 'http_request', label: '联网请求' },
-                { name: 'shell', label: '受限模拟终端' },
-                { name: 'system_shell', label: '真实终端（内置 sh / Termux）' },
-                { name: 'relay_list_source', label: '转发：列源码目录' },
-                { name: 'relay_read_source', label: '转发：读源码文本' },
-              ].map((tool) => {
-                const rule: ToolRule = draft.toolRules?.[tool.name] || defaultToolRule(tool.name);
-                const next: ToolRule = rule === 'allow' ? 'ask' : rule === 'ask' ? 'deny' : 'allow';
-                const label = rule === 'allow' ? '允许' : rule === 'ask' ? '询问' : '禁止';
-                const color = rule === 'allow' ? '#15803d' : rule === 'ask' ? '#b45309' : t.danger;
-                const bg = rule === 'allow' ? '#dcfce7' : rule === 'ask' ? '#fef3c7' : '#fee2e2';
-                return (
-                  <Press
-                    key={tool.name}
-                    onPress={() => patch({ toolRules: { ...(draft.toolRules || {}), [tool.name]: next } })}
-                    hitSlop={4}
-                  >
-                    <View style={styles.ruleRow}>
-                      <Text style={[styles.ruleName, { color: t.text }]} numberOfLines={1}>
-                        {tool.label}
-                      </Text>
-                      <View style={[styles.ruleChip, { backgroundColor: bg }]}>
-                        <Text style={[styles.ruleChipText, { color }]}>{label}</Text>
-                      </View>
-                      <Ionicons name="chevron-forward" size={13} color={t.faint} />
-                    </View>
-                  </Press>
-                );
-              })}
+          {openSection === 'sampling' ? (
+            <View style={[styles.panel, { backgroundColor: t.bg, borderColor: t.line }]}>
+              <Stepper label="温度" hint="越低越稳定，越高越发散" value={draft.temperature} onChange={(value) => patch({ temperature: value })} step={0.1} min={0} max={1.5} digits={1} />
+              <Stepper label="最大输出 tokens" hint="单次回复上限" value={draft.maxTokens} onChange={(value) => patch({ maxTokens: value })} step={256} min={256} max={8192} />
+            </View>
+          ) : null}
+          <View style={[styles.rowDivider, { backgroundColor: t.line }]} />
+          <SettingRow
+            icon="repeat-outline"
+            title="单轮步数与上下文轮数"
+            value={`${draft.maxSteps} 步 · ${draft.contextTurns} 轮`}
+            expanded={openSection === 'steps'}
+            onPress={() => toggleSection('steps')}
+          />
+          {openSection === 'steps' ? (
+            <View style={[styles.panel, { backgroundColor: t.bg, borderColor: t.line }]}>
+              <Stepper label="单轮最大步数" hint="工具调用循环上限（可点数字直接输入）" value={draft.maxSteps} onChange={(value) => patch({ maxSteps: value })} step={1} min={1} max={500} />
+              <Stepper label="上下文轮数" hint="每次带给模型的最近轮数（可点数字直接输入）" value={draft.contextTurns} onChange={(value) => patch({ contextTurns: value })} step={1} min={2} max={500} />
+            </View>
+          ) : null}
+          <View style={[styles.rowDivider, { backgroundColor: t.line }]} />
+          <SettingRow
+            icon="document-text-outline"
+            title="系统提示词"
+            value={isDefaultPrompt ? '默认' : '已自定义'}
+            expanded={openSection === 'prompt'}
+            onPress={() => toggleSection('prompt')}
+          />
+          {openSection === 'prompt' ? (
+            <View style={[styles.panel, { backgroundColor: t.bg, borderColor: t.line }]}>
+              <View style={styles.promptHead}>
+                <Text style={[styles.fieldLabel, { color: t.muted }]}>系统提示词内容</Text>
+                <Press onPress={() => patch({ systemPrompt: DEFAULT_SYSTEM_PROMPT })} hitSlop={6}>
+                  <Text style={[styles.resetLink, { color: t.accent }]}>恢复默认</Text>
+                </Press>
+              </View>
+              <Field
+                value={draft.systemPrompt}
+                onChangeText={(value) => patch({ systemPrompt: value })}
+                placeholder="告诉 Agent 它的角色与边界"
+                multiline
+                style={{ minHeight: 170 }}
+              />
             </View>
           ) : null}
         </View>
 
-        <View style={[styles.card, cardChrome, { marginBottom: 12 }]}>
-          <View style={styles.cardHead}>
-            <Text style={[styles.cardTitle, { color: t.muted }]}>终端调用</Text>
-            <Text style={[styles.cardHint, { color: t.faint }]}>自动，无需手动设置</Text>
-          </View>
-          <Text style={[styles.desc, { color: t.muted }]}>
-            Agent 调 system_shell 默认自动：内置 /system/bin/sh 优先，遇到 python / git / bash 等内置没有的命令会自动改试 Termux（首次自动弹系统权限申请）；也可以在对话底部「终端」胶囊里强制切 自动 / 内置 / Termux，失败会给出原因与回退结果。
-          </Text>
-          <Press onPress={() => navigation.navigate('LocalTerminal')} hitSlop={4} style={{ marginTop: 10 }}>
-            <Text style={{ color: t.accent, fontSize: 12, fontWeight: '700' }}>打开本地终端</Text>
-          </Press>
-        </View>
-        <View style={[styles.card, cardChrome, { marginBottom: 12 }]}>
-          <View style={styles.cardHead}>
-            <Text style={[styles.cardTitle, { color: t.muted }]}>后台保活</Text>
-            <Text style={[styles.cardHint, { color: t.faint }]}>Android</Text>
-          </View>
-          <Text style={[styles.desc, { color: t.muted }]}>
-            Agent 每完成一步都会把对话和步骤写进本机存储，被系统回收后重新打开能接着看，并可直接重试中断的那一步。
-            想让后台跑得更稳，建议完成下面两件事：
-          </Text>
-          <View style={styles.keepRow}>
-            <View style={[styles.keepIcon, { backgroundColor: t.accentSoft }]}>
-              <Ionicons name="battery-charging-outline" size={16} color={t.accent} />
+        {/* 工具与权限 */}
+        <Text style={[styles.groupTitle, { color: t.faint }]}>工具与权限</Text>
+        <View style={[styles.groupCard, cardChrome]}>
+          <SettingRow
+            icon="shield-checkmark-outline"
+            title="操作审批"
+            value={permText}
+            expanded={openSection === 'permission'}
+            onPress={() => toggleSection('permission')}
+          />
+          {openSection === 'permission' ? (
+            <View style={[styles.panel, { backgroundColor: t.bg, borderColor: t.line }]}>
+              {([
+                { key: 'manual' as const, icon: 'hand-left-outline' as const, title: '手动审批', desc: '重要操作由你确认，每次工具调用都会先询问', tint: t.text },
+                { key: 'auto' as const, icon: 'shield-checkmark-outline' as const, title: '自动审批', desc: '由 AI 审核，只读查询直接放行，危险操作再询问你', tint: t.accent },
+                { key: 'full' as const, icon: 'warning-outline' as const, title: '完全访问', desc: '不经审批，直接在本机运行（谨慎开启）', tint: '#b45309' },
+                { key: 'custom' as const, icon: 'settings-outline' as const, title: '自定义', desc: '按工具设置 允许 / 询问 / 禁止 规则', tint: t.text },
+              ]).map((item) => {
+                const active = (draft.permissionMode || 'auto') === item.key;
+                return (
+                  <Press key={item.key} onPress={() => patch({ permissionMode: item.key })} hitSlop={4}>
+                    <View style={[styles.permRow, { backgroundColor: active ? t.card : 'transparent', borderRadius: t.radius.control }]}>
+                      <Ionicons name={item.icon} size={18} color={item.tint} />
+                      <View style={{ flex: 1 }}>
+                        <Text style={[styles.permTitle, { color: item.key === 'auto' ? t.accent : item.key === 'full' ? '#b45309' : t.text }]}>{item.title}</Text>
+                        <Text style={[styles.permDesc, { color: t.faint }]}>{item.desc}</Text>
+                      </View>
+                      {active ? <Ionicons name="checkmark-circle" size={17} color={t.accent} /> : null}
+                    </View>
+                  </Press>
+                );
+              })}
+              {(draft.permissionMode || 'auto') === 'custom' ? (
+                <View style={[styles.rulesBox, { borderTopColor: t.line }]}>
+                  <Text style={[styles.rulesHint, { color: t.faint }]}>
+                    点一下在 允许 → 询问 → 禁止 之间切换；没设置的工具，读取类默认允许、写入/命令/删除默认询问。
+                  </Text>
+                  {[
+                    { name: 'list_files', label: '列目录' },
+                    { name: 'read_file', label: '读文件' },
+                    { name: 'write_file', label: '写文件' },
+                    { name: 'make_dir', label: '建目录' },
+                    { name: 'delete_path', label: '删除文件 / 目录' },
+                    { name: 'http_request', label: '联网请求' },
+                    { name: 'shell', label: '受限模拟终端' },
+                    { name: 'system_shell', label: '真实终端（内置 sh / Termux）' },
+                    { name: 'relay_list_source', label: '转发：列源码目录' },
+                    { name: 'relay_read_source', label: '转发：读源码文本' },
+                  ].map((tool) => {
+                    const rule: ToolRule = draft.toolRules?.[tool.name] || defaultToolRule(tool.name);
+                    const next: ToolRule = rule === 'allow' ? 'ask' : rule === 'ask' ? 'deny' : 'allow';
+                    const label = rule === 'allow' ? '允许' : rule === 'ask' ? '询问' : '禁止';
+                    const color = rule === 'allow' ? '#15803d' : rule === 'ask' ? '#b45309' : t.danger;
+                    const bg = rule === 'allow' ? '#dcfce7' : rule === 'ask' ? '#fef3c7' : '#fee2e2';
+                    return (
+                      <Press
+                        key={tool.name}
+                        onPress={() => patch({ toolRules: { ...(draft.toolRules || {}), [tool.name]: next } })}
+                        hitSlop={4}
+                      >
+                        <View style={styles.ruleRow}>
+                          <Text style={[styles.ruleName, { color: t.text }]} numberOfLines={1}>
+                            {tool.label}
+                          </Text>
+                          <View style={[styles.ruleChip, { backgroundColor: bg }]}>
+                            <Text style={[styles.ruleChipText, { color }]}>{label}</Text>
+                          </View>
+                          <Ionicons name="chevron-forward" size={13} color={t.faint} />
+                        </View>
+                      </Press>
+                    );
+                  })}
+                </View>
+              ) : null}
             </View>
-            <View style={{ flex: 1 }}>
-              <Text style={[styles.keepTitle, { color: t.text }]}>关闭电池优化</Text>
-              <Text style={[styles.keepDesc, { color: t.faint }]}>设为「不限制 / 允许完全后台行为」，避免切后台被冻结</Text>
+          ) : null}
+          <View style={[styles.rowDivider, { backgroundColor: t.line }]} />
+          <SettingRow
+            icon="terminal-outline"
+            title="终端调用"
+            value={terminalText}
+            expanded={openSection === 'terminal'}
+            onPress={() => toggleSection('terminal')}
+          />
+          {openSection === 'terminal' ? (
+            <View style={[styles.panel, { backgroundColor: t.bg, borderColor: t.line }]}>
+              <Text style={[styles.desc, { color: t.muted }]}>
+                Agent 调 system_shell 默认自动：内置 /system/bin/sh 优先，遇到 python / git / bash 等内置没有的命令会自动改试 Termux（首次自动弹系统权限申请）；也可以在对话的「模型配置 → 终端」里强制切 自动 / 内置 / Termux，失败会给出原因与回退结果。
+              </Text>
+              <Press onPress={() => navigation.navigate('LocalTerminal')} hitSlop={4} style={{ marginTop: 8 }}>
+                <Text style={{ color: t.accent, fontSize: 12.5, fontWeight: '700' }}>打开本地终端</Text>
+              </Press>
             </View>
-            <Press onPress={openBattery} hitSlop={6} style={[styles.keepBtn, { backgroundColor: t.accentSoft }]}>
-              <Text style={[styles.keepBtnText, { color: t.accent }]}>去设置</Text>
-            </Press>
-          </View>
-          <View style={[styles.keepRow, { marginTop: 10 }]}>
-            <View style={[styles.keepIcon, { backgroundColor: t.accentSoft }]}>
-              <Ionicons name="power-outline" size={16} color={t.accent} />
-            </View>
-            <View style={{ flex: 1 }}>
-              <Text style={[styles.keepTitle, { color: t.text }]}>允许自启动与后台运行</Text>
-              <Text style={[styles.keepDesc, { color: t.faint }]}>国产系统在应用详情里单独限制，顺手一并放开</Text>
-            </View>
-            <Press onPress={openAppDetails} hitSlop={6} style={[styles.keepBtn, { backgroundColor: t.accentSoft }]}>
-              <Text style={[styles.keepBtnText, { color: t.accent }]}>应用详情</Text>
-            </Press>
-          </View>
+          ) : null}
         </View>
 
-        <View style={[styles.card, cardChrome]}>
-          <View style={styles.cardHead}>
-            <Text style={[styles.cardTitle, { color: t.muted }]}>沙箱与终端</Text>
-          </View>
-          <Press onPress={() => navigation.navigate('LocalTerminal')} hitSlop={4} style={{ marginBottom: 10 }}>
-            <View style={styles.entryRow}>
-              <View style={[styles.entryIcon, { backgroundColor: t.accentSoft }]}>
-                <Ionicons name="terminal-outline" size={16} color={t.accent} />
+        {/* 后台与存储 */}
+        <Text style={[styles.groupTitle, { color: t.faint }]}>后台与存储</Text>
+        <View style={[styles.groupCard, cardChrome]}>
+          <SettingRow
+            icon="battery-charging-outline"
+            title="后台保活"
+            value={Platform.OS === 'android' ? '建议开启' : undefined}
+            expanded={openSection === 'keep'}
+            onPress={() => toggleSection('keep')}
+          />
+          {openSection === 'keep' ? (
+            <View style={[styles.panel, { backgroundColor: t.bg, borderColor: t.line }]}>
+              <Text style={[styles.desc, { color: t.muted }]}>
+                Agent 每完成一步都会把对话和步骤写进本机存储，被系统回收后重新打开能接着看，并可直接重试中断的那一步。想让后台跑得更稳，建议完成下面两件事：
+              </Text>
+              <View style={[styles.keepRow, { marginTop: 10 }]}>
+                <View style={[styles.keepIcon, { backgroundColor: t.accentSoft }]}>
+                  <Ionicons name="battery-charging-outline" size={16} color={t.accent} />
+                </View>
+                <View style={{ flex: 1 }}>
+                  <Text style={[styles.keepTitle, { color: t.text }]}>关闭电池优化</Text>
+                  <Text style={[styles.keepDesc, { color: t.faint }]}>设为「不限制 / 允许完全后台行为」，避免切后台被冻结</Text>
+                </View>
+                <Press onPress={openBattery} hitSlop={6} style={[styles.keepBtn, { backgroundColor: t.card }]}>
+                  <Text style={[styles.keepBtnText, { color: t.accent }]}>去设置</Text>
+                </Press>
               </View>
-              <View style={{ flex: 1 }}>
-                <Text style={[styles.entryTitle, { color: t.text }]}>内置本地终端</Text>
-                <Text style={[styles.entrySub, { color: t.faint }]}>原生 /system/bin/sh · 应用权限 · 从当前工作空间启动</Text>
+              <View style={[styles.keepRow, { marginTop: 10 }]}>
+                <View style={[styles.keepIcon, { backgroundColor: t.accentSoft }]}>
+                  <Ionicons name="power-outline" size={16} color={t.accent} />
+                </View>
+                <View style={{ flex: 1 }}>
+                  <Text style={[styles.keepTitle, { color: t.text }]}>允许自启动与后台运行</Text>
+                  <Text style={[styles.keepDesc, { color: t.faint }]}>国产系统在应用详情里单独限制，顺手一并放开</Text>
+                </View>
+                <Press onPress={openAppDetails} hitSlop={6} style={[styles.keepBtn, { backgroundColor: t.card }]}>
+                  <Text style={[styles.keepBtnText, { color: t.accent }]}>应用详情</Text>
+                </Press>
               </View>
-              <Ionicons name="chevron-forward" size={16} color={t.faint} />
             </View>
-          </Press>
-          <Text style={[styles.treeText, { color: t.muted }]}>
-            {'EchoxDownload/\n├─ Source Code/     源码压缩包（公共目录 Download/EchoxDownload）\n└─ Agent/\n   ├─ tools/        初始化工具清单\n   ├─ skills/       已安装的 Skills\n   ├─ config/       预留配置\n   └─ user/         工作空间（Agent 只能读写这里）'}
-          </Text>
-          <Text style={[styles.desc, { color: t.faint }]}>
-            所有文件工具都会拦截 ../、绝对路径和跨出工作空间的访问；同级的 Source Code 只能通过「转发工具」只读查看，不能写入或删除。
-          </Text>
+          ) : null}
+          <View style={[styles.rowDivider, { backgroundColor: t.line }]} />
+          <SettingRow
+            icon="folder-open-outline"
+            title="沙箱与终端"
+            value="EchoxDownload/Agent"
+            expanded={openSection === 'sandbox'}
+            onPress={() => toggleSection('sandbox')}
+          />
+          {openSection === 'sandbox' ? (
+            <View style={[styles.panel, { backgroundColor: t.bg, borderColor: t.line }]}>
+              <Press onPress={() => navigation.navigate('LocalTerminal')} hitSlop={4} style={{ marginBottom: 10 }}>
+                <View style={styles.entryRow}>
+                  <View style={[styles.entryIcon, { backgroundColor: t.accentSoft }]}>
+                    <Ionicons name="terminal-outline" size={16} color={t.accent} />
+                  </View>
+                  <View style={{ flex: 1 }}>
+                    <Text style={[styles.entryTitle, { color: t.text }]}>内置本地终端</Text>
+                    <Text style={[styles.entrySub, { color: t.faint }]}>原生 /system/bin/sh · 应用权限 · 从当前工作空间启动</Text>
+                  </View>
+                  <Ionicons name="chevron-forward" size={16} color={t.faint} />
+                </View>
+              </Press>
+              <Text style={[styles.treeText, { color: t.muted }]}>
+                {'EchoxDownload/\n├─ Source Code/     源码压缩包（公共目录 Download/EchoxDownload）\n└─ Agent/\n   ├─ tools/        初始化工具清单\n   ├─ skills/       已安装的 Skills\n   ├─ config/       预留配置\n   └─ user/         工作空间（Agent 只能读写这里）'}
+              </Text>
+              <Text style={[styles.desc, { color: t.faint }]}>
+                所有文件工具都会拦截 ../、绝对路径和跨出工作空间的访问；同级的 Source Code 只能通过「转发工具」只读查看，不能写入或删除。
+              </Text>
+            </View>
+          ) : null}
         </View>
+
+        {/* 其他入口（独立卡片，和 WorkBuddy 我的页尾部按钮一致） */}
+        <View style={[styles.groupCard, cardChrome, { marginTop: 14 }]}>
+          <Press onPress={() => navigation.navigate('AgentSkills')} hitSlop={2} style={styles.entryLinkRow}>
+            <Ionicons name="extension-puzzle-outline" size={19} color={t.text} />
+            <Text style={[styles.entryLinkText, { color: t.text }]}>技能插件</Text>
+            <Ionicons name="chevron-forward" size={16} color={t.faint} />
+          </Press>
+          <View style={[styles.rowDivider, { backgroundColor: t.line }]} />
+          <Press onPress={() => navigation.navigate('DownloadSettings')} hitSlop={2} style={styles.entryLinkRow}>
+            <Ionicons name="cloud-download-outline" size={19} color={t.text} />
+            <Text style={[styles.entryLinkText, { color: t.text }]}>存储与下载目录</Text>
+            <Ionicons name="chevron-forward" size={16} color={t.faint} />
+          </Press>
+        </View>
+
+        <Press onPress={save} disabled={saving} hitSlop={4} style={[styles.saveBigBtn, { backgroundColor: t.card, borderColor: t.line }]}>
+          <Text style={[styles.saveBigText, { color: t.text }]}>{saving ? '保存中…' : dirty ? '保存修改' : '保存配置'}</Text>
+        </Press>
+        <Text style={[styles.footHint, { color: t.faint }]}>修改模型、审批或提示词后记得保存才会生效 · API Key 只保存在本机</Text>
       </ScrollView>
-      {dirty ? (
+      {dirty && keyboardHeight === 0 ? (
         <View style={[styles.unsavedBar, { backgroundColor: t.card, borderTopColor: t.line, paddingBottom: Math.max(insets.bottom, 10) }]}>
           <View style={{ flex: 1 }}>
             <Text style={[styles.unsavedTitle, { color: t.text }]}>有未保存的修改</Text>
@@ -594,6 +765,34 @@ export function AgentSettingsScreen() {
         </View>
       ) : null}
     </View>
+  );
+}
+
+function SettingRow({
+  icon,
+  title,
+  value,
+  expanded,
+  onPress,
+}: {
+  icon: keyof typeof Ionicons.glyphMap;
+  title: string;
+  value?: string;
+  expanded: boolean;
+  onPress: () => void;
+}) {
+  const { t } = useTheme();
+  return (
+    <Press onPress={onPress} hitSlop={2} style={styles.settingRow}>
+      <View style={[styles.settingIcon, { backgroundColor: t.bg }]}>
+        <Ionicons name={icon} size={18} color={t.text} />
+      </View>
+      <Text style={[styles.settingTitle, { color: t.text }]}>{title}</Text>
+      {value ? (
+        <Text style={[styles.settingValue, { color: t.faint }]} numberOfLines={1}>{value}</Text>
+      ) : null}
+      <Ionicons name={expanded ? 'chevron-up' : 'chevron-forward'} size={16} color={t.faint} />
+    </Press>
   );
 }
 
@@ -657,4 +856,33 @@ const styles = StyleSheet.create({
   modelChips: { flexDirection: 'row', flexWrap: 'wrap', gap: 6, marginBottom: 10 },
   modelChip: { paddingHorizontal: 10, paddingVertical: 6, borderRadius: 999, maxWidth: '100%' },
   modelChipText: { fontSize: 11, fontWeight: '700' },
+  header: { flexDirection: 'row', alignItems: 'center', paddingHorizontal: 14, paddingBottom: 8 },
+  headBtn: { width: 38, height: 38, borderRadius: 19, alignItems: 'center', justifyContent: 'center', borderWidth: StyleSheet.hairlineWidth },
+  headTitle: { flex: 1, textAlign: 'center', fontSize: 18, fontWeight: '800', letterSpacing: -0.2 },
+  profileCard: { padding: 14, marginBottom: 12 },
+  profileMain: { flexDirection: 'row', alignItems: 'center', gap: 12 },
+  profileName: { fontSize: 17, fontWeight: '800' },
+  profileSub: { fontSize: 11.5, marginTop: 3 },
+  statusCard: { flexDirection: 'row', alignItems: 'center', gap: 10, padding: 14, marginBottom: 6 },
+  statusLeft: { flex: 1, flexDirection: 'row', alignItems: 'center', gap: 10 },
+  statusLogoWrap: { width: 42, height: 42, borderRadius: 13, alignItems: 'center', justifyContent: 'center' },
+  statusLogo: { width: 28, height: 28 },
+  statusTitle: { fontSize: 15, fontWeight: '800' },
+  statusSub: { fontSize: 11.5, marginTop: 3 },
+  testPill: { paddingHorizontal: 14, paddingVertical: 9, borderRadius: 999 },
+  testPillText: { fontSize: 12, fontWeight: '800' },
+  groupTitle: { fontSize: 11.5, fontWeight: '700', letterSpacing: 0.3, marginTop: 16, marginBottom: 8, marginLeft: 6 },
+  groupCard: { overflow: 'hidden' },
+  settingRow: { flexDirection: 'row', alignItems: 'center', gap: 10, paddingHorizontal: 14, paddingVertical: 13, minHeight: 54 },
+  settingIcon: { width: 34, height: 34, borderRadius: 10, alignItems: 'center', justifyContent: 'center' },
+  settingTitle: { flex: 1, fontSize: 14.5, fontWeight: '600' },
+  settingValue: { fontSize: 12.5, maxWidth: '42%' },
+  rowDivider: { height: StyleSheet.hairlineWidth, marginLeft: 58 },
+  panel: { marginHorizontal: 10, marginBottom: 12, borderRadius: 16, borderWidth: StyleSheet.hairlineWidth, padding: 12 },
+  panelHint: { fontSize: 10.5, lineHeight: 16, marginBottom: 8 },
+  entryLinkRow: { flexDirection: 'row', alignItems: 'center', gap: 12, paddingHorizontal: 14, paddingVertical: 15 },
+  entryLinkText: { flex: 1, fontSize: 14.5, fontWeight: '600' },
+  saveBigBtn: { height: 50, borderRadius: 25, borderWidth: StyleSheet.hairlineWidth, alignItems: 'center', justifyContent: 'center', marginTop: 16 },
+  saveBigText: { fontSize: 15, fontWeight: '800' },
+  footHint: { fontSize: 10.5, lineHeight: 16, textAlign: 'center', marginTop: 10, paddingHorizontal: 12 },
 });
