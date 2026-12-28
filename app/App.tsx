@@ -10,6 +10,7 @@ import { AgreementGate } from './src/shared/screens/system/AgreementScreen';
 import { SplashOverlay } from './src/shared/components/splash';
 import { ThemeProvider } from './src/shared/theme/theme-mode';
 import { ToastProvider } from './src/shared/components/ui';
+import { VoiceLayerHost } from './src/shared/voice/voice-layer';
 import { UpdateGate } from './src/shared/lib/update';
 
 export default function App() {
@@ -26,6 +27,7 @@ export default function App() {
                 <NotificationWatcher />
               </AgreementGate>
               <SplashOverlay />
+              <VoiceLayerHost />
             </ToastProvider>
           </AuthProvider>
         </ThemeProvider>

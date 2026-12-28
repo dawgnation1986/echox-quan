@@ -56,6 +56,30 @@ export async function uploadVoice(uri: string): Promise<UploadedVoice> {
   return request<UploadedVoice>('/upload/voice', { method: 'POST', form, timeout: 120000 });
 }
 
+/** 把录好的音频送服务端转写为文字：POST /voice/transcribe（字段 audio），返回识别文本 */
+export async function transcribeVoice(uri: string): Promise<string> {
+  const form = new FormData();
+  if (Platform.OS === 'web') {
+    const res = await fetch(uri);
+    const blob = await res.blob();
+    const ext = guessExt(uri, blob.type);
+    (form as any).append('audio', blob, `speech-${Date.now()}.${ext}`);
+  } else {
+    const ext = guessExt(uri);
+    form.append('audio', {
+      uri,
+      name: `speech-${Date.now()}.${ext}`,
+      type: MIME_BY_EXT[ext] || 'audio/mp4',
+    } as any);
+  }
+  const data = await request<{ text?: string }>('/voice/transcribe', {
+    method: 'POST',
+    form,
+    timeout: 60000,
+  });
+  return String(data?.text || '').trim();
+}
+
 /** 微信式语音秒数文案：1~60 秒，显示成 6″ */
 export function formatVoiceSeconds(duration: number): string {
   const sec = Math.max(1, Math.min(60, Math.round(Number(duration) || 1)));

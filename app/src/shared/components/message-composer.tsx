@@ -1,13 +1,9 @@
 import { Ionicons } from '@expo/vector-icons';
-import { RecordingPresets, requestRecordingPermissionsAsync, setAudioModeAsync, useAudioRecorder } from 'expo-audio';
 import { Image } from 'expo-image';
-import React, { useEffect, useMemo, useRef, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import {
   ActivityIndicator,
-  Animated,
-  Easing,
   Keyboard,
-  PanResponder,
   Platform,
   ScrollView,
   StyleProp,
@@ -22,9 +18,12 @@ import { getEmoji, parseEmojiToken } from '../lib/emoji';
 import { pickImages, uploadImageAsset, UploadedImage } from '../lib/upload';
 import { uploadVoice } from '../lib/voice';
 import { useTheme } from '../theme/theme-mode';
+import { useHoldRecorder } from '../voice/recorder';
+import { hideVoiceLayer, showVoiceLayer } from '../voice/voice-layer';
 import { EmojiPanel } from './emoji-panel';
 import { RedPacketIcon } from './red-packet';
 import { Press, useToast } from './ui';
+import { VoiceHoldBar } from './voice-input';
 
 type Variant = 'simple' | 'wechat';
 
@@ -90,231 +89,221 @@ export function MessageComposer({
   const [inputH, setInputH] = useState(20);
   const inputRef = useRef<any>(null);
 
-  /* —— 语音消息：微信式按住说话（expo-audio 录音，松开上传后回调 onSendVoice） —— */
+  /* —— 语音消息：按住说话（全屏语音层与 Agent 同款，松开上传后回调 onSendVoice） —— */
   const [voiceMode, setVoiceMode] = useState(false);
-  const [recording, setRecording] = useState(false);
-  const [preparing, setPreparing] = useState(false);
-  const [cancelSend, setCancelSend] = useState(false);
-  const [recSec, setRecSec] = useState(0);
-  const permRef = useRef<boolean | null>(null);
-  const preparingRef = useRef(false);
-  const recorder = useAudioRecorder(RecordingPresets.HIGH_QUALITY);
+  const [voiceStage, setVoiceStage] = useState<'ready' | 'recording' | 'processing'>('ready');
+  const voiceStageRef = useRef<'ready' | 'recording' | 'processing'>('ready');
+  voiceStageRef.current = voiceStage;
+  const recorder = useHoldRecorder();
   const recorderRef = useRef(recorder);
   recorderRef.current = recorder;
-  const recordingRef = useRef(false);
+  const permRef = useRef<boolean | null>(null);
   const pressingRef = useRef(false);
-  const cancelRef = useRef(false);
+  const recordingRef = useRef(false);
+  const preparingRef = useRef(false);
+  const cancelledRef = useRef(false);
   const startAtRef = useRef(0);
-  const recTimerRef = useRef<ReturnType<typeof setInterval> | null>(null);
   const recStopRef = useRef<ReturnType<typeof setTimeout> | null>(null);
-  const pulse = useRef(new Animated.Value(0)).current;
+  const onSendVoiceRef = useRef(onSendVoice);
+  onSendVoiceRef.current = onSendVoice;
+  const busyRef = useRef(busy);
+  busyRef.current = busy;
+  const toastRef = useRef(toast);
+  toastRef.current = toast;
 
-  const clearRecTimers = () => {
-    if (recTimerRef.current) {
-      clearInterval(recTimerRef.current);
-      recTimerRef.current = null;
-    }
+  const clearRecTimer = () => {
     if (recStopRef.current) {
       clearTimeout(recStopRef.current);
       recStopRef.current = null;
     }
   };
 
-  /** Web 端：录音器已 getUserMedia 但没真正开录时，手动关掉媒体流释放麦克风 */
-  const releaseWebMic = () => {
-    if (Platform.OS !== 'web') return;
-    try {
-      const mediaRecorder = (recorderRef.current as any)?.mediaRecorder;
-      if (mediaRecorder?.state && mediaRecorder.state !== 'inactive') mediaRecorder.stop();
-      mediaRecorder?.stream?.getTracks?.().forEach((track: any) => track.stop());
-    } catch {
-      // 忽略
-    }
+  /** 麦克风权限只确认一次并缓存：已授权时按住说话不用再等系统弹窗 */
+  const ensureMicPermission = async (): Promise<boolean> => {
+    if (Platform.OS === 'web') return true;
+    if (permRef.current === true) return true;
+    const ok = await recorderRef.current.ensurePermission();
+    // 未授权不缓存 false：用户去系统设置里开启后回来还能再试
+    permRef.current = ok ? true : null;
+    return ok;
   };
 
-  const finishRecording = async (cancelled: boolean) => {
-    if (!recordingRef.current) return;
+  const dropRecording = () => {
+    cancelledRef.current = true;
+    pressingRef.current = false;
     recordingRef.current = false;
-    clearRecTimers();
-    const elapsedMs = Date.now() - startAtRef.current;
-    const discard = cancelled || cancelRef.current;
-    setRecording(false);
-    setCancelSend(false);
-    setRecSec(0);
+    clearRecTimer();
+    void recorderRef.current.cancel();
+  };
+
+  const finishVoice = async (cancelled: boolean) => {
+    pressingRef.current = false;
+    clearRecTimer();
+    if (!recordingRef.current) return; // 还没真正开录：由 beginHold 收尾
+    recordingRef.current = false;
+    const elapsed = Date.now() - startAtRef.current;
+    if (cancelled || cancelledRef.current) {
+      void recorderRef.current.cancel();
+      setVoiceStage('ready');
+      return;
+    }
+    if (elapsed < 800) {
+      void recorderRef.current.cancel();
+      setVoiceStage('ready');
+      toastRef.current.show('说话时间太短');
+      return;
+    }
+    setVoiceStage('processing');
+    let uri: string | null = null;
+    let durationMs = elapsed;
     try {
-      await recorderRef.current.stop();
+      const result = await recorderRef.current.stop();
+      uri = result?.uri || null;
+      if (result?.durationMs) durationMs = result.durationMs;
     } catch {
-      // 录音已停止
+      uri = null;
     }
-    if (Platform.OS === 'ios') {
-      try {
-        await setAudioModeAsync({ allowsRecording: false, playsInSilentMode: true });
-      } catch {
-        // 忽略
-      }
-    }
-    if (discard) return;
-    if (elapsedMs < 800) {
-      toast.show('说话时间太短');
-      return;
-    }
-    const uri = recorderRef.current.uri;
     if (!uri) {
-      toast.show('录音失败，请重试');
+      setVoiceStage('ready');
+      toastRef.current.show('录音失败，请重试');
       return;
     }
-    const duration = Math.max(1, Math.min(60, Math.round(elapsedMs / 1000)));
+    if (!onSendVoiceRef.current) {
+      setVoiceStage('ready');
+      toastRef.current.show('语音消息暂未开放');
+      return;
+    }
+    const duration = Math.max(1, Math.min(60, Math.round(durationMs / 1000)));
     setBusy(true);
     try {
       const uploaded = await uploadVoice(uri);
-      await Promise.resolve(onSendVoice?.({ path: uploaded.path, url: uploaded.url, duration }));
+      await Promise.resolve(
+        onSendVoiceRef.current({ path: uploaded.path, url: uploaded.url, duration }),
+      );
+      setVoiceStage('ready');
     } catch (err: any) {
-      toast.show(err?.message || '语音发送失败');
+      setVoiceStage('ready');
+      toastRef.current.show(err?.message || '语音发送失败');
     } finally {
       setBusy(false);
     }
   };
-  const finishRef = useRef(finishRecording);
-  finishRef.current = finishRecording;
+  const finishVoiceRef = useRef(finishVoice);
+  finishVoiceRef.current = finishVoice;
 
-  /** 麦克风权限只问一次并缓存：已授权时按住说话不用再等异步授权 */
-  const ensureMicPermission = async (): Promise<boolean> => {
-    if (Platform.OS === 'web') return true;
-    if (permRef.current === true) return true;
-    try {
-      const permission = await requestRecordingPermissionsAsync();
-      permRef.current = !!permission.granted;
-      return permRef.current;
-    } catch {
-      return false;
-    }
-  };
-
-  const beginRecording = async () => {
-    if (recordingRef.current || preparingRef.current || busy) return;
-    if (!onSendVoice) {
-      toast.show('语音消息暂未开放');
+  const beginHold = async () => {
+    if (preparingRef.current || recordingRef.current || busyRef.current) return;
+    if (!onSendVoiceRef.current) {
+      pressingRef.current = false;
+      toastRef.current.show('语音消息暂未开放');
       return;
     }
     preparingRef.current = true;
-    setPreparing(true);
     try {
       const allowed = await ensureMicPermission();
       if (!allowed) {
-        toast.show('需要麦克风权限才能发语音');
+        pressingRef.current = false;
+        toastRef.current.show('需要麦克风权限才能发语音，请在系统设置中开启');
+        return;
+      }
+      if (!pressingRef.current) return; // 授权期间已松手
+      setPanel(null);
+      Keyboard.dismiss();
+      setVoiceStage('recording');
+      try {
+        await recorderRef.current.start();
+      } catch (err: any) {
+        pressingRef.current = false;
+        setVoiceStage('ready');
+        toastRef.current.show(err?.message || '录音启动失败，请检查麦克风权限');
         return;
       }
       if (!pressingRef.current) {
-        toast.show('说话时间太短');
+        void recorderRef.current.cancel();
+        setVoiceStage('ready');
+        if (!cancelledRef.current) toastRef.current.show('说话时间太短');
         return;
       }
-      // allowsRecording 只在 iOS 需要；Android 直接 prepare 即可，少一次原生调用更快
-      if (Platform.OS === 'ios') {
-        try {
-          await setAudioModeAsync({ allowsRecording: true, playsInSilentMode: true });
-        } catch {
-          // 忽略
-        }
-      }
-      await recorderRef.current.prepareToRecordAsync();
-      if (!pressingRef.current) {
-        releaseWebMic();
-        toast.show('说话时间太短');
-        return;
-      }
-      recorderRef.current.record();
       recordingRef.current = true;
-      cancelRef.current = false;
       startAtRef.current = Date.now();
-      setCancelSend(false);
-      setRecSec(0);
-      setRecording(true);
-      recTimerRef.current = setInterval(() => {
-        setRecSec((Date.now() - startAtRef.current) / 1000);
-      }, 100);
       // 微信同款 60 秒上限，到点自动结束并发送
       recStopRef.current = setTimeout(() => {
-        void finishRef.current(false);
+        void finishVoiceRef.current(false);
       }, 60000);
-    } catch (err: any) {
-      recordingRef.current = false;
-      releaseWebMic();
-      setRecording(false);
-      toast.show(err?.message || '录音启动失败，请检查麦克风权限');
     } finally {
       preparingRef.current = false;
-      setPreparing(false);
     }
   };
-  const beginRef = useRef(beginRecording);
-  beginRef.current = beginRecording;
+  const beginHoldRef = useRef(beginHold);
+  beginHoldRef.current = beginHold;
 
-  const panResponder = useMemo(
-    () =>
-      PanResponder.create({
-        // 捕获阶段直接接管触摸：避免长按时子元素/父级把手势抢走
-        onStartShouldSetPanResponder: () => true,
-        onStartShouldSetPanResponderCapture: () => true,
-        onMoveShouldSetPanResponder: () => true,
-        onMoveShouldSetPanResponderCapture: () => true,
-        onPanResponderGrant: () => {
-          pressingRef.current = true;
-          cancelRef.current = false;
-          setPanel(null);
-          void beginRef.current();
-        },
-        onPanResponderMove: (_evt, gesture) => {
-          // 上滑超过 70px 进入取消区
-          const cancel = gesture.dy < -70;
-          if (cancel !== cancelRef.current) {
-            cancelRef.current = cancel;
-            setCancelSend(cancel);
-          }
-        },
-        onPanResponderRelease: (_evt, gesture) => {
-          pressingRef.current = false;
-          cancelRef.current = gesture.dy < -70;
-          void finishRef.current(cancelRef.current);
-        },
-        onPanResponderTerminate: () => {
-          pressingRef.current = false;
-          cancelRef.current = true;
-          void finishRef.current(true);
-        },
-        onPanResponderTerminationRequest: () => false,
-      }),
-    [],
-  );
+  const holdStart = () => {
+    if (preparingRef.current || recordingRef.current || busyRef.current) {
+      pressingRef.current = false;
+      return;
+    }
+    cancelledRef.current = false;
+    pressingRef.current = true;
+    if (panel) setPanel(null);
+    Keyboard.dismiss();
+    void beginHoldRef.current();
+  };
+
+  const holdEnd = () => {
+    void finishVoiceRef.current(false);
+  };
+
+  /** 语音层上的取消/收起：立刻放弃这次录音回到「按住 说话」 */
+  const cancelVoice = () => {
+    dropRecording();
+    setVoiceStage('ready');
+  };
+  const cancelVoiceRef = useRef(cancelVoice);
+  cancelVoiceRef.current = cancelVoice;
+
+  // 语音全屏层投到 App 根部渲染（与 Agent 同款整屏界面）；只在录音/发送阶段显示
+  useEffect(() => {
+    if (!isWechat || !voiceMode || voiceStage === 'ready') {
+      hideVoiceLayer();
+      return;
+    }
+    showVoiceLayer({
+      stage: voiceStage === 'processing' ? 'processing' : 'recording',
+      volumeRef: recorderRef.current.volumeRef,
+      processingLabel: '正在发送…',
+      onCancel: () => cancelVoiceRef.current(),
+      onExit: () => cancelVoiceRef.current(),
+    });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [isWechat, voiceMode, voiceStage]);
 
   useEffect(() => {
     return () => {
-      clearRecTimers();
+      clearRecTimer();
+      hideVoiceLayer();
       if (recordingRef.current) {
         recordingRef.current = false;
-        try {
-          recorderRef.current.stop();
-        } catch {
-          // 忽略
-        }
+        void recorderRef.current.cancel();
       }
     };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
+  // Web 端兜底：全屏语音层盖住后鼠标松开也能结束录音
   useEffect(() => {
-    if (!recording) {
-      pulse.stopAnimation();
-      pulse.setValue(0);
-      return;
-    }
-    const loop = Animated.loop(
-      Animated.sequence([
-        Animated.timing(pulse, { toValue: 1, duration: 650, easing: Easing.out(Easing.quad), useNativeDriver: true }),
-        Animated.timing(pulse, { toValue: 0, duration: 650, easing: Easing.in(Easing.quad), useNativeDriver: true }),
-      ]),
-    );
-    loop.start();
-    return () => loop.stop();
-  }, [recording, pulse]);
+    if (Platform.OS !== 'web' || voiceStage !== 'recording') return;
+    const finish = () => {
+      void finishVoiceRef.current(false);
+    };
+    const w = globalThis as any;
+    w.addEventListener?.('pointerup', finish);
+    w.addEventListener?.('mouseup', finish);
+    return () => {
+      w.removeEventListener?.('pointerup', finish);
+      w.removeEventListener?.('mouseup', finish);
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [voiceStage]);
 
   /** 切到/切出语音输入：进入时提前要一次麦克风权限，按住说话时就不用等弹窗 */
   const toggleVoiceMode = () => {
@@ -324,15 +313,18 @@ export function MessageComposer({
     }
     Keyboard.dismiss();
     setPanel(null);
-    const next = !voiceMode;
-    setVoiceMode(next);
-    if (next) {
-      ensureMicPermission()
-        .then((granted) => {
-          if (!granted) toast.show('需要麦克风权限才能发语音');
-        })
-        .catch(() => undefined);
+    if (voiceMode) {
+      dropRecording();
+      setVoiceStage('ready');
+      setVoiceMode(false);
+      return;
     }
+    setVoiceMode(true);
+    ensureMicPermission()
+      .then((granted) => {
+        if (!granted) toast.show('需要麦克风权限才能发语音，请在系统设置中开启');
+      })
+      .catch(() => undefined);
   };
 
   // Web 端精确量 textarea 的内容高度（1~4 行，20~80px），原生端 multiline 自己长高
@@ -528,156 +520,92 @@ export function MessageComposer({
         ]}
       >
         <View style={styles.wxBar}>
-          <Press onPress={toggleVoiceMode} hitSlop={6}>
-            <View style={[styles.wxVoice, { borderColor: voiceMode ? t.accent : t.text }]}>
-              <Ionicons
-                name={voiceMode ? 'keypad-outline' : 'mic-outline'}
-                size={15}
-                color={voiceMode ? t.accent : t.text}
-              />
-            </View>
-          </Press>
-
           {voiceMode ? (
-            <View
-              {...panResponder.panHandlers}
-              style={[
-                styles.wxHoldBar,
-                {
-                  backgroundColor: recording
-                    ? cancelSend
-                      ? '#fdecec'
-                      : soft
-                        ? t.accentSoft
-                        : '#e8f0ff'
-                    : soft
-                      ? t.card
-                      : '#ffffff',
-                  borderColor: cancelSend ? '#f0a8a8' : soft ? '#dfe4ec' : '#e3e5e9',
-                },
-              ]}
-            >
-              <Text style={[styles.wxHoldText, { color: cancelSend ? '#dc2626' : recording || preparing ? t.accent : t.text }]}>
-                {recording
-                  ? cancelSend
-                    ? '松开 取消'
-                    : '松开 发送'
-                  : preparing
-                    ? '正在准备…'
-                    : busy
-                      ? '发送中…'
-                      : '按住 说话'}
-              </Text>
-            </View>
+            <VoiceHoldBar
+              style={styles.wxHoldWrap}
+              pressed={voiceStage !== 'ready'}
+              onExit={() => {
+                dropRecording();
+                setVoiceStage('ready');
+                setVoiceMode(false);
+              }}
+              onPlus={() => togglePanel('plus')}
+              onPressIn={holdStart}
+              onPressOut={holdEnd}
+            />
           ) : (
-            <View
-              style={[
-                styles.wxInputWrap,
-                { backgroundColor: soft ? t.card : '#ffffff', borderColor: soft ? '#dfe4ec' : '#e3e5e9' },
-              ]}
-              onLayout={(e) => setInputW(Math.round(e.nativeEvent.layout.width))}
-            >
-              {sticker ? (
-                <Press onPress={() => setSticker(null)} hitSlop={4}>
-                  <View style={styles.wxStickerBox}>
-                    <Image source={sticker.source} style={styles.wxStickerImg} contentFit="contain" />
-                    <View style={styles.wxStickerX}>
-                      <Ionicons name="close" size={9} color="#ffffff" />
+            <>
+              <Press onPress={toggleVoiceMode} hitSlop={6}>
+                <View style={[styles.wxVoice, { borderColor: t.text }]}>
+                  <Ionicons name="mic-outline" size={15} color={t.text} />
+                </View>
+              </Press>
+
+              <View
+                style={[
+                  styles.wxInputWrap,
+                  { backgroundColor: soft ? t.card : '#ffffff', borderColor: soft ? '#dfe4ec' : '#e3e5e9' },
+                ]}
+                onLayout={(e) => setInputW(Math.round(e.nativeEvent.layout.width))}
+              >
+                {sticker ? (
+                  <Press onPress={() => setSticker(null)} hitSlop={4}>
+                    <View style={styles.wxStickerBox}>
+                      <Image source={sticker.source} style={styles.wxStickerImg} contentFit="contain" />
+                      <View style={styles.wxStickerX}>
+                        <Ionicons name="close" size={9} color="#ffffff" />
+                      </View>
                     </View>
+                  </Press>
+                ) : null}
+                <TextInput
+                  ref={inputRef}
+                  value={value}
+                  onChangeText={onChangeText}
+                  placeholder={sticker ? '' : placeholder}
+                  placeholderTextColor={t.faint}
+                  style={[styles.wxInput, { color: t.text }, Platform.OS === 'web' ? { height: inputH } : null]}
+                  maxLength={maxLength}
+                  multiline
+                  numberOfLines={1}
+                  textAlignVertical="center"
+                  autoFocus={autoFocus}
+                  onFocus={() => setPanel(null)}
+                  onSubmitEditing={send}
+                  blurOnSubmit={false}
+                />
+              </View>
+
+              <Press onPress={() => togglePanel('emoji')} hitSlop={6}>
+                <Ionicons
+                  name={panel === 'emoji' ? 'happy' : 'happy-outline'}
+                  size={26}
+                  color={panel === 'emoji' ? t.accent : t.text}
+                />
+              </Press>
+
+              {showSend ? (
+                <Press onPress={send} disabled={!canSend} hitSlop={6}>
+                  <View style={[styles.wxSend, { backgroundColor: canSend ? t.accent : '#c9cdd4' }]}>
+                    {busy || uploading > 0 ? (
+                      <ActivityIndicator size="small" color="#ffffff" />
+                    ) : (
+                      <Ionicons name="arrow-up" size={18} color="#ffffff" />
+                    )}
                   </View>
                 </Press>
-              ) : null}
-              <TextInput
-                ref={inputRef}
-                value={value}
-                onChangeText={onChangeText}
-                placeholder={sticker ? '' : placeholder}
-                placeholderTextColor={t.faint}
-                style={[styles.wxInput, { color: t.text }, Platform.OS === 'web' ? { height: inputH } : null]}
-                maxLength={maxLength}
-                multiline
-                numberOfLines={1}
-                textAlignVertical="center"
-                autoFocus={autoFocus}
-                onFocus={() => setPanel(null)}
-                onSubmitEditing={send}
-                blurOnSubmit={false}
-              />
-            </View>
-          )}
-
-          {voiceMode ? null : (
-            <Press onPress={() => togglePanel('emoji')} hitSlop={6}>
-              <Ionicons
-                name={panel === 'emoji' ? 'happy' : 'happy-outline'}
-                size={26}
-                color={panel === 'emoji' ? t.accent : t.text}
-              />
-            </Press>
-          )}
-
-          {voiceMode ? (
-            <Press onPress={() => togglePanel('plus')} hitSlop={6}>
-              <Ionicons
-                name={panel === 'plus' ? 'add-circle' : 'add-circle-outline'}
-                size={28}
-                color={t.text}
-              />
-            </Press>
-          ) : showSend ? (
-            <Press onPress={send} disabled={!canSend} hitSlop={6}>
-              <View style={[styles.wxSend, { backgroundColor: canSend ? t.accent : '#c9cdd4' }]}>
-                {busy || uploading > 0 ? (
-                  <ActivityIndicator size="small" color="#ffffff" />
-                ) : (
-                  <Ionicons name="arrow-up" size={18} color="#ffffff" />
-                )}
-              </View>
-            </Press>
-          ) : (
-            <Press onPress={() => togglePanel('plus')} hitSlop={6}>
-              <Ionicons
-                name={panel === 'plus' ? 'add-circle' : 'add-circle-outline'}
-                size={28}
-                color={t.text}
-              />
-            </Press>
+              ) : (
+                <Press onPress={() => togglePanel('plus')} hitSlop={6}>
+                  <Ionicons
+                    name={panel === 'plus' ? 'add-circle' : 'add-circle-outline'}
+                    size={28}
+                    color={t.text}
+                  />
+                </Press>
+              )}
+            </>
           )}
         </View>
-
-        {recording || preparing ? (
-          <View pointerEvents="none" style={styles.recWrap}>
-            <View
-              style={[
-                styles.recCard,
-                { backgroundColor: cancelSend ? 'rgba(220,38,38,0.94)' : 'rgba(17,24,39,0.88)' },
-              ]}
-            >
-              <Animated.View
-                style={[
-                  styles.recMic,
-                  {
-                    backgroundColor: cancelSend ? 'rgba(255,255,255,0.22)' : t.accent,
-                    opacity: pulse.interpolate({ inputRange: [0, 1], outputRange: [1, 0.7] }),
-                    transform: [
-                      { scale: pulse.interpolate({ inputRange: [0, 1], outputRange: [1, 1.16] }) },
-                    ],
-                  },
-                ]}
-              >
-                <Ionicons name={cancelSend ? 'trash-outline' : 'mic'} size={26} color="#ffffff" />
-              </Animated.View>
-              <Text style={styles.recTime}>
-                {recording
-                  ? `${Math.floor(recSec / 60)}:${String(Math.floor(recSec % 60)).padStart(2, '0')}`
-                  : '准备中'}
-              </Text>
-              <Text style={styles.recHint}>
-                {!recording ? '正在打开麦克风…' : cancelSend ? '松开手指，取消发送' : '松开发送 · 上滑取消'}
-              </Text>
-            </View>
-          </View>
-        ) : null}
 
         {panel === 'emoji' ? (
           <EmojiPanel onPick={pickEmoji} height={228} hint="点表情预览到输入框" />
@@ -881,35 +809,7 @@ const styles = StyleSheet.create({
     backgroundColor: 'rgba(15,23,42,0.72)',
   },
   wxSend: { width: 32, height: 32, borderRadius: 16, alignItems: 'center', justifyContent: 'center' },
-  wxHoldBar: {
-    flex: 1,
-    height: 36,
-    borderRadius: 8,
-    borderWidth: 1,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  wxHoldText: { fontSize: 14, fontWeight: '700' },
-  recWrap: {
-    position: 'absolute',
-    left: 0,
-    right: 0,
-    bottom: 68,
-    alignItems: 'center',
-    zIndex: 30,
-    elevation: 30,
-  },
-  recCard: {
-    width: 168,
-    borderRadius: 18,
-    paddingVertical: 18,
-    paddingHorizontal: 14,
-    alignItems: 'center',
-    gap: 8,
-  },
-  recMic: { width: 58, height: 58, borderRadius: 29, alignItems: 'center', justifyContent: 'center' },
-  recTime: { color: '#ffffff', fontSize: 15, fontWeight: '800', letterSpacing: 0.5 },
-  recHint: { color: 'rgba(255,255,255,0.85)', fontSize: 10.5, fontWeight: '600' },
+  wxHoldWrap: { flex: 1 },
 
   /* —— 面板 —— */
   plusPanel: {

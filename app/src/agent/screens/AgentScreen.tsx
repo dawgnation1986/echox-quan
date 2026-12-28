@@ -59,7 +59,7 @@ import { runAgent } from '../runner';
 import { notifyAgentFinished } from '../keepalive';
 import { chatCompletion, fetchRemoteModels, RemoteModel, resolveModelCapabilities } from '../model';
 import { ImageViewer, PreviewImage } from '../components/image-viewer';
-import { VoiceHoldBar, VoiceOverlay } from '../components/voice-input';
+import { VoiceHoldBar, VoiceOverlay } from '../../shared/components/voice-input';
 import { useAgentVoiceInput } from '../voice';
 import { BUILTIN_SKILLS, listInstalledSkills, skillDisplayName } from '../skills';
 import { logoForModel } from '../modelCatalog';
@@ -1814,9 +1814,10 @@ function AgentWorkbench() {
       {/* 语音输入全屏层：录音 / 识别中 / 审阅 */}
       {voice.stage !== 'off' && voice.stage !== 'ready' ? (
         <VoiceOverlay
-          stage={voice.stage}
+          stage={voice.stage === 'recognizing' ? 'processing' : voice.stage === 'review' ? 'review' : 'recording'}
           text={voice.text}
           interim={voice.interim}
+          processingLabel="正在识别…"
           volumeRef={voice.volumeRef}
           onCancel={voice.cancel}
           onEdit={voice.edit}

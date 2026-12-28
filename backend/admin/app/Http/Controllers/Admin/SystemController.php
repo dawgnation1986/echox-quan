@@ -110,6 +110,14 @@ class SystemController extends Controller
             'signin_base' => $this->configGet('signin_base', '5'),
             'signin_week_days' => $this->configGet('signin_week_days', '7'),
             'signin_week_bonus' => $this->configGet('signin_week_bonus', '50'),
+            'asr_engine' => $this->configGet('asr_engine', 'local'),
+            'asr_base_url' => $this->configGet('asr_base_url', ''),
+            'asr_api_key' => $this->configGet('asr_api_key', ''),
+            'asr_model' => $this->configGet('asr_model', ''),
+            'asr_tencent_secret_id' => $this->configGet('asr_tencent_secret_id', ''),
+            'asr_tencent_secret_key' => $this->configGet('asr_tencent_secret_key', ''),
+            'asr_tencent_region' => $this->configGet('asr_tencent_region', 'ap-shanghai'),
+            'asr_local_model' => $this->configGet('asr_local_model', ''),
         ];
         $mirrors = json_decode($config['mirror_urls'], true);
         $mirrorText = is_array($mirrors) ? implode("\n", $mirrors) : '';
@@ -193,6 +201,21 @@ class SystemController extends Controller
 
         $agreementVersion = preg_replace('/[^0-9A-Za-z._-]/', '', trim((string)$request->input('agreement_version', '1')));
         $this->configSet('agreement_version', $agreementVersion !== '' ? $agreementVersion : '1');
+
+        // 语音识别（语音转文字）
+        $asrEngine = (string)$request->input('asr_engine', 'local');
+        if (!in_array($asrEngine, ['local', 'openai', 'tencent'], true)) {
+            $asrEngine = 'local';
+        }
+        $this->configSet('asr_engine', $asrEngine);
+        $this->configSet('asr_base_url', rtrim(trim((string)$request->input('asr_base_url', '')), '/'));
+        $this->configSet('asr_api_key', trim((string)$request->input('asr_api_key', '')));
+        $this->configSet('asr_model', trim((string)$request->input('asr_model', '')));
+        $this->configSet('asr_tencent_secret_id', trim((string)$request->input('asr_tencent_secret_id', '')));
+        $this->configSet('asr_tencent_secret_key', trim((string)$request->input('asr_tencent_secret_key', '')));
+        $asrRegion = trim((string)$request->input('asr_tencent_region', ''));
+        $this->configSet('asr_tencent_region', $asrRegion !== '' ? $asrRegion : 'ap-shanghai');
+        $this->configSet('asr_local_model', trim((string)$request->input('asr_local_model', '')));
 
         $this->logAction($request, '修改更新与镜像设置');
         return back()->with('ok', '设置已保存，APP 下次检查更新时生效');

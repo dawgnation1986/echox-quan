@@ -1,15 +1,28 @@
 import { Ionicons } from '@expo/vector-icons';
-import React, { useEffect, useRef, useState, type MutableRefObject } from 'react';
-import { ActivityIndicator, Animated, Easing, Pressable, StyleSheet, Text, View } from 'react-native';
+import React, { useEffect, useMemo, useRef, useState, type MutableRefObject } from 'react';
+import {
+  ActivityIndicator,
+  Animated,
+  Easing,
+  PanResponder,
+  StyleProp,
+  StyleSheet,
+  Text,
+  View,
+  ViewStyle,
+} from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
-import { FadeIn, Press } from '../../shared/components/ui';
-import { useTheme } from '../../shared/theme/theme-mode';
-import type { AgentVoiceStage } from '../voice';
+import { useTheme } from '../theme/theme-mode';
+import { FadeIn, Press } from './ui';
+
+export type VoiceOverlayStage = 'recording' | 'processing' | 'review';
 
 /**
  * 底部语音栏（替代输入卡片）：[键盘] [按住 说话] [+]
- * 样式对齐 WorkBuddy：白色圆角胶囊、中间加粗「按住 说话」。
+ * 白色圆角胶囊、中间加粗「按住 说话」。
+ * 中间按钮用 PanResponder 接管触摸（而不是 Pressable 的 onPressIn/Out），
+ * 手指移出按钮再松开也能可靠收到松手事件，避免安卓上“长按没反应 / 一直不结束”。
  */
 export function VoiceHoldBar({
   pressed,
@@ -17,28 +30,46 @@ export function VoiceHoldBar({
   onPlus,
   onPressIn,
   onPressOut,
+  style,
 }: {
   pressed: boolean;
   onExit: () => void;
   onPlus: () => void;
   onPressIn: () => void;
   onPressOut: () => void;
+  style?: StyleProp<ViewStyle>;
 }) {
   const { t } = useTheme();
+  const handlersRef = useRef({ onPressIn, onPressOut });
+  handlersRef.current = { onPressIn, onPressOut };
+  const pan = useMemo(
+    () =>
+      PanResponder.create({
+        onStartShouldSetPanResponder: () => true,
+        onStartShouldSetPanResponderCapture: () => true,
+        onMoveShouldSetPanResponder: () => true,
+        onMoveShouldSetPanResponderCapture: () => true,
+        onPanResponderGrant: () => handlersRef.current.onPressIn(),
+        onPanResponderRelease: () => handlersRef.current.onPressOut(),
+        onPanResponderTerminate: () => handlersRef.current.onPressOut(),
+        onPanResponderTerminationRequest: () => false,
+      }),
+    [],
+  );
   return (
     <View
       style={[
         styles.bar,
         { backgroundColor: t.card, borderColor: t.line },
         t.mode === 'soft' ? t.cardShadow : null,
+        style,
       ]}
     >
       <Press onPress={onExit} hitSlop={6} style={styles.barIcon}>
         <Ionicons name="keypad-outline" size={22} color={t.text} />
       </Press>
-      <Pressable
-        onPressIn={onPressIn}
-        onPressOut={onPressOut}
+      <View
+        {...pan.panHandlers}
         style={[
           styles.holdBtn,
           { backgroundColor: pressed ? t.sunken : t.bg, borderColor: pressed ? t.accent : t.line },
@@ -47,7 +78,7 @@ export function VoiceHoldBar({
         <Text style={[styles.holdText, { color: pressed ? t.accent : t.text }]}>
           {pressed ? '松开 结束' : '按住 说话'}
         </Text>
-      </Pressable>
+      </View>
       <Press onPress={onPlus} hitSlop={6} style={styles.barIcon}>
         <Ionicons name="add" size={26} color={t.text} />
       </Press>
@@ -83,7 +114,10 @@ function VoiceWave({
         const wave = 0.5 + 0.5 * Math.sin(phase.current * 1.6 + i * 0.55);
         const jitter = 0.55 + 0.45 * Math.sin(phase.current * 2.3 + i * 1.37);
         const base = 0.22 + wave * 0.62;
-        return Math.max(0.12, Math.min(1, base * Math.max(0.3, center) * (0.5 + vol * 0.85) * jitter + vol * 0.12));
+        return Math.max(
+          0.12,
+          Math.min(1, base * Math.max(0.3, center) * (0.5 + vol * 0.85) * jitter + vol * 0.12),
+        );
       });
       setBars(next);
     }, 70);
@@ -106,29 +140,34 @@ function VoiceWave({
 }
 
 /**
- * 语音输入全屏层：
- * - recording：顶部「请说话…」+ 已识别临时文字，底部 松开发送 / 取消 / 编辑 + 声波
- * - recognizing：识别中
+ * 语音输入全屏层（Agent 语音输入与聊天语音消息共用）：
+ * - recording：顶部「请说话…」+ 实时文字，底部 松开发送 / 取消 / 编辑 + 青色声波
+ * - processing：正在识别 / 正在发送，声波变淡
  * - review：识别结果 + 取消发送 / 发送（点文字可进入编辑）
  */
 export function VoiceOverlay({
   stage,
-  text,
-  interim,
+  text = '',
+  interim = '',
   volumeRef,
   onCancel,
   onEdit,
   onSend,
   onExit,
+  processingLabel = '正在识别…',
+  reviewHint = '点文字可继续编辑',
 }: {
-  stage: AgentVoiceStage;
-  text: string;
-  interim: string;
+  stage: VoiceOverlayStage;
+  text?: string;
+  interim?: string;
   volumeRef: MutableRefObject<number>;
   onCancel: () => void;
-  onEdit: () => void;
-  onSend: () => void;
+  onEdit?: () => void;
+  onSend?: () => void;
   onExit: () => void;
+  /** processing 阶段的提示文案：Agent 为「正在识别…」，聊天语音消息为「正在发送…」 */
+  processingLabel?: string;
+  reviewHint?: string;
 }) {
   const { t } = useTheme();
   const insets = useSafeAreaInsets();
@@ -144,9 +183,10 @@ export function VoiceOverlay({
   }, [anim]);
 
   const recording = stage === 'recording';
-  const recognizing = stage === 'recognizing';
+  const processing = stage === 'processing';
   const review = stage === 'review';
   const live = (interim || text || '').trim();
+  const canEdit = !!onEdit;
 
   return (
     <Animated.View
@@ -172,24 +212,28 @@ export function VoiceOverlay({
       <View style={styles.overlayBody}>
         {review ? (
           <FadeIn key="review" style={styles.reviewWrap}>
-            <Press onPress={onEdit} hitSlop={4}>
+            {canEdit ? (
+              <Press onPress={onEdit} hitSlop={4}>
+                <Text style={[styles.reviewText, { color: t.text }]}>{text}</Text>
+                <View style={styles.reviewEditRow}>
+                  <Ionicons name="create-outline" size={13} color={t.muted} />
+                  <Text style={[styles.reviewEditHint, { color: t.muted }]}>{reviewHint}</Text>
+                </View>
+              </Press>
+            ) : (
               <Text style={[styles.reviewText, { color: t.text }]}>{text}</Text>
-              <View style={styles.reviewEditRow}>
-                <Ionicons name="create-outline" size={13} color={t.muted} />
-                <Text style={[styles.reviewEditHint, { color: t.muted }]}>点文字可继续编辑</Text>
-              </View>
-            </Press>
+            )}
           </FadeIn>
         ) : (
-          <FadeIn key={recognizing ? 'recognizing' : 'recording'} style={styles.listenWrap}>
-            {recognizing && !live ? (
+          <FadeIn key={processing ? 'processing' : 'recording'} style={styles.listenWrap}>
+            {processing && !live ? (
               <View style={styles.recognizingRow}>
                 <ActivityIndicator size="small" color={t.accent} />
-                <Text style={[styles.listenHint, { color: t.faint }]}>正在识别…</Text>
+                <Text style={[styles.listenHint, { color: t.faint }]}>{processingLabel}</Text>
               </View>
             ) : (
               <Text style={[live ? styles.listenText : styles.listenHint, { color: live ? t.text : t.faint }]}>
-                {live || (recognizing ? '正在识别…' : '请说话...')}
+                {live || (processing ? processingLabel : '请说话...')}
               </Text>
             )}
           </FadeIn>
@@ -203,9 +247,11 @@ export function VoiceOverlay({
             <Press onPress={onCancel} hitSlop={4} style={[styles.pillBtn, styles.pillLight, { backgroundColor: t.card, borderColor: t.line }]}>
               <Text style={[styles.pillText, { color: t.text }]}>取消</Text>
             </Press>
-            <Press onPress={onEdit} hitSlop={4} style={[styles.pillBtn, styles.pillLight, { backgroundColor: t.card, borderColor: t.line }]}>
-              <Text style={[styles.pillText, { color: t.text }]}>编辑</Text>
-            </Press>
+            {canEdit ? (
+              <Press onPress={onEdit} hitSlop={4} style={[styles.pillBtn, styles.pillLight, { backgroundColor: t.card, borderColor: t.line }]}>
+                <Text style={[styles.pillText, { color: t.text }]}>编辑</Text>
+              </Press>
+            ) : null}
           </View>
           <View style={styles.wavePanel}>
             <VoiceWave active volumeRef={volumeRef} />
@@ -213,16 +259,18 @@ export function VoiceOverlay({
         </View>
       ) : null}
 
-      {recognizing ? (
+      {processing ? (
         <View style={styles.bottomArea}>
-          <Text style={[styles.releaseHint, { color: t.muted }]}>正在识别…</Text>
+          <Text style={[styles.releaseHint, { color: t.muted }]}>{processingLabel}</Text>
           <View style={styles.pillRow}>
             <Press onPress={onCancel} hitSlop={4} style={[styles.pillBtn, styles.pillLight, { backgroundColor: t.card, borderColor: t.line }]}>
               <Text style={[styles.pillText, { color: t.text }]}>取消</Text>
             </Press>
-            <Press onPress={onEdit} hitSlop={4} style={[styles.pillBtn, styles.pillLight, { backgroundColor: t.card, borderColor: t.line }]}>
-              <Text style={[styles.pillText, { color: t.text }]}>编辑</Text>
-            </Press>
+            {canEdit ? (
+              <Press onPress={onEdit} hitSlop={4} style={[styles.pillBtn, styles.pillLight, { backgroundColor: t.card, borderColor: t.line }]}>
+                <Text style={[styles.pillText, { color: t.text }]}>编辑</Text>
+              </Press>
+            ) : null}
           </View>
           <View style={[styles.wavePanel, styles.wavePanelDim]}>
             <VoiceWave active={false} volumeRef={volumeRef} />

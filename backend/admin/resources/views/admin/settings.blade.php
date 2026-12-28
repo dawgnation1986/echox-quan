@@ -234,6 +234,53 @@
                 </table>
                 <div class="hint">已用次数是本项目实际调用上游的次数（缓存命中不计数），方便对照云市场控制台的剩余用量</div>
             </div>
+            <div class="card">
+                <div class="card-head"><h2>语音识别（语音转文字）</h2><span class="hint">没有系统语音服务的手机改用服务端转写</span></div>
+                <div class="field">
+                    <label>识别引擎</label>
+                    <select name="asr_engine">
+                        <option value="local" @selected($config['asr_engine'] === 'local')>本地 Whisper（服务器自建，免 Key）</option>
+                        <option value="openai" @selected($config['asr_engine'] === 'openai')>OpenAI 兼容接口（OpenAI / Groq / 硅基流动等）</option>
+                        <option value="tencent" @selected($config['asr_engine'] === 'tencent')>腾讯云一句话识别</option>
+                    </select>
+                    <div class="hint">APP 优先用手机系统语音识别；设备没有系统语音服务时会把录音上传到 /api/voice/transcribe 转写。这里决定服务端用哪个引擎</div>
+                </div>
+                <div class="form-row">
+                    <div class="field f-xl">
+                        <label>OpenAI 兼容接口地址</label>
+                        <input type="text" name="asr_base_url" value="{{ $config['asr_base_url'] }}" placeholder="https://api.openai.com/v1">
+                        <div class="hint">硅基流动 https://api.siliconflow.cn/v1（模型 FunAudioLLM/SenseVoiceSmall，免费）；Groq https://api.groq.com/openai/v1（whisper-large-v3-turbo）</div>
+                    </div>
+                    <div class="field f-md">
+                        <label>模型</label>
+                        <input type="text" name="asr_model" value="{{ $config['asr_model'] }}" placeholder="whisper-1">
+                    </div>
+                </div>
+                <div class="field">
+                    <label>API Key</label>
+                    <input type="text" name="asr_api_key" value="{{ $config['asr_api_key'] }}" placeholder="sk-...">
+                    <div class="hint">只保存在服务器数据库，不会下发给 APP</div>
+                </div>
+                <div class="form-row">
+                    <div class="field f-xl">
+                        <label>腾讯云 SecretId</label>
+                        <input type="text" name="asr_tencent_secret_id" value="{{ $config['asr_tencent_secret_id'] }}" placeholder="AKID...">
+                    </div>
+                    <div class="field f-xl">
+                        <label>腾讯云 SecretKey</label>
+                        <input type="text" name="asr_tencent_secret_key" value="{{ $config['asr_tencent_secret_key'] }}" placeholder="只在服务器保存，不下发客户端">
+                    </div>
+                    <div class="field f-sm">
+                        <label>地域</label>
+                        <input type="text" name="asr_tencent_region" value="{{ $config['asr_tencent_region'] }}" placeholder="ap-shanghai">
+                    </div>
+                </div>
+                <div class="hint">本地 Whisper 默认使用 /opt/echox-rtc/whisper/bin/whisper-cli 与 /opt/echox-rtc/whisper/models/ggml-tiny-q5_1.bin（约 3~4 秒出结果）；更准的 /opt/echox-rtc/whisper/models/ggml-base-q5_1.bin 也装好了，约 8 秒，改下面的模型路径即可切换。</div>
+                <div class="field">
+                    <label>本地模型路径（留空用默认）</label>
+                    <input type="text" name="asr_local_model" value="{{ $config['asr_local_model'] }}" placeholder="/opt/echox-rtc/whisper/models/ggml-tiny-q5_1.bin">
+                </div>
+            </div>
         </form>
 
         <div class="card">
