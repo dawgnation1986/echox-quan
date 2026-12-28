@@ -1,0 +1,62 @@
+{{define "layout"}}<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>{{.Title}} · {{.SiteName}}</title>
+<link rel="stylesheet" href="{{.Base}}/static/bootstrap.min.css">
+<link rel="stylesheet" href="{{.Base}}/static/bootstrap-icons.css">
+<link rel="stylesheet" href="{{.Base}}/static/panel.css">
+</head>
+<body>
+{{if .Admin}}
+<aside class="sidebar">
+  <div class="brand"><i class="bi bi-broadcast-pin"></i><span>{{.SiteName}}</span></div>
+  <a class="nav-link-x {{if eq .Active "dashboard"}}active{{end}}" href="{{.Base}}/"><i class="bi bi-speedometer2"></i>仪表盘</a>
+  <a class="nav-link-x {{if eq .Active "calls"}}active{{end}}" href="{{.Base}}/calls"><i class="bi bi-telephone"></i>通话记录</a>
+  <a class="nav-link-x {{if eq .Active "rooms"}}active{{end}}" href="{{.Base}}/rooms"><i class="bi bi-broadcast"></i>实时房间</a>
+  <a class="nav-link-x {{if eq .Active "service"}}active{{end}}" href="{{.Base}}/service"><i class="bi bi-hdd-stack"></i>服务管理</a>
+  <a class="nav-link-x {{if eq .Active "asr"}}active{{end}}" href="{{.Base}}/asr"><i class="bi bi-mic"></i>语音识别</a>
+  <div class="nav-sep">系统</div>
+  <a class="nav-link-x {{if eq .Active "admins"}}active{{end}}" href="{{.Base}}/admins"><i class="bi bi-people"></i>管理员</a>
+  <a class="nav-link-x {{if eq .Active "logs"}}active{{end}}" href="{{.Base}}/logs"><i class="bi bi-journal-text"></i>操作日志</a>
+  <a class="nav-link-x {{if eq .Active "settings"}}active{{end}}" href="{{.Base}}/settings"><i class="bi bi-gear"></i>面板设置</a>
+  <div class="side-bottom">
+    <a class="nav-link-x {{if eq .Active "account"}}active{{end}}" href="{{.Base}}/account"><i class="bi bi-person-circle"></i>个人账号</a>
+    <div class="side-foot">v{{.Version}} · LiveKit 自建通道</div>
+  </div>
+</aside>
+<div class="main">
+  <header class="topbar">
+    <h1>{{.Title}}</h1>
+    <div class="d-flex align-items-center gap-3">
+      <span class="muted d-none d-sm-inline">{{if .Admin.DisplayName}}{{.Admin.DisplayName}}{{else}}{{.Admin.Username}}{{end}}</span>
+      <span class="badge-soft blue">{{.Admin.Username}}</span>
+      <form method="post" action="{{.Base}}/logout" class="m-0">
+        <input type="hidden" name="csrf" value="{{.CSRF}}">
+        <button class="btn btn-sm btn-outline-secondary" type="submit"><i class="bi bi-box-arrow-right"></i> 退出</button>
+      </form>
+    </div>
+  </header>
+  <main class="content">
+    {{if .Msg}}<div class="alert alert-success py-2 px-3"><i class="bi bi-check-circle"></i> {{.Msg}}</div>{{end}}
+    {{if .Err}}<div class="alert alert-danger py-2 px-3"><i class="bi bi-exclamation-triangle"></i> {{.Err}}</div>{{end}}
+    {{template "content" .}}
+  </main>
+</div>
+{{else}}
+<div class="auth-wrap">
+  <div class="auth-card">
+    <div class="auth-brand"><i class="bi bi-broadcast-pin"></i><span>{{.SiteName}}</span></div>
+    <div class="muted mb-3">语音 / 视频通话服务管理面板</div>
+    {{if .Msg}}<div class="alert alert-success py-2 px-3">{{.Msg}}</div>{{end}}
+    {{if .Err}}<div class="alert alert-danger py-2 px-3">{{.Err}}</div>{{end}}
+    {{template "content" .}}
+  </div>
+</div>
+{{end}}
+<script src="{{.Base}}/static/bootstrap.bundle.min.js"></script>
+</body>
+</html>{{end}}
+
+{{define "statusBadge"}}{{if eq . "active"}}<span class="badge-soft green">通话中</span>{{else if eq . "ringing"}}<span class="badge-soft amber">响铃中</span>{{else if eq . "ended"}}<span class="badge-soft gray">已结束</span>{{else if eq . "declined"}}<span class="badge-soft red">已拒绝</span>{{else if eq . "canceled"}}<span class="badge-soft gray">已取消</span>{{else if eq . "missed"}}<span class="badge-soft red">未接听</span>{{else}}<span class="badge-soft gray">{{.}}</span>{{end}}{{end}}

@@ -1,0 +1,39 @@
+{{define "content"}}
+<div class="card-flat">
+  <div class="d-flex justify-content-between align-items-center mb-3">
+    <h2 class="m-0">实时房间 <span class="badge-soft blue ms-1">{{len .Rooms}}</span></h2>
+    <a class="btn btn-sm btn-outline-primary" href="{{.Base}}/rooms"><i class="bi bi-arrow-clockwise"></i> 刷新</a>
+  </div>
+  {{if .Err}}
+  <div class="text-danger small"><i class="bi bi-exclamation-triangle"></i> {{.Err}}</div>
+  {{else if .Rooms}}
+  <div class="table-responsive"><table class="table table-flat align-middle mb-0">
+    <thead><tr><th>房间</th><th>SID</th><th>参与者</th><th>发布者</th><th>人数上限</th><th>创建时间</th><th class="text-end">操作</th></tr></thead>
+    <tbody>
+    {{range .Rooms}}
+    <tr>
+      <td><code class="inline">{{.Name}}</code>{{if .ActiveRecording}} <span class="badge-soft red">录制中</span>{{end}}</td>
+      <td class="muted small">{{.SID}}</td>
+      <td><span class="badge-soft blue">{{.NumParticipants}}</span></td>
+      <td>{{.NumPublishers}}</td>
+      <td class="muted">{{if .MaxParticipants}}{{.MaxParticipants}}{{else}}不限{{end}}</td>
+      <td class="muted">{{ts .CreatedAt}}</td>
+      <td class="text-end">
+        <a class="btn btn-sm btn-outline-primary" href="{{$.Base}}/room?name={{.Name}}"><i class="bi bi-people"></i> 参与者</a>
+        <form method="post" action="{{$.Base}}/room/delete" class="d-inline" onsubmit="return confirm('确定结束房间 {{.Name}}？房间内所有人都会被断开。')">
+          <input type="hidden" name="csrf" value="{{$.CSRF}}">
+          <input type="hidden" name="room" value="{{.Name}}">
+          <button class="btn btn-sm btn-outline-danger" type="submit"><i class="bi bi-x-octagon"></i> 结束</button>
+        </form>
+      </td>
+    </tr>
+    {{end}}
+    </tbody>
+  </table></div>
+  {{else}}
+  <div class="muted">当前没有活跃房间（有人发起通话时会自动创建房间）</div>
+  {{end}}
+</div>
+<div class="muted small">房间由 APP 发起通话时自动创建，最长空闲 300 秒后自动关闭；页面每 10 秒自动刷新。</div>
+<script>setTimeout(function(){ location.reload(); }, 10000);</script>
+{{end}}

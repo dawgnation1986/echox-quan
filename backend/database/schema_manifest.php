@@ -19,6 +19,7 @@ return [
         'app_config' => 'upgrade_20261212.sql',
         'app_releases' => 'upgrade_20261212.sql',
         'balance_logs' => 'upgrade_20261214_wallet.sql',
+        'calls' => 'upgrade_20261229_calls.sql',
         'captchas' => 'schema.sql',
         'coin_logs' => 'schema.sql',
         'comment_likes' => 'schema.sql',

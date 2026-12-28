@@ -1,0 +1,23 @@
+{{define "content"}}
+<form method="post" action="{{.Base}}/setup">
+  <div class="alert alert-info py-2 px-3 small"><i class="bi bi-info-circle"></i> 首次使用，请创建第一个管理员账号</div>
+  <div class="mb-3">
+    <label class="form-label small fw-semibold">用户名</label>
+    <input class="form-control" name="username" required placeholder="3~24 位字母、数字、下划线" pattern="[A-Za-z0-9_.\-]{3,24}">
+  </div>
+  <div class="mb-3">
+    <label class="form-label small fw-semibold">显示名称（可选）</label>
+    <input class="form-control" name="display_name" placeholder="例如 站长">
+  </div>
+  <div class="mb-3">
+    <label class="form-label small fw-semibold">密码</label>
+    <input class="form-control" type="password" name="password" required minlength="6" placeholder="至少 6 位">
+  </div>
+  <div class="mb-3">
+    <label class="form-label small fw-semibold">确认密码</label>
+    <input class="form-control" type="password" name="password2" required minlength="6" placeholder="再输一次">
+  </div>
+  <button class="btn btn-primary w-100 py-2" type="submit"><i class="bi bi-check2-circle"></i> 创建管理员</button>
+</form>
+<div class="muted mt-3 text-center">密码使用 bcrypt 加密后保存在服务器 SQLite</div>
+{{end}}

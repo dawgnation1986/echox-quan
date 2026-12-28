@@ -1,0 +1,62 @@
+{{define "content"}}
+<div class="card-flat">
+  <h2>管理员列表</h2>
+  <div class="table-responsive"><table class="table table-flat align-middle mb-0">
+    <thead><tr><th>ID</th><th>用户名</th><th>显示名称</th><th>状态</th><th>创建时间</th><th>最近登录</th><th class="text-end">操作</th></tr></thead>
+    <tbody>
+    {{range .Admins}}
+    <tr>
+      <td class="muted">#{{.ID}}</td>
+      <td><span class="fw-semibold">{{.Username}}</span>{{if .IsSelf}} <span class="badge-soft blue">当前账号</span>{{end}}</td>
+      <td>{{dash .DisplayName}}</td>
+      <td>{{if .Disabled}}<span class="badge-soft red">已禁用</span>{{else}}<span class="badge-soft green">正常</span>{{end}}</td>
+      <td class="muted small">{{.CreatedAt}}</td>
+      <td class="muted small">{{dash .LastLoginAt}}{{if .LastLoginIP}} · {{.LastLoginIP}}{{end}}</td>
+      <td class="text-end">
+        {{if not .IsSelf}}
+        <form method="post" action="{{$.Base}}/admins/toggle" class="d-inline">
+          <input type="hidden" name="csrf" value="{{$.CSRF}}"><input type="hidden" name="id" value="{{.ID}}">
+          <button class="btn btn-sm btn-outline-secondary" type="submit">{{if .Disabled}}<i class="bi bi-unlock"></i> 启用{{else}}<i class="bi bi-lock"></i> 禁用{{end}}</button>
+        </form>
+        {{end}}
+        <form method="post" action="{{$.Base}}/admins/password" class="d-inline" onsubmit="return this.querySelector('input[name=password]').value.length >= 6">
+          <input type="hidden" name="csrf" value="{{$.CSRF}}"><input type="hidden" name="id" value="{{.ID}}">
+          <input class="form-control form-control-sm d-inline-block align-middle" style="width:120px" type="password" name="password" minlength="6" placeholder="新密码" required>
+          <button class="btn btn-sm btn-outline-primary" type="submit"><i class="bi bi-key"></i> 重置</button>
+        </form>
+        {{if not .IsSelf}}
+        <form method="post" action="{{$.Base}}/admins/delete" class="d-inline" onsubmit="return confirm('确定删除管理员 {{.Username}}？')">
+          <input type="hidden" name="csrf" value="{{$.CSRF}}"><input type="hidden" name="id" value="{{.ID}}">
+          <button class="btn btn-sm btn-outline-danger" type="submit"><i class="bi bi-trash"></i></button>
+        </form>
+        {{end}}
+      </td>
+    </tr>
+    {{end}}
+    </tbody>
+  </table></div>
+</div>
+
+<div class="card-flat">
+  <h2>新增管理员</h2>
+  <form method="post" action="{{.Base}}/admins/create" class="row g-2 align-items-end">
+    <input type="hidden" name="csrf" value="{{.CSRF}}">
+    <div class="col-12 col-md-3">
+      <label class="form-label small muted mb-1">用户名</label>
+      <input class="form-control form-control-sm" name="username" required pattern="[A-Za-z0-9_.\-]{3,24}" placeholder="3~24 位字母数字">
+    </div>
+    <div class="col-12 col-md-3">
+      <label class="form-label small muted mb-1">显示名称</label>
+      <input class="form-control form-control-sm" name="display_name" placeholder="可选">
+    </div>
+    <div class="col-12 col-md-3">
+      <label class="form-label small muted mb-1">初始密码</label>
+      <input class="form-control form-control-sm" type="password" name="password" required minlength="6" placeholder="至少 6 位">
+    </div>
+    <div class="col-12 col-md-3">
+      <button class="btn btn-sm btn-primary w-100" type="submit"><i class="bi bi-person-plus"></i> 新增管理员</button>
+    </div>
+  </form>
+  <div class="muted small mt-2">管理员账号只保存在面板自己的 SQLite 数据库（panel.db），密码为 bcrypt 哈希。</div>
+</div>
+{{end}}

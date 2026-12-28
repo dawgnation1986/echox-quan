@@ -1,0 +1,20 @@
+{{define "content"}}
+<form method="post" action="{{.Base}}/login">
+  <div class="mb-3">
+    <label class="form-label small fw-semibold">管理员账号</label>
+    <div class="input-group">
+      <span class="input-group-text bg-white"><i class="bi bi-person"></i></span>
+      <input class="form-control" name="username" autocomplete="username" autofocus required placeholder="用户名">
+    </div>
+  </div>
+  <div class="mb-3">
+    <label class="form-label small fw-semibold">密码</label>
+    <div class="input-group">
+      <span class="input-group-text bg-white"><i class="bi bi-lock"></i></span>
+      <input class="form-control" type="password" name="password" autocomplete="current-password" required placeholder="密码">
+    </div>
+  </div>
+  <button class="btn btn-primary w-100 py-2" type="submit"><i class="bi bi-box-arrow-in-right"></i> 登录</button>
+</form>
+<div class="muted mt-3 text-center">连续输错 8 次将锁定 5 分钟</div>
+{{end}}

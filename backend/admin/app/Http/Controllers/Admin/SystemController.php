@@ -118,6 +118,10 @@ class SystemController extends Controller
             'asr_tencent_secret_key' => $this->configGet('asr_tencent_secret_key', ''),
             'asr_tencent_region' => $this->configGet('asr_tencent_region', 'ap-shanghai'),
             'asr_local_model' => $this->configGet('asr_local_model', ''),
+            'rtc_enabled' => $this->configGet('rtc_enabled', '0'),
+            'rtc_url' => $this->configGet('rtc_url', 'wss://app.miyuku.dpdns.org'),
+            'rtc_api_key' => $this->configGet('rtc_api_key', ''),
+            'rtc_api_secret' => $this->configGet('rtc_api_secret', ''),
         ];
         $mirrors = json_decode($config['mirror_urls'], true);
         $mirrorText = is_array($mirrors) ? implode("\n", $mirrors) : '';
@@ -216,6 +220,13 @@ class SystemController extends Controller
         $asrRegion = trim((string)$request->input('asr_tencent_region', ''));
         $this->configSet('asr_tencent_region', $asrRegion !== '' ? $asrRegion : 'ap-shanghai');
         $this->configSet('asr_local_model', trim((string)$request->input('asr_local_model', '')));
+
+        // 语音/视频通话（LiveKit 自建通道）
+        $this->configSet('rtc_enabled', $request->boolean('rtc_enabled') ? '1' : '0');
+        $rtcUrl = rtrim(trim((string)$request->input('rtc_url', '')), '/');
+        $this->configSet('rtc_url', $rtcUrl);
+        $this->configSet('rtc_api_key', trim((string)$request->input('rtc_api_key', '')));
+        $this->configSet('rtc_api_secret', trim((string)$request->input('rtc_api_secret', '')));
 
         $this->logAction($request, '修改更新与镜像设置');
         return back()->with('ok', '设置已保存，APP 下次检查更新时生效');

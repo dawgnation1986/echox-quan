@@ -1,0 +1,45 @@
+{{define "content"}}
+<div class="row g-3">
+  <div class="col-12 col-lg-6">
+    <div class="card-flat">
+      <h2>面板设置</h2>
+      <form method="post" action="{{.Base}}/settings/save">
+        <input type="hidden" name="csrf" value="{{.CSRF}}">
+        <div class="mb-3">
+          <label class="form-label small fw-semibold">面板名称</label>
+          <input class="form-control form-control-sm" name="site_title" value="{{.SiteTitle}}" maxlength="40" placeholder="Echox 通话服务">
+        </div>
+        <div class="mb-3">
+          <label class="form-label small fw-semibold">备注</label>
+          <textarea class="form-control form-control-sm" name="site_note" rows="2" maxlength="200" placeholder="例如 值班电话 / 维护说明">{{.SiteNote}}</textarea>
+        </div>
+        <button class="btn btn-sm btn-primary" type="submit"><i class="bi bi-check2"></i> 保存设置</button>
+      </form>
+    </div>
+    <div class="card-flat">
+      <h2>运行环境</h2>
+      <div class="d-flex justify-content-between py-1 small"><span class="muted">面板版本</span><span>v{{.Version}}</span></div>
+      <div class="d-flex justify-content-between py-1 small"><span class="muted">监听地址</span><span><code class="inline">{{.Listen}}</code></span></div>
+      <div class="d-flex justify-content-between py-1 small"><span class="muted">访问路径前缀</span><span><code class="inline">{{.BasePath}}/</code></span></div>
+      <div class="d-flex justify-content-between py-1 small"><span class="muted">SQLite 数据库</span><span><code class="inline">{{.DBPath}}</code></span></div>
+      <div class="d-flex justify-content-between py-1 small"><span class="muted">Whisper 模型目录</span><span><code class="inline">{{.WhisperDir}}</code></span></div>
+    </div>
+  </div>
+  <div class="col-12 col-lg-6">
+    <div class="card-flat">
+      <h2>LiveKit 连接信息（只读）</h2>
+      <div class="d-flex justify-content-between py-1 small"><span class="muted">RoomService 地址</span><span><code class="inline">{{.LiveKitURL}}</code></span></div>
+      <div class="d-flex justify-content-between py-1 small"><span class="muted">API Key</span><span><code class="inline">{{.LiveKitKey}}</code></span></div>
+      <div class="d-flex justify-content-between py-1 small"><span class="muted">API Secret</span><span><code class="inline">{{.LiveKitSec}}</code></span></div>
+      <div class="d-flex justify-content-between py-1 small"><span class="muted">APP 信令地址</span><span><code class="inline">wss://app.miyuku.dpdns.org</code></span></div>
+      <div class="muted small mt-2">这些值来自 <code class="inline">/opt/echox-rtc/panel/config.json</code>，与 <code class="inline">/opt/echox-rtc/livekit.yaml</code> 的 keys 保持一致；APP 端通话开关与信令地址在 Laravel 后台「系统设置 → 语音 / 视频通话」里配置。</div>
+    </div>
+    <div class="card-flat">
+      <h2>业务数据库</h2>
+      <div class="d-flex justify-content-between py-1 small"><span class="muted">MySQL</span><span>{{if .HasDB}}<span class="badge-soft green">已连接</span>{{else}}<span class="badge-soft gray">未配置</span>{{end}}</span></div>
+      <div class="d-flex justify-content-between py-1 small"><span class="muted">主机</span><span>{{dash .MySQLHost}}</span></div>
+      <div class="muted small mt-2">通话记录、语音识别设置读写业务库 <code class="inline">app_config</code> / <code class="inline">calls</code> / <code class="inline">users</code>，不改动业务数据。</div>
+    </div>
+  </div>
+</div>
+{{end}}

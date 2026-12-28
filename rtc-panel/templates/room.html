@@ -1,0 +1,68 @@
+{{define "content"}}
+<div class="card-flat">
+  <div class="d-flex justify-content-between align-items-center mb-3 flex-wrap gap-2">
+    <h2 class="m-0">房间 <code class="inline">{{.Room}}</code> <span class="badge-soft blue ms-1">{{len .Participants}} 人</span></h2>
+    <div class="d-flex gap-2">
+      <a class="btn btn-sm btn-outline-primary" href="{{.Base}}/room?name={{.Room}}"><i class="bi bi-arrow-clockwise"></i> 刷新</a>
+      <a class="btn btn-sm btn-outline-secondary" href="{{.Base}}/rooms"><i class="bi bi-arrow-left"></i> 房间列表</a>
+      <form method="post" action="{{.Base}}/room/delete" class="d-inline" onsubmit="return confirm('确定结束房间 {{.Room}}？')">
+        <input type="hidden" name="csrf" value="{{.CSRF}}">
+        <input type="hidden" name="room" value="{{.Room}}">
+        <button class="btn btn-sm btn-outline-danger" type="submit"><i class="bi bi-x-octagon"></i> 结束房间</button>
+      </form>
+    </div>
+  </div>
+  {{if .Err}}
+  <div class="text-danger small"><i class="bi bi-exclamation-triangle"></i> {{.Err}}</div>
+  {{else if .Participants}}
+  <div class="row g-3">
+    {{range .Participants}}
+    {{$p := .}}
+    <div class="col-12 col-lg-6">
+      <div class="part-card">
+        <div class="d-flex justify-content-between align-items-start">
+          <div>
+            <div class="fw-semibold"><i class="bi bi-person-fill text-primary me-1"></i>{{if .Name}}{{.Name}}{{else}}{{.Identity}}{{end}}</div>
+            <div class="muted small">identity: <code class="inline">{{.Identity}}</code> · state: {{.State}}</div>
+            <div class="muted small">加入时间：{{ts .JoinedAt}}</div>
+          </div>
+          <form method="post" action="{{$.Base}}/room/kick" onsubmit="return confirm('把 {{.Identity}} 移出房间？')">
+            <input type="hidden" name="csrf" value="{{$.CSRF}}">
+            <input type="hidden" name="room" value="{{$.Room}}">
+            <input type="hidden" name="identity" value="{{.Identity}}">
+            <button class="btn btn-sm btn-outline-danger" type="submit"><i class="bi bi-person-x"></i> 移出</button>
+          </form>
+        </div>
+        <div class="mt-2">
+          {{if .Tracks}}
+          {{range .Tracks}}
+          <div class="d-flex align-items-center justify-content-between track-row">
+            <div class="small">
+              {{if eq .Type "VIDEO"}}<i class="bi bi-camera-video text-primary"></i>{{else}}<i class="bi bi-mic text-primary"></i>{{end}}
+              <span class="ms-1">{{.Type}} · {{if .Name}}{{.Name}}{{else}}未命名{{end}}</span>
+              {{if .Muted}}<span class="badge-soft red ms-1">已静音</span>{{else}}<span class="badge-soft green ms-1">开启</span>{{end}}
+            </div>
+            <form method="post" action="{{$.Base}}/room/mute" class="m-0">
+              <input type="hidden" name="csrf" value="{{$.CSRF}}">
+              <input type="hidden" name="room" value="{{$.Room}}">
+              <input type="hidden" name="identity" value="{{$p.Identity}}">
+              <input type="hidden" name="track" value="{{.SID}}">
+              <input type="hidden" name="muted" value="{{if .Muted}}0{{else}}1{{end}}">
+              <button class="btn btn-sm btn-outline-secondary py-0" type="submit">{{if .Muted}}取消静音{{else}}静音{{end}}</button>
+            </form>
+          </div>
+          {{end}}
+          {{else}}
+          <div class="muted small">暂无发布中的轨道</div>
+          {{end}}
+        </div>
+      </div>
+    </div>
+    {{end}}
+  </div>
+  {{else}}
+  <div class="muted">房间内没有参与者</div>
+  {{end}}
+</div>
+<script>setTimeout(function(){ location.reload(); }, 10000);</script>
+{{end}}

@@ -1,0 +1,46 @@
+{{define "content"}}
+<div class="row g-3">
+  <div class="col-12 col-lg-4">
+    <div class="card-flat">
+      <h2>服务列表</h2>
+      {{range .Services}}
+      <div class="svc-row {{if eq .Name $.Current}}active{{end}}">
+        <a href="{{$.Base}}/service?svc={{.Name}}" class="svc-name text-decoration-none text-reset">
+          <span class="fw-semibold">{{.Name}}</span>
+          {{if eq .Active "active"}}<span class="badge-soft green">运行中</span>{{else}}<span class="badge-soft red">{{.Active}}</span>{{end}}
+        </a>
+      </div>
+      {{end}}
+      <div class="muted small mt-3">echox-livekit：LiveKit 通话服务（7880 信令 / 7881 TCP / 7882 UDP）<br>echox-asr：语音转文字服务（7883，本地 Whisper）<br>nginx：站点与 /rtc 反代</div>
+    </div>
+  </div>
+  <div class="col-12 col-lg-8">
+    <div class="card-flat">
+      <div class="d-flex justify-content-between align-items-center flex-wrap gap-2 mb-3">
+        <h2 class="m-0">{{.Status.Name}} <span class="badge-soft blue ms-1">{{.Status.Active}}{{if .Status.Sub}} / {{.Status.Sub}}{{end}}</span></h2>
+        <div class="d-flex gap-2">
+          <form method="post" action="{{.Base}}/service/action" class="d-inline">
+            <input type="hidden" name="csrf" value="{{.CSRF}}"><input type="hidden" name="svc" value="{{.Current}}"><input type="hidden" name="action" value="start">
+            <button class="btn btn-sm btn-outline-primary" type="submit"><i class="bi bi-play-fill"></i> 启动</button>
+          </form>
+          <form method="post" action="{{.Base}}/service/action" class="d-inline" onsubmit="return confirm('确定重启 {{.Current}}？')">
+            <input type="hidden" name="csrf" value="{{.CSRF}}"><input type="hidden" name="svc" value="{{.Current}}"><input type="hidden" name="action" value="restart">
+            <button class="btn btn-sm btn-outline-primary" type="submit"><i class="bi bi-arrow-repeat"></i> 重启</button>
+          </form>
+          <form method="post" action="{{.Base}}/service/action" class="d-inline" onsubmit="return confirm('确定停止 {{.Current}}？')">
+            <input type="hidden" name="csrf" value="{{.CSRF}}"><input type="hidden" name="svc" value="{{.Current}}"><input type="hidden" name="action" value="stop">
+            <button class="btn btn-sm btn-outline-danger" type="submit"><i class="bi bi-stop-fill"></i> 停止</button>
+          </form>
+        </div>
+      </div>
+      <div class="row g-2 mb-3 small">
+        <div class="col-6 col-md-3"><div class="meta-box"><div class="muted">主进程 PID</div><div class="fw-semibold">{{dash .Status.PID}}</div></div></div>
+        <div class="col-6 col-md-3"><div class="meta-box"><div class="muted">内存占用</div><div class="fw-semibold">{{dash .Status.Mem}}</div></div></div>
+        <div class="col-12 col-md-6"><div class="meta-box"><div class="muted">启动时间</div><div class="fw-semibold">{{dash .Status.Since}}</div></div></div>
+      </div>
+      <div class="muted small mb-2">最近 100 条日志（journalctl -u {{.Current}}）</div>
+      <pre class="logbox">{{.Logs}}</pre>
+    </div>
+  </div>
+</div>
+{{end}}

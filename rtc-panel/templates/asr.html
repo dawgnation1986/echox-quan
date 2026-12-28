@@ -1,0 +1,88 @@
+{{define "content"}}
+<div class="row g-3">
+  <div class="col-12 col-lg-5">
+    <div class="card-flat">
+      <h2>本地识别服务（echox-asr）</h2>
+      {{if .HealthOK}}
+      <div class="d-flex justify-content-between py-1 small"><span class="muted">服务状态</span><span>{{if .Health.ok}}<span class="badge-soft green">正常</span>{{else}}<span class="badge-soft red">异常</span>{{end}}</span></div>
+      <div class="d-flex justify-content-between py-1 small"><span class="muted">whisper-cli</span><span>{{if .Health.whisper}}<span class="badge-soft green">已安装</span>{{else}}<span class="badge-soft red">缺失</span>{{end}}</span></div>
+      <div class="d-flex justify-content-between py-1 small"><span class="muted">默认模型</span><span><code class="inline">{{.Health.default}}</code></span></div>
+      {{else}}
+      <div class="text-danger small"><i class="bi bi-exclamation-triangle"></i> 本地识别服务未响应（systemctl status echox-asr）</div>
+      {{end}}
+      <div class="muted small mt-3">设备没有系统语音服务时，APP 把录音传到 /api/voice/transcribe，服务端用 ffmpeg 转 16k wav 后交给 whisper.cpp 识别；本地服务监听 127.0.0.1:7883。</div>
+    </div>
+    <div class="card-flat">
+      <h2>服务器上的模型文件</h2>
+      {{if .Models}}
+      <table class="table table-flat mb-0">
+        <thead><tr><th>文件</th><th>大小</th></tr></thead>
+        <tbody>
+        {{range .Models}}
+        <tr><td><code class="inline">{{.Name}}</code></td><td class="muted">{{.Size}}</td></tr>
+        {{end}}
+        </tbody>
+      </table>
+      {{else}}<div class="muted">模型目录为空或不存在</div>{{end}}
+      <div class="muted small mt-2">tiny-q5_1 ≈ 3~4 秒出结果；base-q5_1 更准但 ≈ 8 秒。</div>
+    </div>
+  </div>
+  <div class="col-12 col-lg-7">
+    <div class="card-flat">
+      <h2>语音识别引擎设置</h2>
+      {{if not .HasDB}}
+      <div class="muted">未配置 MySQL（config.json 的 mysql_dsn），无法读写 app_config。</div>
+      {{else}}
+      <form method="post" action="{{.Base}}/asr/save">
+        <input type="hidden" name="csrf" value="{{.CSRF}}">
+        <div class="mb-3">
+          <label class="form-label small fw-semibold">引擎</label>
+          <select class="form-select form-select-sm" name="asr_engine" style="max-width:320px">
+            <option value="local" {{if eq (index .Cfg "asr_engine") "local"}}selected{{end}}>本地 Whisper（服务器自建，免 Key）</option>
+            <option value="openai" {{if eq (index .Cfg "asr_engine") "openai"}}selected{{end}}>OpenAI 兼容接口（OpenAI / Groq / 硅基流动）</option>
+            <option value="tencent" {{if eq (index .Cfg "asr_engine") "tencent"}}selected{{end}}>腾讯云一句话识别</option>
+          </select>
+          <div class="muted small mt-1">APP 侧优先系统语音识别，设备没有系统语音服务时才走这里</div>
+        </div>
+        <div class="mb-3">
+          <label class="form-label small fw-semibold">本地模型路径（留空用默认 tiny）</label>
+          <input class="form-control form-control-sm" name="asr_local_model" value="{{index .Cfg "asr_local_model"}}" placeholder="/opt/echox-rtc/whisper/models/ggml-tiny-q5_1.bin">
+        </div>
+        <hr>
+        <div class="row g-2 mb-2">
+          <div class="col-12 col-md-7">
+            <label class="form-label small fw-semibold">OpenAI 兼容接口地址</label>
+            <input class="form-control form-control-sm" name="asr_base_url" value="{{index .Cfg "asr_base_url"}}" placeholder="https://api.siliconflow.cn/v1">
+          </div>
+          <div class="col-12 col-md-5">
+            <label class="form-label small fw-semibold">模型</label>
+            <input class="form-control form-control-sm" name="asr_model" value="{{index .Cfg "asr_model"}}" placeholder="FunAudioLLM/SenseVoiceSmall">
+          </div>
+        </div>
+        <div class="mb-2">
+          <label class="form-label small fw-semibold">API Key</label>
+          <input class="form-control form-control-sm" name="asr_api_key" value="{{index .Cfg "asr_api_key"}}" placeholder="sk-...">
+          <div class="muted small mt-1">硅基流动 https://api.siliconflow.cn/v1（模型 FunAudioLLM/SenseVoiceSmall，免费）；Groq https://api.groq.com/openai/v1（whisper-large-v3-turbo）</div>
+        </div>
+        <hr>
+        <div class="row g-2 mb-2">
+          <div class="col-12 col-md-4">
+            <label class="form-label small fw-semibold">腾讯云 SecretId</label>
+            <input class="form-control form-control-sm" name="asr_tencent_secret_id" value="{{index .Cfg "asr_tencent_secret_id"}}" placeholder="AKID...">
+          </div>
+          <div class="col-12 col-md-5">
+            <label class="form-label small fw-semibold">腾讯云 SecretKey</label>
+            <input class="form-control form-control-sm" name="asr_tencent_secret_key" value="{{index .Cfg "asr_tencent_secret_key"}}" placeholder="只在服务器保存">
+          </div>
+          <div class="col-12 col-md-3">
+            <label class="form-label small fw-semibold">地域</label>
+            <input class="form-control form-control-sm" name="asr_tencent_region" value="{{index .Cfg "asr_tencent_region"}}" placeholder="ap-shanghai">
+          </div>
+        </div>
+        <button class="btn btn-sm btn-primary mt-2" type="submit"><i class="bi bi-check2"></i> 保存语音识别设置</button>
+      </form>
+      {{end}}
+    </div>
+  </div>
+</div>
+{{end}}

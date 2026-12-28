@@ -13,6 +13,7 @@ require __DIR__ . '/api/personal.php';
 require __DIR__ . '/api/shop.php';
 require __DIR__ . '/api/social.php';
 require __DIR__ . '/api/voice.php';
+require __DIR__ . '/api/call.php';
 require __DIR__ . '/api/service_chat.php';
 require __DIR__ . '/api/misc.php';
 require __DIR__ . '/api/pay.php';
@@ -212,6 +213,15 @@ $routes = [
     ['POST', '/upload/image', 'api_forum_upload_image'],
     ['POST', '/upload/voice', 'api_upload_voice'],
     ['POST', '/voice/transcribe', 'api_voice_transcribe'],
+    ['GET', '/call/config', 'api_call_config'],
+    ['POST', '/call/create', 'api_call_create'],
+    ['GET', '/call/incoming', 'api_call_incoming'],
+    ['GET', '/call/status', 'api_call_status'],
+    ['POST', '/call/accept', 'api_call_accept'],
+    ['POST', '/call/decline', 'api_call_decline'],
+    ['POST', '/call/cancel', 'api_call_cancel'],
+    ['POST', '/call/end', 'api_call_end'],
+    ['GET', '/call/history', 'api_call_history'],
     ['POST', '/forum/topics/{id}/edit', 'api_forum_topic_update'],
     ['POST', '/forum/topics/{id}/delete', 'api_forum_topic_delete'],
     ['POST', '/forum/topics/{id}/favorite', 'api_forum_topic_favorite'],

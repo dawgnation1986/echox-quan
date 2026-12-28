@@ -281,6 +281,32 @@
                     <input type="text" name="asr_local_model" value="{{ $config['asr_local_model'] }}" placeholder="/opt/echox-rtc/whisper/models/ggml-tiny-q5_1.bin">
                 </div>
             </div>
+            <div class="card">
+                <div class="card-head"><h2>语音 / 视频通话（LiveKit 自建通道）</h2><span class="hint">APP 私信与群聊里的语音/视频通话</span></div>
+                <div class="field">
+                    <label>开启通话</label>
+                    <label class="check">
+                        <input type="checkbox" name="rtc_enabled" value="1" @checked($config['rtc_enabled'] === '1')>
+                        <span>开启后 APP 私信页出现语音/视频通话入口（需先填好下面三项）</span>
+                    </label>
+                </div>
+                <div class="field">
+                    <label>信令地址（WSS）</label>
+                    <input type="text" name="rtc_url" value="{{ $config['rtc_url'] }}" placeholder="wss://app.miyuku.dpdns.org">
+                    <div class="hint">LiveKit 客户端连 <code>信令地址/rtc</code>（已由站点 nginx 反代到本机 7880）；媒体流走服务器 103.118.246.19 的 7881/TCP 与 7882/UDP，不经 Cloudflare</div>
+                </div>
+                <div class="form-row">
+                    <div class="field f-xl">
+                        <label>LiveKit API Key</label>
+                        <input type="text" name="rtc_api_key" value="{{ $config['rtc_api_key'] }}" placeholder="LKA...">
+                    </div>
+                    <div class="field f-xl">
+                        <label>LiveKit API Secret</label>
+                        <input type="text" name="rtc_api_secret" value="{{ $config['rtc_api_secret'] }}" placeholder="与 /opt/echox-rtc/livekit.yaml 的 keys 对应">
+                    </div>
+                </div>
+                <div class="hint">与服务器 <code>/opt/echox-rtc/livekit.yaml</code> 里的 <code>keys: &lt;key&gt;: &lt;secret&gt;</code> 保持一致；服务由 <code>systemctl status echox-livekit</code> 管理</div>
+            </div>
         </form>
 
         <div class="card">

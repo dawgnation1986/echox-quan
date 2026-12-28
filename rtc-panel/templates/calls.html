@@ -1,0 +1,66 @@
+{{define "content"}}
+<div class="card-flat">
+  <form class="row g-2 align-items-end mb-3" method="get" action="{{.Base}}/calls">
+    <div class="col-sm-4 col-lg-3">
+      <label class="form-label small muted mb-1">搜索（用户 / 房间号 / 通话 ID）</label>
+      <input class="form-control form-control-sm" name="q" value="{{.Q}}" placeholder="昵称、用户名或 #编号">
+    </div>
+    <div class="col-6 col-sm-3 col-lg-2">
+      <label class="form-label small muted mb-1">状态</label>
+      <select class="form-select form-select-sm" name="status">
+        <option value="" {{if eq .Status ""}}selected{{end}}>全部</option>
+        <option value="ringing" {{if eq .Status "ringing"}}selected{{end}}>响铃中</option>
+        <option value="active" {{if eq .Status "active"}}selected{{end}}>通话中</option>
+        <option value="ended" {{if eq .Status "ended"}}selected{{end}}>已结束</option>
+        <option value="declined" {{if eq .Status "declined"}}selected{{end}}>已拒绝</option>
+        <option value="canceled" {{if eq .Status "canceled"}}selected{{end}}>已取消</option>
+        <option value="missed" {{if eq .Status "missed"}}selected{{end}}>未接听</option>
+      </select>
+    </div>
+    <div class="col-6 col-sm-2 col-lg-2">
+      <label class="form-label small muted mb-1">类型</label>
+      <select class="form-select form-select-sm" name="type">
+        <option value="" {{if eq .Type ""}}selected{{end}}>全部</option>
+        <option value="1" {{if eq .Type "1"}}selected{{end}}>语音</option>
+        <option value="2" {{if eq .Type "2"}}selected{{end}}>视频</option>
+      </select>
+    </div>
+    <div class="col-auto">
+      <button class="btn btn-sm btn-primary" type="submit"><i class="bi bi-search"></i> 查询</button>
+      <a class="btn btn-sm btn-outline-secondary" href="{{.Base}}/calls">重置</a>
+    </div>
+  </form>
+
+  {{if not .HasDB}}
+  <div class="muted">未配置 MySQL（config.json 的 mysql_dsn），无法读取通话记录。</div>
+  {{else if .Calls}}
+  <div class="table-responsive"><table class="table table-flat align-middle mb-0">
+    <thead><tr><th>ID</th><th>类型</th><th>主叫</th><th>被叫</th><th>状态</th><th>时长</th><th>房间</th><th>发起时间</th><th>接通 / 结束</th></tr></thead>
+    <tbody>
+    {{range .Calls}}
+    <tr>
+      <td class="muted">#{{.ID}}</td>
+      <td>{{if eq .Type 2}}<span class="badge-soft blue"><i class="bi bi-camera-video"></i> 视频</span>{{else}}<span class="badge-soft blue"><i class="bi bi-telephone"></i> 语音</span>{{end}}</td>
+      <td>{{.CallerName}} <span class="muted">#{{.CallerID}}</span></td>
+      <td>{{.CalleeName}} <span class="muted">#{{.CalleeID}}</span></td>
+      <td>{{template "statusBadge" .Status}}</td>
+      <td>{{dur .DurationSec}}</td>
+      <td><code class="inline">{{.Room}}</code></td>
+      <td class="muted">{{.CreatedAt}}</td>
+      <td class="muted small">{{dash .StartedAt}}<br>{{dash .EndedAt}}</td>
+    </tr>
+    {{end}}
+    </tbody>
+  </table></div>
+  <div class="d-flex justify-content-between align-items-center mt-3 small">
+    <div class="muted">共 {{.Total}} 条 · 第 {{.Page}} / {{.Pages}} 页</div>
+    <div class="d-flex gap-2">
+      {{if .PrevURL}}<a class="btn btn-sm btn-outline-secondary" href="{{.PrevURL}}"><i class="bi bi-chevron-left"></i> 上一页</a>{{end}}
+      {{if .NextURL}}<a class="btn btn-sm btn-outline-secondary" href="{{.NextURL}}">下一页 <i class="bi bi-chevron-right"></i></a>{{end}}
+    </div>
+  </div>
+  {{else}}
+  <div class="muted">没有符合条件的通话记录</div>
+  {{end}}
+</div>
+{{end}}
