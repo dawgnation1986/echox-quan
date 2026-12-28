@@ -2,7 +2,6 @@ import { Ionicons } from '@expo/vector-icons';
 import * as Clipboard from 'expo-clipboard';
 import * as DocumentPicker from 'expo-document-picker';
 import * as ImagePicker from 'expo-image-picker';
-import { Directory, File } from 'expo-file-system';
 import { StatusBar } from 'expo-status-bar';
 import { useFocusEffect, useNavigation } from '@react-navigation/native';
 import { NativeStackNavigationProp } from '@react-navigation/native-stack';
@@ -10,12 +9,16 @@ import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import {
   ActivityIndicator,
   Alert,
+  Animated,
   AppState,
-  Keyboard,
+  Dimensions,
+  Easing,
+  Image,
   Modal,
   Platform,
   Pressable,
   ScrollView,
+  Share,
   StyleSheet,
   Text,
   TextInput,
@@ -23,14 +26,15 @@ import {
 } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
-import { Press, useToast } from '../../shared/components/ui';
+import { FadeIn, Press, useToast } from '../../shared/components/ui';
 import { RootStackParamList } from '../../shared/navigation';
 import { timeAgo } from '../../shared/lib/utils';
 import { hasPublicAccess, initStorage, PUBLIC_ROOT_PATH, requestPublicAccess } from '../../shared/lib/storage';
 import { isTermuxInstalled, isTermuxPermissionGranted, nativeFs, openTermuxApp, requestTermuxPermission } from '../../shared/lib/native';
+import { useKeyboardHeight } from '../../shared/lib/useKeyboardHeight';
 import { useTheme } from '../../shared/theme/theme-mode';
 import { colors } from '../../shared/theme/theme';
-import { AgentAttachment, AgentMessage, AgentStep, PermissionMode, ReasoningEffort, SkillInfo, TerminalBackend } from '../types';
+import { AgentAttachment, AgentMessage, AgentStep, PermissionMode, PROVIDERS, ReasoningEffort, SkillInfo, TerminalBackend } from '../types';
 import {
   AgentThread,
   loadThreads,
@@ -47,6 +51,7 @@ import { runAgent } from '../runner';
 import { notifyAgentFinished } from '../keepalive';
 import { chatCompletion, resolveModelCapabilities } from '../model';
 import { BUILTIN_SKILLS, listInstalledSkills, skillDisplayName } from '../skills';
+import { logoForModel, MODEL_PRESETS } from '../modelCatalog';
 import { estimateTokens, formatTokens } from '../tokens';
 
 type Nav = NativeStackNavigationProp<RootStackParamList>;
@@ -62,6 +67,7 @@ const EFFORTS: ReasoningEffort[] = ['off', 'minimal', 'low', 'medium', 'high'];
 const EFFORT_LABEL: Record<ReasoningEffort, string> = { off: '默认', minimal: '极低', low: '低', medium: '中', high: '高' };
 const EFFORT_DESC: Record<ReasoningEffort, string> = { off: '不传 reasoning_effort，由模型自行决定', minimal: 'minimal · 最省 token 的思考', low: 'low · 轻度思考', medium: 'medium · 均衡', high: 'high · 最强推理' };
 const PERM_LABEL: Record<PermissionMode, string> = { manual: '手动', auto: '自动', full: '完全', custom: '自定义' };
+const PERM_LONG: Record<PermissionMode, string> = { manual: '每次询问', auto: '自动审批', full: '允许完全访问', custom: '自定义规则' };
 const PERM_DESC: Record<PermissionMode, string> = { manual: '每个工具调用都先弹窗问你', auto: '只读直接放行，写入/命令先由 AI 审核', full: '全部自动放行，不再询问', custom: '按工具规则逐个设置（去设置页配）' };
 const CONTEXT_SIZES = [8000, 16000, 32000, 64000, 128000, 256000, 300000, 500000, 512000, 1000000];
 const TERMINAL_LABEL: Record<TerminalBackend, string> = { auto: '自动', builtin: '内置', termux: 'Termux' };
@@ -71,8 +77,14 @@ const TERMINAL_OPTIONS = [
   { key: 'termux' as const, label: 'Termux', desc: '强制走 Termux bash（完整 Linux）；失败会说明原因并回退内置 sh' },
 ];
 
+type SheetKind = '' | 'attach' | 'task' | 'workspace' | 'history' | 'model' | 'modelConfig' | 'permission' | 'effort' | 'memory' | 'terminal';
+
 function nowId(prefix: string): string {
   return `${prefix}${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`;
+}
+
+function providerLabel(key: string): string {
+  return PROVIDERS.find((item) => item.key === key)?.label || key || '自定义';
 }
 
 export function AgentScreen() {
@@ -98,7 +110,7 @@ function AgentWorkbench() {
   const insets = useSafeAreaInsets();
   const { t } = useTheme();
   const toast = useToast();
-  const soft = t.mode === 'soft';
+  const keyboardHeight = useKeyboardHeight();
 
   const [config, saveConfig, configLoaded] = useModelConfig();
   const [workspace, setWorkspace] = useState('default');
@@ -112,8 +124,6 @@ function AgentWorkbench() {
   const [input, setInput] = useState('');
   const [running, setRunning] = useState(false);
   const [ready, setReady] = useState(false);
-  const [sheetOpen, setSheetOpen] = useState(false);
-  const [historyOpen, setHistoryOpen] = useState(false);
   const [workspaces, setWorkspaces] = useState<{ name: string; fileCount: number }[]>([{ name: 'default', fileCount: 0 }]);
   const [newWs, setNewWs] = useState('');
   const [workspaceFiles, setWorkspaceFiles] = useState<{ path: string; isDir: boolean }[]>([]);
@@ -122,20 +132,57 @@ function AgentWorkbench() {
   const approvalResolveRef = useRef<((allow: boolean) => void) | null>(null);
   const [storageState, setStorageState] = useState<'checking' | 'need' | 'ready'>('checking');
   const [drawerOpen, setDrawerOpen] = useState(false);
-  const [keyboardHeight, setKeyboardHeight] = useState(0);
-  const triedCapRef = useRef('');
+  const [recentThreads, setRecentThreads] = useState<{ ws: string; thread: AgentThread }[]>([]);
   const [attachments, setAttachments] = useState<AgentAttachment[]>([]);
-  const [sheet, setSheet] = useState<'' | 'permission' | 'effort' | 'memory' | 'terminal'>('');
+  const [sheet, setSheet] = useState<SheetKind>('task');
+  const [sheetOpen, setSheetOpen] = useState(false);
+  const [sheetStack, setSheetStack] = useState<SheetKind[]>([]);
+  const triedCapRef = useRef('');
 
   const scrollRef = useRef<ScrollView>(null);
   const autoScrollRef = useRef(true);
   const abortRef = useRef<(() => void) | null>(null);
   const pendingInjectRef = useRef<AgentMessage[]>([]);
+  const plusSpin = useRef(new Animated.Value(0)).current;
 
   const configured = modelReady(config);
   const permissionMode = config.permissionMode || 'auto';
   const effort = config.reasoningEffort || 'off';
   const terminalMode: TerminalBackend = config.terminalBackend || 'auto';
+
+  const openSheet = useCallback(
+    (kind: SheetKind) => {
+      if (sheetOpen) {
+        setSheetStack((prev) => [...prev, sheet]);
+      } else {
+        setSheetStack([]);
+      }
+      setSheet(kind);
+      setSheetOpen(true);
+    },
+    [sheet, sheetOpen],
+  );
+
+  const closeSheet = useCallback(() => {
+    setSheetOpen(false);
+    setSheetStack([]);
+  }, []);
+
+  const backSheet = useCallback(() => {
+    const prev = sheetStack[sheetStack.length - 1];
+    if (!prev) return;
+    setSheet(prev);
+    setSheetStack(sheetStack.slice(0, -1));
+  }, [sheetStack]);
+
+  useEffect(() => {
+    Animated.timing(plusSpin, {
+      toValue: sheetOpen && sheet === 'attach' ? 1 : 0,
+      duration: 200,
+      easing: Easing.out(Easing.cubic),
+      useNativeDriver: true,
+    }).start();
+  }, [sheet, sheetOpen, plusSpin]);
 
   useFocusEffect(
     useCallback(() => {
@@ -212,17 +259,6 @@ function AgentWorkbench() {
     if (autoScrollRef.current) scrollRef.current?.scrollToEnd({ animated: true });
   }, [messages, running]);
 
-  useEffect(() => {
-    const showEvt = Platform.OS === 'ios' ? 'keyboardWillShow' : 'keyboardDidShow';
-    const hideEvt = Platform.OS === 'ios' ? 'keyboardWillHide' : 'keyboardDidHide';
-    const s1 = Keyboard.addListener(showEvt, (e) => setKeyboardHeight(e.endCoordinates?.height || 0));
-    const s2 = Keyboard.addListener(hideEvt, () => setKeyboardHeight(0));
-    return () => {
-      s1.remove();
-      s2.remove();
-    };
-  }, []);
-
   const askApproval = useCallback(
     (request: { label: string; detail: string }) =>
       new Promise<boolean>((resolve) => {
@@ -298,8 +334,6 @@ function AgentWorkbench() {
     saveThreads(workspaceRef.current, { activeId: tid, threads: nextThreads }).catch(() => undefined);
   }, []);
 
-  const userTurns = useMemo(() => messages.filter((item) => item.role === 'user').length, [messages]);
-
   const usedTokens = useMemo(() => {
     let total = estimateTokens(config.systemPrompt || '');
     messages.forEach((msg) => {
@@ -311,7 +345,7 @@ function AgentWorkbench() {
     return total;
   }, [config.systemPrompt, messages]);
 
-  const windowTokens = Math.max(2048, config.contextWindow || 64000);
+  const windowTokens = Math.max(2048, config.contextWindow || 500000);
   const usagePct = Math.min(100, Math.round((usedTokens / windowTokens) * 100));
   const lastUsage = useMemo(() => {
     for (let i = messages.length - 1; i >= 0; i -= 1) {
@@ -319,6 +353,33 @@ function AgentWorkbench() {
     }
     return null;
   }, [messages]);
+
+  const modelOptions = useMemo(() => {
+    const list = MODEL_PRESETS.slice();
+    if (config.model && !list.some((item) => item.provider === config.provider && item.model === config.model)) {
+      list.unshift({ provider: config.provider, model: config.model });
+    }
+    const keys = config.providerKeys || {};
+    return list.map((item) => {
+      const isCurrent = item.provider === config.provider;
+      const key = isCurrent ? config.apiKey : keys[item.provider] || '';
+      return {
+        ...item,
+        active: isCurrent && item.model === config.model,
+        hasKey: !!key.trim(),
+        providerName: providerLabel(item.provider),
+        logo: logoForModel(item.provider, item.model),
+      };
+    });
+  }, [config.provider, config.model, config.apiKey, config.providerKeys]);
+
+  const openSheetFromDrawer = useCallback(
+    (kind: SheetKind) => {
+      setDrawerOpen(false);
+      setTimeout(() => openSheet(kind), 180);
+    },
+    [openSheet],
+  );
 
   const startRun = useCallback(
     (history: AgentMessage[]) => {
@@ -401,38 +462,56 @@ function AgentWorkbench() {
     [installedSkills],
   );
 
-  const pickAttachment = useCallback(async (kind: 'image' | 'file') => {
-    try {
-      let uri = '';
-      let name = '';
-      let mime = '';
-      if (kind === 'image') {
-        const perm = await ImagePicker.requestMediaLibraryPermissionsAsync();
-        if (!perm.granted) { toast.show('需要相册权限才能选图片'); return; }
-        const res = await ImagePicker.launchImageLibraryAsync({ mediaTypes: ['images'], quality: 0.9 });
-        if (res.canceled || !res.assets?.length) return;
-        const asset = res.assets[0];
-        uri = asset.uri;
-        name = asset.fileName || `image-${Date.now()}.jpg`;
-        mime = asset.mimeType || 'image/jpeg';
-      } else {
-        const res = await DocumentPicker.getDocumentAsync({ copyToCacheDirectory: true, multiple: false });
-        if (res.canceled || !res.assets?.length) return;
-        const asset = res.assets[0];
-        uri = asset.uri;
-        name = asset.name || `file-${Date.now()}`;
-        mime = asset.mimeType || 'application/octet-stream';
+  const pickAttachment = useCallback(
+    async (kind: 'camera' | 'image' | 'file') => {
+      try {
+        let uri = '';
+        let name = '';
+        let mime = '';
+        if (kind === 'camera') {
+          const perm = await ImagePicker.requestCameraPermissionsAsync();
+          if (!perm.granted) {
+            toast.show('需要相机权限才能拍照');
+            return;
+          }
+          const res = await ImagePicker.launchCameraAsync({ quality: 0.9 });
+          if (res.canceled || !res.assets?.length) return;
+          const asset = res.assets[0];
+          uri = asset.uri;
+          name = asset.fileName || `photo-${Date.now()}.jpg`;
+          mime = asset.mimeType || 'image/jpeg';
+        } else if (kind === 'image') {
+          const perm = await ImagePicker.requestMediaLibraryPermissionsAsync();
+          if (!perm.granted) {
+            toast.show('需要相册权限才能选图片');
+            return;
+          }
+          const res = await ImagePicker.launchImageLibraryAsync({ mediaTypes: ['images', 'videos'], quality: 0.9 });
+          if (res.canceled || !res.assets?.length) return;
+          const asset = res.assets[0];
+          uri = asset.uri;
+          name = asset.fileName || `image-${Date.now()}.jpg`;
+          mime = asset.mimeType || 'image/jpeg';
+        } else {
+          const res = await DocumentPicker.getDocumentAsync({ copyToCacheDirectory: true, multiple: false });
+          if (res.canceled || !res.assets?.length) return;
+          const asset = res.assets[0];
+          uri = asset.uri;
+          name = asset.name || `file-${Date.now()}`;
+          mime = asset.mimeType || 'application/octet-stream';
+        }
+        const safe = name.replace(/[\\/:*?"<>|\s]+/g, '-').slice(0, 60) || 'file';
+        const fileName = `${Date.now().toString(36)}-${safe}`;
+        const rel = `uploads/${fileName}`;
+        await nativeFs.importFile(uri, workspaceRelPath(workspaceRef.current, rel));
+        setAttachments((prev) => [...prev, { name, path: rel, kind: mime.startsWith('image/') ? 'image' : 'file', mime }]);
+        toast.show(`已添加 ${name}`);
+      } catch (err: any) {
+        toast.show('添加附件失败：' + (err?.message || err));
       }
-      const safe = name.replace(/[\\/:*?"<>|\s]+/g, '-').slice(0, 60) || 'file';
-      const fileName = `${Date.now().toString(36)}-${safe}`;
-      const rel = `uploads/${fileName}`;
-      await nativeFs.importFile(uri, workspaceRelPath(workspaceRef.current, rel));
-      setAttachments((prev) => [...prev, { name, path: rel, kind: mime.startsWith('image/') ? 'image' : 'file', mime }]);
-      toast.show(`已添加 ${name}`);
-    } catch (err: any) {
-      toast.show('添加附件失败：' + (err?.message || err));
-    }
-  }, [toast]);
+    },
+    [toast],
+  );
 
   const send = useCallback(
     (raw?: string) => {
@@ -501,12 +580,13 @@ function AgentWorkbench() {
     startRun(history);
   };
 
-  const newChat = () => {
+  const newChat = useCallback(() => {
     if (running) {
       Alert.alert('正在运行', '先停止当前任务再新建对话。');
       return;
     }
-    setHistoryOpen(false);
+    setDrawerOpen(false);
+    closeSheet();
     const current = threadsRef.current.find((item) => item.id === activeIdRef.current);
     if (current && current.messages.length === 0) {
       setInput('');
@@ -523,7 +603,7 @@ function AgentWorkbench() {
     setInput('');
     saveThreads(workspaceRef.current, { activeId: thread.id, threads: nextThreads }).catch(() => undefined);
     toast.show('已新建对话');
-  };
+  }, [closeSheet, running, toast]);
 
   const switchThread = (id: string) => {
     if (running) {
@@ -533,7 +613,8 @@ function AgentWorkbench() {
     const target = threadsRef.current.find((item) => item.id === id);
     if (!target) return;
     loadThread(id, threadsRef.current);
-    setHistoryOpen(false);
+    setDrawerOpen(false);
+    closeSheet();
     saveThreads(workspaceRef.current, { activeId: id, threads: threadsRef.current }).catch(() => undefined);
   };
 
@@ -566,21 +647,22 @@ function AgentWorkbench() {
     saveConfig({ ...config, ...patch }).catch(() => undefined);
   };
 
-  const cycleEffort = () => {
-    const current = config.reasoningEffort || 'off';
-    const next = EFFORTS[(EFFORTS.indexOf(current) + 1) % EFFORTS.length];
-    saveConfig({ ...config, reasoningEffort: next }).catch(() => undefined);
-    toast.show(`思考强度：${EFFORT_LABEL[next]}`);
-  };
-
   const openWorkspaceSheet = () => {
-    if (running) return;
+    if (running) {
+      toast.show('正在运行，先停止再切换工作空间');
+      return;
+    }
     setWorkspaces(listWorkspaces());
-    setSheetOpen(true);
+    openSheet('workspace');
   };
 
   const chooseWorkspace = async (name: string) => {
-    setSheetOpen(false);
+    if (running) {
+      Alert.alert('正在运行', '先停止当前任务再切换工作空间。');
+      return;
+    }
+    closeSheet();
+    setDrawerOpen(false);
     if (name === workspace) return;
     await saveWorkspaceName(name);
     await loadWorkspace(name);
@@ -728,16 +810,91 @@ function AgentWorkbench() {
     setInput(input.slice(0, lastToken.start) + replacement + ' ');
   };
 
-  const bottomGap = Math.max(insets.bottom, 8) + 10;
+  const loadRecentThreads = useCallback(async () => {
+    const list = listWorkspaces();
+    const merged: { ws: string; thread: AgentThread }[] = [];
+    await Promise.all(
+      list
+        .filter((item) => item.name !== workspaceRef.current)
+        .map(async (item) => {
+          const state = await loadThreads(item.name);
+          state.threads.forEach((thread) => {
+            if (thread.messages.length) merged.push({ ws: item.name, thread });
+          });
+        }),
+    );
+    merged.sort((a, b) => b.thread.updatedAt - a.thread.updatedAt);
+    setRecentThreads(merged.slice(0, 6));
+  }, []);
+
+  const openDrawer = () => {
+    setWorkspaces(listWorkspaces());
+    setDrawerOpen(true);
+    loadRecentThreads().catch(() => undefined);
+  };
+
+  const openRecentThread = async (ws: string, threadId: string) => {
+    if (running) {
+      Alert.alert('正在运行', '先停止当前任务再切换对话。');
+      return;
+    }
+    setDrawerOpen(false);
+    if (ws !== workspaceRef.current) {
+      await saveWorkspaceName(ws);
+      await loadWorkspace(ws);
+    }
+    const target = threadsRef.current.find((item) => item.id === threadId);
+    if (target) {
+      loadThread(threadId, threadsRef.current);
+      saveThreads(ws, { activeId: threadId, threads: threadsRef.current }).catch(() => undefined);
+    }
+  };
+
+  const selectModelPreset = (provider: string, model: string) => {
+    const curKey = (config.apiKey || '').trim();
+    const keys = { ...(config.providerKeys || {}) };
+    if (curKey) keys[config.provider] = curKey;
+    const sameProvider = provider === config.provider;
+    const nextKey = sameProvider ? config.apiKey : keys[provider] || '';
+    const preset = PROVIDERS.find((item) => item.key === provider);
+    const baseUrl = sameProvider ? config.baseUrl : (preset?.baseUrl || config.baseUrl);
+    const changed = !sameProvider || model !== config.model;
+    if (!changed) {
+      closeSheet();
+      return;
+    }
+    saveConfig({
+      ...config,
+      provider,
+      baseUrl,
+      model,
+      apiKey: nextKey,
+      providerKeys: keys,
+      capabilities: undefined,
+    })
+      .then(() => {
+        closeSheet();
+        if (nextKey.trim()) toast.show(`已切换到 ${model}`);
+        else toast.show(`已切换到 ${model}，请先填写该服务商的 API Key`);
+      })
+      .catch(() => undefined);
+  };
+
+  const sortedThreads = useMemo(() => threads.slice().sort((a, b) => b.updatedAt - a.updatedAt), [threads]);
+  const bottomGap = Math.max(insets.bottom, 8) + 8;
   const lastAssistant = [...messages].reverse().find((item) => item.role === 'assistant');
   const activeThread = threads.find((item) => item.id === activeId);
   const headTitle = activeThread && activeThread.title && activeThread.title !== '新对话' ? activeThread.title : '新对话';
+  const canSend = !!input.trim() || attachments.length > 0;
+  const showSuggestions =
+    ready && !running && !input.trim() && !attachments.length && !menuVisible && !sheetOpen && !drawerOpen && !approvalReq;
+  const suggestionList = SUGGESTIONS.slice(0, 3);
 
   if (storageState !== 'ready') {
     return (
       <View style={[styles.root, { backgroundColor: t.bg }]}>
         <StatusBar style="dark" />
-        <View style={[styles.gateHeader, { paddingTop: insets.top + 12, backgroundColor: t.card, borderBottomWidth: StyleSheet.hairlineWidth, borderBottomColor: t.line }]} >
+        <View style={[styles.gateHeader, { paddingTop: insets.top + 12 }]}>
           <Text style={[styles.gateHeadTitle, { color: t.text }]}>Agent</Text>
           <Text style={[styles.gateHeadSub, { color: t.muted }]}>存储与目录</Text>
         </View>
@@ -769,27 +926,27 @@ function AgentWorkbench() {
     );
   }
 
-
   return (
     <View style={[styles.root, { backgroundColor: t.bg, paddingBottom: keyboardHeight }]}>
       <StatusBar style="dark" />
-      <View style={[styles.header, { paddingTop: insets.top + 8, backgroundColor: t.card, borderBottomWidth: StyleSheet.hairlineWidth, borderBottomColor: t.line }]} >
-        <Press onPress={() => setDrawerOpen(true)} hitSlop={6} style={[styles.headAvatar, { backgroundColor: t.accentSoft }]}>
-          <Ionicons name="sparkles" size={17} color={t.accent} />
+
+      {/* 顶栏：菜单 / 标题+工作区 / 新建 / 更多 */}
+      <View style={[styles.header, { paddingTop: insets.top + 6 }]}>
+        <Press onPress={openDrawer} hitSlop={6} style={[styles.roundBtn, { backgroundColor: t.card, borderColor: t.line }]}>
+          <Ionicons name="reorder-three-outline" size={22} color={t.text} />
         </Press>
-        <View style={styles.headCenter}>
-          <Text style={[styles.headTitle, { color: t.text }]} numberOfLines={1}>Echox Agent · {headTitle}</Text>
-          <View style={styles.headStatusRow}>
-            <View style={[styles.headDot, { backgroundColor: configured ? '#22c55e' : '#f59e0b' }]} />
-            <Text style={[styles.headSub, { color: t.muted }]} numberOfLines={1}>
-              {configured ? '已连接' : '未配置模型'} · {config.model || '—'} · {workspace}
-            </Text>
+        <Press onPress={() => openSheet('task')} hitSlop={4} style={styles.headCenter}>
+          <Text style={[styles.headTitle, { color: t.text }]} numberOfLines={1}>{headTitle}</Text>
+          <View style={styles.headSubRow}>
+            <Ionicons name="desktop-outline" size={11} color={t.faint} />
+            <Text style={[styles.headSub, { color: t.muted }]} numberOfLines={1}>{workspace}</Text>
+            <Ionicons name="chevron-forward" size={11} color={t.faint} />
           </View>
-        </View>
-        <Press onPress={() => navigation.navigate('LocalTerminal')} hitSlop={8} style={styles.headBtn}>
-          <Ionicons name="terminal-outline" size={20} color={t.text} />
         </Press>
-        <Press onPress={() => setDrawerOpen(true)} hitSlop={8} style={styles.headBtn}>
+        <Press onPress={newChat} hitSlop={6} style={[styles.roundBtn, { backgroundColor: t.card, borderColor: t.line }]}>
+          <Ionicons name="add" size={22} color={t.text} />
+        </Press>
+        <Press onPress={() => openSheet('task')} hitSlop={6} style={[styles.roundBtn, { backgroundColor: t.card, borderColor: t.line }]}>
           <Ionicons name="ellipsis-horizontal" size={20} color={t.text} />
         </Press>
       </View>
@@ -808,38 +965,26 @@ function AgentWorkbench() {
             <Text style={[styles.bootText, { color: t.faint }]}>正在准备本地工作区…</Text>
           </View>
         ) : messages.length === 0 ? (
-          <View>
-            <View style={styles.heroClean}>
-              <View style={[styles.heroIconBig, { backgroundColor: t.accentSoft }]}>
-                <Ionicons name="sparkles" size={26} color={t.accent} />
-              </View>
-              <Text style={[styles.heroTitleClean, { color: t.text }]}>今天想让 Agent 做什么？</Text>
-              <Text style={[styles.heroDescClean, { color: t.muted }]}>
-                联网查资料、读写工作区、跑终端命令、只读查看你下载的源码。直接说需求，或者用 @ 带文件、/ 调技能。
+          <View style={styles.welcome}>
+            <View style={[styles.welcomeIcon, { backgroundColor: t.accentSoft }]}>
+              <Ionicons name="sparkles" size={22} color={t.accent} />
+            </View>
+            <Text style={[styles.welcomeTitle, { color: t.text }]}>今天想让 Agent 做什么？</Text>
+            <Text style={[styles.welcomeDesc, { color: t.muted }]}>
+              联网查资料、读写工作区、跑终端命令、只读查看你下载的源码。直接说需求，或者用 @ 带文件、/ 调技能。
+            </Text>
+            <View style={[styles.pathPill, { backgroundColor: t.sunken }]}>
+              <Ionicons name="folder-outline" size={12} color={t.muted} />
+              <Text style={[styles.pathText, { color: t.muted }]} numberOfLines={1}>
+                /storage/emulated/0/Download/EchoxDownload/Agent/user/{workspace}
               </Text>
-              <View style={[styles.heroMetaPill, { backgroundColor: t.sunken }]}>
-                <Ionicons name="folder-outline" size={12} color={t.muted} />
-                <Text style={[styles.heroMetaText, { color: t.muted }]} numberOfLines={1}>
-                  /storage/emulated/0/Download/EchoxDownload/Agent/user/{workspace}
-                </Text>
-              </View>
-              {!configured && configLoaded ? (
-                <Press onPress={() => navigation.navigate('AgentSettings')} style={[styles.heroConfigBtn, { backgroundColor: t.accent }]}>
-                  <Ionicons name="key-outline" size={14} color={colors.white} />
-                  <Text style={styles.heroConfigText}>先去配置模型和 API Key</Text>
-                </Press>
-              ) : null}
             </View>
-
-            <Text style={[styles.suggestTitle, { color: t.faint }]}>建议问题</Text>
-            <View style={styles.suggestWrap}>
-              {SUGGESTIONS.map((item) => (
-                <Press key={item} onPress={() => send(item)} style={[styles.suggestChip, { backgroundColor: t.card, borderColor: t.line }]} hitSlop={4}>
-                  <Text style={[styles.suggestText, { color: t.text }]}>{item}</Text>
-                  <Ionicons name="arrow-forward" size={14} color={t.faint} />
-                </Press>
-              ))}
-            </View>
+            {!configured && configLoaded ? (
+              <Press onPress={() => navigation.navigate('AgentSettings')} style={[styles.heroConfigBtn, { backgroundColor: t.accent }]}>
+                <Ionicons name="key-outline" size={14} color={colors.white} />
+                <Text style={styles.heroConfigText}>先去配置模型和 API Key</Text>
+              </Press>
+            ) : null}
           </View>
         ) : (
           messages.map((item) =>
@@ -849,7 +994,7 @@ function AgentWorkbench() {
                   {item.attachments?.length ? (
                     <View style={styles.userAtts}>
                       {item.attachments.map((att) => (
-                        <View key={att.path} style={[styles.userAttChip, { backgroundColor: t.card, borderColor: t.line }]}>
+                        <View key={att.path} style={[styles.userAttChip, { backgroundColor: t.bg, borderColor: t.line }]}>
                           <Ionicons name={att.kind === 'image' ? 'image-outline' : 'document-outline'} size={12} color={t.accent} />
                           <Text style={[styles.attName, { color: t.muted }]} numberOfLines={1}>{att.name}</Text>
                         </View>
@@ -868,29 +1013,23 @@ function AgentWorkbench() {
                 running={running && lastAssistant?.id === item.id}
                 onRetry={() => retry(item.id)}
                 onOpenFile={(path) => navigation.navigate('AgentFile', { path })}
-                onOpenDiff={(item) => navigation.navigate('AgentDiff', item)}
+                onOpenDiff={(entry) => navigation.navigate('AgentDiff', entry)}
                 onManualToggle={() => { autoScrollRef.current = false; }}
                 canRetry={!running}
               />
             ),
           )
         )}
-        <View style={{ height: 16 }} />
+        <View style={{ height: 12 }} />
       </ScrollView>
 
-      <View style={[styles.composerWrap, { marginBottom: keyboardHeight > 0 ? 8 : bottomGap, backgroundColor: t.bg }]}>
+      <View style={[styles.composerWrap, { marginBottom: keyboardHeight > 0 ? 8 : bottomGap }]}>
         {approvalReq ? (
           <View style={[styles.approvalCard, { backgroundColor: t.card, borderColor: t.line }]}>
             <Ionicons name="shield-checkmark-outline" size={17} color="#c2410c" />
             <View style={{ flex: 1 }}>
-              <Text style={styles.approvalTitle} numberOfLines={1}>
-                请求批准：{approvalReq.label}
-              </Text>
-              {approvalReq.detail ? (
-                <Text style={styles.approvalDetail} numberOfLines={2}>
-                  {approvalReq.detail}
-                </Text>
-              ) : null}
+              <Text style={styles.approvalTitle} numberOfLines={1}>请求批准：{approvalReq.label}</Text>
+              {approvalReq.detail ? <Text style={styles.approvalDetail} numberOfLines={2}>{approvalReq.detail}</Text> : null}
             </View>
             <Press onPress={() => answerApproval(false)} hitSlop={4} style={[styles.approvalBtn, { backgroundColor: t.card, borderColor: '#fecaca' }]}>
               <Text style={[styles.approvalBtnText, { color: t.danger }]}>拒绝</Text>
@@ -902,7 +1041,7 @@ function AgentWorkbench() {
         ) : null}
 
         {menuVisible && lastToken ? (
-          <View style={[styles.pickerCard, { backgroundColor: t.card, borderColor: t.line, borderRadius: t.radius.card }]}>
+          <View style={[styles.pickerCard, { backgroundColor: t.card, borderColor: t.line }]}>
             <ScrollView style={styles.pickerScroll} keyboardShouldPersistTaps="always" nestedScrollEnabled showsVerticalScrollIndicator={false}>
               {lastToken.trigger === '@' ? (
                 <>
@@ -946,9 +1085,7 @@ function AgentWorkbench() {
                         >
                           <Ionicons name={cmd.icon} size={15} color={t.accent} />
                           <Text style={[styles.pickerTitle, { color: t.text }]}>{cmd.title}</Text>
-                          <Text style={[styles.pickerMeta, { color: t.faint }]} numberOfLines={1}>
-                            {cmd.desc}
-                          </Text>
+                          <Text style={[styles.pickerMeta, { color: t.faint }]} numberOfLines={1}>{cmd.desc}</Text>
                         </Press>
                       ))}
                     </>
@@ -983,55 +1120,23 @@ function AgentWorkbench() {
           </View>
         ) : null}
 
-        <ScrollView
-          horizontal
-          showsHorizontalScrollIndicator={false}
-          style={{ marginBottom: 6 }}
-          contentContainerStyle={styles.pillRow}
-        >
-          <Press onPress={() => setSheet('memory')} hitSlop={4} style={[styles.pill, { backgroundColor: t.sunken }]}>
-            <Ionicons name="albums-outline" size={12} color={t.accent} />
-            <Text style={[styles.pillText, { color: t.text }]}>记忆 {formatTokens(windowTokens)}</Text>
-          </Press>
-          <Press onPress={() => setSheet('permission')} hitSlop={4} style={[styles.pill, { backgroundColor: t.sunken }]}>
-            <Ionicons name="shield-checkmark-outline" size={12} color={t.accent} />
-            <Text style={[styles.pillText, { color: t.text }]}>审批 {PERM_LABEL[permissionMode]}</Text>
-          </Press>
-          <Press onPress={() => setSheet('effort')} hitSlop={4} style={[styles.pill, { backgroundColor: effort === 'off' ? t.sunken : t.accentSoft }]}>
-            <Ionicons name="bulb-outline" size={12} color={effort === 'off' ? t.muted : t.accent} />
-            <Text style={[styles.pillText, { color: effort === 'off' ? t.text : t.accent }]}>思考 {EFFORT_LABEL[effort]}</Text>
-          </Press>
-          <Press onPress={() => setSheet('terminal')} hitSlop={4} style={[styles.pill, { backgroundColor: terminalMode === 'termux' ? t.accentSoft : t.sunken }]}>
-            <Ionicons name="terminal-outline" size={12} color={t.accent} />
-            <Text style={[styles.pillText, { color: t.text }]}>终端 {TERMINAL_LABEL[terminalMode]}</Text>
-          </Press>
-          <Press onPress={openWorkspaceSheet} hitSlop={4} style={[styles.pill, { backgroundColor: t.sunken }]}>
-            <Ionicons name="folder-outline" size={12} color={t.accent} />
-            <Text style={[styles.pillText, { color: t.text }]}>工作区 {workspace}</Text>
-          </Press>
-          <Press onPress={() => navigation.navigate('AgentSkills')} hitSlop={4} style={[styles.pill, { backgroundColor: t.sunken }]}>
-            <Ionicons name="extension-puzzle-outline" size={12} color={t.accent} />
-            <Text style={[styles.pillText, { color: t.text }]}>技能 {allSkills.length}</Text>
-          </Press>
-        </ScrollView>
-
-        <View style={styles.usageRow}>
-          <View style={[styles.usageTrack, { backgroundColor: t.sunken }]}>
-            <View
-              style={[
-                styles.usageFill,
-                { width: `${Math.max(2, usagePct)}%`, backgroundColor: usagePct > 85 ? t.danger : t.accent },
-              ]}
-            />
+        {showSuggestions ? (
+          <View style={styles.suggestWrap}>
+            {suggestionList.map((item) => (
+              <Press
+                key={item}
+                onPress={() => send(item)}
+                style={[styles.suggestChatChip, { backgroundColor: t.card, borderColor: t.line }]}
+                hitSlop={3}
+              >
+                <Text style={[styles.suggestChatText, { color: t.text }]} numberOfLines={2}>{item}</Text>
+              </Press>
+            ))}
           </View>
-          <Text style={[styles.usageText, { color: t.faint }]} numberOfLines={1}>
-            上下文 ≈{formatTokens(usedTokens)}/{formatTokens(windowTokens)}
-            {lastUsage ? ` · 上次 ${lastUsage.prompt ?? 0}/${lastUsage.completion ?? 0}` : ''}
-          </Text>
-        </View>
+        ) : null}
 
         {attachments.length ? (
-          <ScrollView horizontal showsHorizontalScrollIndicator={false} style={{ marginBottom: 6 }} contentContainerStyle={{ gap: 6 }}>
+          <ScrollView horizontal showsHorizontalScrollIndicator={false} style={{ marginBottom: 8 }} contentContainerStyle={{ gap: 6 }}>
             {attachments.map((att, idx) => (
               <View key={att.path} style={[styles.attChip, { backgroundColor: t.card, borderColor: t.line }]}>
                 <Ionicons name={att.kind === 'image' ? 'image-outline' : 'document-outline'} size={13} color={t.accent} />
@@ -1044,420 +1149,840 @@ function AgentWorkbench() {
           </ScrollView>
         ) : null}
 
-        <View style={styles.composerRow}>
-          <View
-            style={[
-              styles.inputWrap,
-              {
-                backgroundColor: t.card,
-                borderColor: t.line,
-                borderRadius: 22,
-                borderWidth: soft ? 0 : StyleSheet.hairlineWidth,
-              },
-              soft ? t.cardShadow : null,
-            ]}
-          >
-            <Press
-              onPress={() => Alert.alert('添加附件', '选择要上传到工作空间并一起发送给 AI 的内容', [
-                { text: '图片', onPress: () => pickAttachment('image') },
-                { text: '文件', onPress: () => pickAttachment('file') },
-                { text: '取消', style: 'cancel' },
-              ])}
-              hitSlop={6}
-              style={[styles.plusBtn, { backgroundColor: t.sunken }]}
-            >
-              <Ionicons name="add" size={20} color={t.muted} />
+        {/* 输入卡片：上输入、下工具行 */}
+        <View style={[styles.inputCard, { backgroundColor: t.card, borderColor: t.line }, t.mode === 'soft' ? t.cardShadow : null]}>
+          <TextInput
+            value={input}
+            onChangeText={setInput}
+            placeholder={configured ? (running ? 'AI 在干活…输入消息可直接插入当前对话' : '发消息…') : '先配置模型，再开始对话'}
+            placeholderTextColor={t.faint}
+            multiline
+            maxLength={4000}
+            style={[styles.input, { color: t.text }]}
+            editable
+          />
+          {input.length > 3500 ? <Text style={[styles.charCount, { color: t.faint }]}>{input.length}/4000</Text> : null}
+          <View style={styles.inputToolbar}>
+            <Press onPress={() => openSheet('task')} hitSlop={6} style={styles.toolIconBtn}>
+              <Ionicons name="pulse-outline" size={21} color={t.text} />
             </Press>
-            <TextInput
-              value={input}
-              onChangeText={setInput}
-              placeholder={configured ? (running ? 'AI 在干活…输入消息可直接插入当前对话' : '让 Agent 帮你做点什么…') : '先配置模型，再开始对话'}
-              placeholderTextColor={t.faint}
-              multiline
-              maxLength={4000}
-              style={[styles.input, { color: t.text }]}
-              editable
-            />
-            {input.length > 3500 ? <Text style={[styles.charCount, { color: t.faint }]}>{input.length}/4000</Text> : null}
+            <Press onPress={() => openSheet('model')} hitSlop={4} style={styles.modelPill}>
+              {logoForModel(config.provider, config.model) ? (
+                <Image source={logoForModel(config.provider, config.model)!} style={styles.modelPillLogo} resizeMode="contain" />
+              ) : (
+                <Ionicons name="sparkles" size={13} color={t.accent} />
+              )}
+              <Text style={[styles.modelPillText, { color: t.text }]} numberOfLines={1}>
+                {config.model || '未配置模型'}
+              </Text>
+              {configured ? null : <View style={styles.keyWarnDot} />}
+              <Ionicons name="chevron-down" size={13} color={t.muted} />
+            </Press>
+            <View style={{ flex: 1 }} />
+            <Press onPress={() => openSheet('attach')} hitSlop={6} style={styles.toolIconBtn}>
+              <Animated.View style={{ transform: [{ rotate: plusSpin.interpolate({ inputRange: [0, 1], outputRange: ['0deg', '45deg'] }) }] }}>
+                <Ionicons name="add" size={24} color={t.text} />
+              </Animated.View>
+            </Press>
+            {running ? (
+              <Press onPress={stop} hitSlop={6} style={[styles.sendBtn, { backgroundColor: t.danger }]}>
+                <Ionicons name="stop" size={15} color={colors.white} />
+              </Press>
+            ) : (
+              <Press
+                onPress={() => send()}
+                hitSlop={6}
+                disabled={!canSend}
+                style={[styles.sendBtn, { backgroundColor: canSend ? t.text : t.sunken }]}
+              >
+                <Ionicons name="arrow-up" size={18} color={canSend ? colors.white : t.faint} />
+              </Press>
+            )}
           </View>
-          {running ? (
-            <Press onPress={stop} hitSlop={6}>
-              <View style={[styles.sendBtn, { backgroundColor: t.danger }]}>
-                <Ionicons name="stop" size={19} color={colors.white} />
-              </View>
-            </Press>
-          ) : null}
-          <Press onPress={() => send()} hitSlop={6} disabled={!input.trim() && !attachments.length}>
-            <View style={[styles.sendBtn, { backgroundColor: input.trim() || attachments.length ? t.accent : t.sunken }]}>
-              <Ionicons name="arrow-up" size={19} color={input.trim() || attachments.length ? colors.white : t.faint} />
-            </View>
-          </Press>
-        </View>
-        <View style={styles.composerFoot}>
-          <Press onPress={() => navigation.navigate('AgentSettings')} hitSlop={6} style={[styles.modelChip, { backgroundColor: t.sunken }]}>
-            <Ionicons name="hardware-chip-outline" size={11} color={t.muted} />
-            <Text style={[styles.modelChipText, { color: t.muted }]} numberOfLines={1}>
-              {configured ? config.model : '未配置模型'}
-            </Text>
-            <Ionicons name="chevron-down" size={11} color={t.faint} />
-          </Press>
-          <Text style={[styles.footMeta, { color: t.faint }]} numberOfLines={1}>
-            {userTurns} 轮对话
-          </Text>
         </View>
       </View>
 
+      {/* 左侧抽屉：工作区 / 新建任务 / 任务 / 最近 / 分组 / 工具与设置 */}
+      <DrawerModal visible={drawerOpen} onClose={() => setDrawerOpen(false)}>
+        <View style={[styles.drawerInner, { paddingTop: insets.top + 14, backgroundColor: t.card }]}>
+          <Press onPress={() => openSheetFromDrawer('workspace')} hitSlop={4} style={styles.drawerWs}>
+            <View style={styles.drawerWsIcon}>
+              <Ionicons name="desktop-outline" size={20} color={t.text} />
+              <View style={styles.drawerWsDot} />
+            </View>
+            <Text style={[styles.drawerWsName, { color: t.text }]} numberOfLines={1}>{workspace}</Text>
+            <Ionicons name="chevron-down" size={16} color={t.muted} />
+          </Press>
 
-      {/* 工作空间 */}
-      <Modal visible={sheetOpen} transparent animationType="fade" onRequestClose={() => setSheetOpen(false)}>
-        <View style={styles.sheetMask}>
-          <Pressable style={StyleSheet.absoluteFill} onPress={() => setSheetOpen(false)} />
-          <View style={[styles.sheet, { backgroundColor: t.card, paddingBottom: insets.bottom + 16, borderRadius: t.radius.card }]}>
-            <Text style={[styles.sheetTitle, { color: t.text }]}>工作空间</Text>
-            <Text style={[styles.sheetSub, { color: t.faint }]}>
-              Agent 只能读写所选工作空间内的文件；Source Code 需通过转发工具只读访问。
-            </Text>
-            {workspaces.map((item) => {
-              const active = item.name === workspace;
+          <Press onPress={newChat} hitSlop={4} style={[styles.newTaskBtn, { backgroundColor: t.bg, borderColor: t.line }]}>
+            <Ionicons name="add-circle-outline" size={17} color={t.text} />
+            <Text style={[styles.newTaskText, { color: t.text }]}>新建任务</Text>
+          </Press>
+
+          <ScrollView
+            style={styles.drawerScroll}
+            showsVerticalScrollIndicator={false}
+            contentContainerStyle={{ paddingBottom: Math.max(insets.bottom, 12) + 14 }}
+          >
+            <View style={styles.drawerSectionRow}>
+              <Text style={[styles.drawerSection, { color: t.faint }]}>置顶</Text>
+              <Ionicons name="chevron-down" size={12} color={t.faint} />
+            </View>
+            <View style={styles.drawerGroupRow}>
+              <Ionicons name="folder-outline" size={16} color={t.muted} />
+              <Text style={[styles.drawerGroupText, { color: t.text }]} numberOfLines={1}>{workspace}</Text>
+            </View>
+            {sortedThreads.slice(0, 5).map((thread) => {
+              const active = thread.id === activeId;
               return (
-                <View key={item.name} style={styles.wsRow}>
-                  <Press onPress={() => chooseWorkspace(item.name)} style={{ flex: 1 }} hitSlop={4}>
-                    <View style={styles.wsRowInner}>
-                      <Ionicons name={active ? 'folder-open' : 'folder-outline'} size={18} color={active ? t.accent : t.muted} />
-                      <Text style={[styles.wsName, { color: active ? t.accent : t.text }]} numberOfLines={1}>
-                        {item.name}
-                      </Text>
-                      <Text style={[styles.wsCount, { color: t.faint }]}>{item.fileCount} 个文件</Text>
-                      {active ? <Ionicons name="checkmark" size={16} color={t.accent} /> : null}
-                    </View>
+                <View key={thread.id} style={[styles.drawerTaskRow, active && { backgroundColor: t.sunken }]}>
+                  <Press onPress={() => switchThread(thread.id)} hitSlop={2} style={styles.drawerTaskMain}>
+                    <Text
+                      style={[styles.drawerTaskText, { color: t.text }, active && styles.drawerTaskTextActive]}
+                      numberOfLines={1}
+                    >
+                      {thread.title}
+                    </Text>
                   </Press>
-                  {item.name !== 'default' ? (
-                    <Press onPress={() => removeWorkspace(item.name)} hitSlop={6} style={styles.wsDelete}>
-                      <Ionicons name="trash-outline" size={15} color={t.danger} />
+                  {active ? (
+                    <Press onPress={() => removeThread(thread)} hitSlop={6} style={styles.drawerTaskDel}>
+                      <Ionicons name="trash-outline" size={14} color={t.faint} />
                     </Press>
                   ) : null}
                 </View>
               );
             })}
-            <View style={[styles.wsCreateRow, { borderColor: t.line }]}>
+            {sortedThreads.length > 5 ? (
+              <Press onPress={() => openSheetFromDrawer('history')} hitSlop={4} style={styles.drawerMoreRow}>
+                <Text style={[styles.drawerMoreText, { color: t.muted }]}>查看更多（{sortedThreads.length}）</Text>
+              </Press>
+            ) : null}
+
+            {recentThreads.length ? (
+              <>
+                <View style={[styles.drawerSectionRow, { marginTop: 12 }]}>
+                  <Text style={[styles.drawerSection, { color: t.faint }]}>最近</Text>
+                  <Ionicons name="chevron-down" size={12} color={t.faint} />
+                </View>
+                {recentThreads.map((item) => (
+                  <Press
+                    key={`${item.ws}-${item.thread.id}`}
+                    onPress={() => openRecentThread(item.ws, item.thread.id)}
+                    hitSlop={2}
+                    style={[styles.drawerTaskRow, { paddingLeft: 8, paddingVertical: 9 }]}
+                  >
+                    <View style={{ flex: 1 }}>
+                      <Text style={[styles.drawerTaskText, { color: t.text }]} numberOfLines={1}>{item.thread.title}</Text>
+                      <Text style={[styles.drawerRecentWs, { color: t.faint }]} numberOfLines={1}>{item.ws}</Text>
+                    </View>
+                  </Press>
+                ))}
+              </>
+            ) : null}
+
+            <View style={[styles.drawerSectionRow, { marginTop: 12 }]}>
+              <Text style={[styles.drawerSection, { color: t.faint }]}>分组</Text>
+              <Ionicons name="chevron-down" size={12} color={t.faint} />
+            </View>
+            {workspaces.map((item) => {
+              const active = item.name === workspace;
+              return (
+                <Press key={item.name} onPress={() => chooseWorkspace(item.name)} hitSlop={2} style={styles.drawerGroupRow}>
+                  <Ionicons name={active ? 'folder-open-outline' : 'folder-outline'} size={16} color={active ? t.accent : t.muted} />
+                  <Text style={[styles.drawerGroupText, { color: active ? t.accent : t.text }]} numberOfLines={1}>{item.name}</Text>
+                  <Text style={[styles.drawerGroupCount, { color: t.faint }]}>{item.fileCount}</Text>
+                </Press>
+              );
+            })}
+
+            <View style={[styles.drawerSectionRow, { marginTop: 14 }]}>
+              <Text style={[styles.drawerSection, { color: t.faint }]}>工具与设置</Text>
+            </View>
+            <View style={[styles.drawerToolsCard, { backgroundColor: t.bg }]}>
+              <Press
+                onPress={() => { setDrawerOpen(false); navigation.navigate('AgentSkills'); }}
+                hitSlop={2}
+                style={styles.drawerToolRow}
+              >
+                <View style={[styles.drawerToolIcon, { backgroundColor: t.card }]}>
+                  <Ionicons name="extension-puzzle-outline" size={17} color={t.text} />
+                </View>
+                <View style={{ flex: 1 }}>
+                  <Text style={[styles.drawerToolTitle, { color: t.text }]}>技能插件</Text>
+                  <Text style={[styles.drawerToolSub, { color: t.faint }]}>{allSkills.length} 个可用技能</Text>
+                </View>
+                <Ionicons name="chevron-forward" size={15} color={t.faint} />
+              </Press>
+              <View style={[styles.drawerToolDivider, { backgroundColor: t.line }]} />
+              <Press
+                onPress={() => { setDrawerOpen(false); navigation.navigate('LocalTerminal'); }}
+                hitSlop={2}
+                style={styles.drawerToolRow}
+              >
+                <View style={[styles.drawerToolIcon, { backgroundColor: t.card }]}>
+                  <Ionicons name="terminal-outline" size={17} color={t.text} />
+                </View>
+                <View style={{ flex: 1 }}>
+                  <Text style={[styles.drawerToolTitle, { color: t.text }]}>本地终端</Text>
+                  <Text style={[styles.drawerToolSub, { color: t.faint }]}>内置 sh / Termux</Text>
+                </View>
+                <Ionicons name="chevron-forward" size={15} color={t.faint} />
+              </Press>
+              <View style={[styles.drawerToolDivider, { backgroundColor: t.line }]} />
+              <Press
+                onPress={() => { setDrawerOpen(false); navigation.navigate('Ssh'); }}
+                hitSlop={2}
+                style={styles.drawerToolRow}
+              >
+                <View style={[styles.drawerToolIcon, { backgroundColor: t.card }]}>
+                  <Ionicons name="server-outline" size={17} color={t.text} />
+                </View>
+                <View style={{ flex: 1 }}>
+                  <Text style={[styles.drawerToolTitle, { color: t.text }]}>SSH 终端</Text>
+                  <Text style={[styles.drawerToolSub, { color: t.faint }]}>连接远程主机</Text>
+                </View>
+                <Ionicons name="chevron-forward" size={15} color={t.faint} />
+              </Press>
+              <View style={[styles.drawerToolDivider, { backgroundColor: t.line }]} />
+              <Press
+                onPress={() => { setDrawerOpen(false); navigation.navigate('AgentSettings'); }}
+                hitSlop={2}
+                style={styles.drawerToolRow}
+              >
+                <View style={[styles.drawerToolIcon, { backgroundColor: t.card }]}>
+                  <Ionicons name="settings-outline" size={17} color={t.text} />
+                </View>
+                <View style={{ flex: 1 }}>
+                  <Text style={[styles.drawerToolTitle, { color: t.text }]}>Agent 设置</Text>
+                  <Text style={[styles.drawerToolSub, { color: t.faint }]} numberOfLines={1}>
+                    {configured ? `模型 ${config.model}` : '模型未配置 · 去填写 API Key'}
+                  </Text>
+                </View>
+                <Ionicons name="chevron-forward" size={15} color={t.faint} />
+              </Press>
+            </View>
+          </ScrollView>
+        </View>
+      </DrawerModal>
+
+      {/* 底部弹层：带滑入/滑出动画，内容切换淡入 */}
+      <SheetModal visible={sheetOpen} onClose={closeSheet} contentKey={sheet}>
+        {sheet === 'attach' ? (
+          <View>
+            <View style={styles.attachTiles}>
+              <Press
+                onPress={() => { closeSheet(); pickAttachment('camera'); }}
+                hitSlop={4}
+                style={[styles.attachTile, { backgroundColor: t.card, borderColor: t.line }]}
+              >
+                <Ionicons name="camera-outline" size={24} color={t.text} />
+                <Text style={[styles.attachTileText, { color: t.text }]}>拍照</Text>
+              </Press>
+              <Press
+                onPress={() => { closeSheet(); pickAttachment('image'); }}
+                hitSlop={4}
+                style={[styles.attachTile, { backgroundColor: t.card, borderColor: t.line }]}
+              >
+                <Ionicons name="images-outline" size={24} color={t.text} />
+                <Text style={[styles.attachTileText, { color: t.text }]}>照片 / 视频</Text>
+              </Press>
+              <Press
+                onPress={() => { closeSheet(); pickAttachment('file'); }}
+                hitSlop={4}
+                style={[styles.attachTile, { backgroundColor: t.card, borderColor: t.line }]}
+              >
+                <Ionicons name="attach-outline" size={24} color={t.text} />
+                <Text style={[styles.attachTileText, { color: t.text }]}>添加文件</Text>
+              </Press>
+            </View>
+            <View style={[styles.listCard, { backgroundColor: t.card, borderColor: t.line }]}>
+              <Press
+                onPress={() => { closeSheet(); navigation.navigate('AgentSkills'); }}
+                style={styles.listRow}
+              >
+                <Ionicons name="extension-puzzle-outline" size={19} color={t.text} />
+                <Text style={[styles.listRowText, { color: t.text }]}>技能插件（{allSkills.length}）</Text>
+                <Ionicons name="chevron-forward" size={17} color={t.faint} />
+              </Press>
+              <View style={[styles.listDivider, { backgroundColor: t.line }]} />
+              <Press onPress={openWorkspaceSheet} style={styles.listRow}>
+                <Ionicons name="folder-open-outline" size={19} color={t.text} />
+                <Text style={[styles.listRowText, { color: t.text }]}>工作空间</Text>
+                <Text style={[styles.listRowValue, { color: t.faint }]}>{workspace}</Text>
+                <Ionicons name="chevron-forward" size={17} color={t.faint} />
+              </Press>
+              <View style={[styles.listDivider, { backgroundColor: t.line }]} />
+              <Press
+                onPress={() => { closeSheet(); navigation.navigate('LocalTerminal'); }}
+                style={styles.listRow}
+              >
+                <Ionicons name="terminal-outline" size={19} color={t.text} />
+                <Text style={[styles.listRowText, { color: t.text }]}>本地终端</Text>
+                <Ionicons name="chevron-forward" size={17} color={t.faint} />
+              </Press>
+              <View style={[styles.listDivider, { backgroundColor: t.line }]} />
+              <Press
+                onPress={() => { closeSheet(); navigation.navigate('Ssh'); }}
+                style={styles.listRow}
+              >
+                <Ionicons name="server-outline" size={19} color={t.text} />
+                <Text style={[styles.listRowText, { color: t.text }]}>SSH 终端</Text>
+                <Ionicons name="chevron-forward" size={17} color={t.faint} />
+              </Press>
+            </View>
+          </View>
+        ) : null}
+
+        {sheet === 'task' ? (
+          <View>
+            <SheetHeader title="任务运行设置" onClose={closeSheet} />
+            <View style={[styles.listCard, { backgroundColor: t.card, borderColor: t.line }]}>
+              <SettingRow
+                label="工作空间"
+                value={workspace}
+                valueIcon="desktop-outline"
+                onPress={() => openSheet('workspace')}
+              />
+              <View style={[styles.listDivider, { backgroundColor: t.line }]} />
+              <SettingRow
+                label="模型"
+                value={configured ? config.model : '未配置'}
+                valueIcon="hardware-chip-outline"
+                onPress={() => openSheet('model')}
+              />
+              <View style={[styles.listDivider, { backgroundColor: t.line }]} />
+              <SettingRow
+                label="权限模式"
+                value={PERM_LONG[permissionMode]}
+                valueColor={permissionMode === 'full' ? '#e5484d' : undefined}
+                onPress={() => openSheet('permission')}
+              />
+            </View>
+          </View>
+        ) : null}
+
+        {sheet === 'workspace' ? (
+          <View>
+            <SheetHeader title="工作空间" onClose={closeSheet} onBack={sheetStack.length ? backSheet : undefined} />
+            <Text style={[styles.sheetSubText, { color: t.muted }]}>
+              Agent 只能读写所选工作空间内的文件；Source Code 需通过转发工具只读访问。
+            </Text>
+            <View style={[styles.listCard, { backgroundColor: t.card, borderColor: t.line }]}>
+              {workspaces.map((item, idx) => {
+                const active = item.name === workspace;
+                return (
+                  <View key={item.name}>
+                    {idx > 0 ? <View style={[styles.listDivider, { backgroundColor: t.line }]} /> : null}
+                    <View style={styles.wsRow}>
+                      <Press onPress={() => chooseWorkspace(item.name)} style={styles.wsRowMain} hitSlop={4}>
+                        <Ionicons name={active ? 'folder-open-outline' : 'folder-outline'} size={18} color={active ? t.accent : t.muted} />
+                        <Text style={[styles.wsName, { color: active ? t.accent : t.text }]} numberOfLines={1}>{item.name}</Text>
+                        <Text style={[styles.wsCount, { color: t.faint }]}>{item.fileCount} 个文件</Text>
+                        {active ? <Ionicons name="checkmark-circle" size={18} color={t.accent} /> : null}
+                      </Press>
+                      {item.name !== 'default' ? (
+                        <Press onPress={() => removeWorkspace(item.name)} hitSlop={6} style={styles.wsDelete}>
+                          <Ionicons name="trash-outline" size={15} color={t.danger} />
+                        </Press>
+                      ) : null}
+                    </View>
+                  </View>
+                );
+              })}
+            </View>
+            <View style={[styles.createRow, { backgroundColor: t.card, borderColor: t.line }]}>
               <TextInput
                 value={newWs}
                 onChangeText={setNewWs}
                 placeholder="新工作空间名称"
                 placeholderTextColor={t.faint}
                 maxLength={24}
-                style={[styles.wsInput, { color: t.text, backgroundColor: t.sunken, borderRadius: t.radius.control }]}
+                style={[styles.wsInput, { color: t.text, backgroundColor: t.bg }]}
               />
               <Press onPress={createNewWorkspace} hitSlop={6} disabled={!sanitizeWorkspaceName(newWs)}>
-                <View style={[styles.wsAddBtn, { backgroundColor: sanitizeWorkspaceName(newWs) ? t.accent : t.sunken }]}>
+                <View style={[styles.wsAddBtn, { backgroundColor: sanitizeWorkspaceName(newWs) ? t.text : t.sunken }]}>
                   <Ionicons name="add" size={18} color={sanitizeWorkspaceName(newWs) ? colors.white : t.faint} />
                 </View>
               </Press>
             </View>
           </View>
-        </View>
-      </Modal>
+        ) : null}
 
-      {/* 历史会话 */}
-      <Modal visible={historyOpen} transparent animationType="fade" onRequestClose={() => setHistoryOpen(false)}>
-        <View style={styles.sheetMask}>
-          <Pressable style={StyleSheet.absoluteFill} onPress={() => setHistoryOpen(false)} />
-          <View style={[styles.sheet, { backgroundColor: t.card, paddingBottom: insets.bottom + 16, borderRadius: t.radius.card }]}>
-            <View style={styles.historyHead}>
-              <View style={{ flex: 1 }}>
-                <Text style={[styles.sheetTitle, { color: t.text }]}>对话记录</Text>
-                <Text style={[styles.sheetSub, { color: t.faint }]}>工作空间 {workspace} · 最多保留 20 个对话</Text>
-              </View>
-              <Press onPress={newChat} hitSlop={6} style={[styles.newThreadBtn, { backgroundColor: t.accentSoft }]}>
-                <Ionicons name="add" size={15} color={t.accent} />
-                <Text style={[styles.newThreadText, { color: t.accent }]}>新对话</Text>
-              </Press>
-            </View>
-            <ScrollView style={{ maxHeight: 360 }}>
-              {threads
-                .slice()
-                .sort((a, b) => b.updatedAt - a.updatedAt)
-                .map((thread) => {
-                  const active = thread.id === activeId;
-                  return (
-                    <View key={thread.id} style={styles.wsRow}>
-                      <Press onPress={() => switchThread(thread.id)} style={{ flex: 1 }} hitSlop={4}>
-                        <View style={styles.wsRowInner}>
-                          <Ionicons name={active ? 'chatbubbles' : 'chatbubbles-outline'} size={17} color={active ? t.accent : t.muted} />
-                          <View style={{ flex: 1 }}>
-                            <Text style={[styles.wsName, { color: active ? t.accent : t.text }]} numberOfLines={1}>
-                              {thread.title}
-                            </Text>
-                            <Text style={[styles.wsCount, { color: t.faint }]}>
-                              {thread.messages.length} 条消息 · {timeAgo(new Date(thread.updatedAt).toISOString())}
-                            </Text>
-                          </View>
-                          {active ? <Ionicons name="checkmark" size={16} color={t.accent} /> : null}
+        {sheet === 'history' ? (
+          <View>
+            <SheetHeader
+              title="对话记录"
+              sub={`工作空间 ${workspace} · 最多保留 20 个对话`}
+              onClose={closeSheet}
+              onBack={sheetStack.length ? backSheet : undefined}
+              right={
+                <Press onPress={newChat} hitSlop={6} style={[styles.sheetHeadBtn, { backgroundColor: t.card, borderColor: t.line }]}>
+                  <Ionicons name="add" size={15} color={t.text} />
+                  <Text style={[styles.sheetHeadBtnText, { color: t.text }]}>新对话</Text>
+                </Press>
+              }
+            />
+            <View style={[styles.listCard, { backgroundColor: t.card, borderColor: t.line }]}>
+              {sortedThreads.map((thread, idx) => {
+                const active = thread.id === activeId;
+                return (
+                  <View key={thread.id}>
+                    {idx > 0 ? <View style={[styles.listDivider, { backgroundColor: t.line }]} /> : null}
+                    <View style={styles.wsRow}>
+                      <Press onPress={() => switchThread(thread.id)} style={styles.wsRowMain} hitSlop={4}>
+                        <Ionicons name={active ? 'chatbubble-ellipses' : 'chatbubble-ellipses-outline'} size={17} color={active ? t.accent : t.muted} />
+                        <View style={{ flex: 1 }}>
+                          <Text style={[styles.wsName, { color: active ? t.accent : t.text }]} numberOfLines={1}>{thread.title}</Text>
+                          <Text style={[styles.wsCount, { color: t.faint }]}>
+                            {thread.messages.length} 条消息 · {timeAgo(new Date(thread.updatedAt).toISOString())}
+                          </Text>
                         </View>
+                        {active ? <Ionicons name="checkmark" size={17} color={t.accent} /> : null}
                       </Press>
                       <Press onPress={() => removeThread(thread)} hitSlop={6} style={styles.wsDelete}>
                         <Ionicons name="trash-outline" size={15} color={t.danger} />
                       </Press>
                     </View>
-                  );
-                })}
-            </ScrollView>
+                  </View>
+                );
+              })}
+            </View>
           </View>
-        </View>
-      </Modal>
+        ) : null}
 
-      <Modal visible={drawerOpen} transparent animationType="fade" onRequestClose={() => setDrawerOpen(false)}>
-        <View style={styles.drawerMask}>
-          <Pressable style={StyleSheet.absoluteFill} onPress={() => setDrawerOpen(false)} />
-          <View style={[styles.drawer, { backgroundColor: t.card, paddingTop: insets.top + 18 }]}>
-            <View style={styles.drawerBrand}>
-              <View style={[styles.drawerLogo, { backgroundColor: t.accent }]}>
-                <Ionicons name="sparkles" size={20} color="#ffffff" />
-              </View>
-              <View style={{ flex: 1 }}>
-                <Text style={[styles.drawerName, { color: t.text }]}>Echox AI</Text>
-                <View style={styles.drawerStatus}>
-                  <View style={[styles.statusDot, { backgroundColor: configured ? '#22c55e' : '#f59e0b' }]} />
-                  <Text style={[styles.statusText, { color: t.muted }]} numberOfLines={1}>
-                    {configured ? config.model : '未配置模型'}
-                  </Text>
+        {sheet === 'model' ? (
+          <View>
+            <SheetHeader
+              title="选择模型"
+              onClose={closeSheet}
+              onBack={sheetStack.length ? backSheet : undefined}
+              right={
+                <Press onPress={() => openSheet('modelConfig')} hitSlop={8} style={styles.sheetHeadIcon}>
+                  <Ionicons name="settings-outline" size={20} color={t.text} />
+                </Press>
+              }
+            />
+            <Text style={[styles.sheetSubText, { color: t.muted }]}>
+              当前服务商：{providerLabel(config.provider)} · 选中即切换服务商与模型，API Key 按服务商分别保存在本机
+            </Text>
+            <View style={[styles.listCard, { backgroundColor: t.card, borderColor: t.line }]}>
+              {modelOptions.map((item, idx) => (
+                <View key={`${item.provider}/${item.model}`}>
+                  {idx > 0 ? <View style={[styles.listDivider, { backgroundColor: t.line }]} /> : null}
+                  <Press onPress={() => selectModelPreset(item.provider, item.model)} style={styles.listRow} hitSlop={3}>
+                    <View style={styles.modelIcon}>
+                      {item.logo ? (
+                        <Image source={item.logo} style={styles.modelLogo} resizeMode="contain" />
+                      ) : (
+                        <View style={[styles.modelLogoFallback, { backgroundColor: item.active ? t.accentSoft : t.bg }]}>
+                          <Ionicons name="sparkles" size={15} color={item.active ? t.accent : t.muted} />
+                        </View>
+                      )}
+                    </View>
+                    <View style={{ flex: 1 }}>
+                      <Text style={[styles.modelName, { color: t.text }]} numberOfLines={1}>{item.model}</Text>
+                      <Text style={[styles.modelSub, { color: item.hasKey ? t.faint : '#d97706' }]} numberOfLines={1}>
+                        {item.providerName}{item.hasKey ? '' : ' · 未配置 Key'}
+                      </Text>
+                    </View>
+                    {item.active ? <Ionicons name="checkmark" size={20} color={colors.success} /> : null}
+                  </Press>
                 </View>
-              </View>
+              ))}
             </View>
-
-            <View style={[styles.statsRow, { backgroundColor: t.sunken }]}>
-              <View style={styles.statItem}>
-                <Text style={[styles.statNum, { color: t.text }]}>10</Text>
-                <Text style={[styles.statLabel, { color: t.faint }]}>工具</Text>
-              </View>
-              <View style={styles.statItem}>
-                <Text style={[styles.statNum, { color: t.text }]}>{PERM_LABEL[permissionMode]}</Text>
-                <Text style={[styles.statLabel, { color: t.faint }]}>审批</Text>
-              </View>
-              <View style={styles.statItem}>
-                <Text style={[styles.statNum, { color: t.text }]}>{threads.length}</Text>
-                <Text style={[styles.statLabel, { color: t.faint }]}>对话</Text>
-              </View>
-            </View>
-
-            <Text style={[styles.drawerSection, { color: t.faint }]}>AI 功能</Text>
-            <Press onPress={() => setDrawerOpen(false)} hitSlop={4} style={[styles.drawerItem, { backgroundColor: t.accentSoft }]}>
-              <Ionicons name="chatbubble-ellipses" size={18} color={t.accent} />
-              <Text style={[styles.drawerItemText, { color: t.accent }]}>AI 对话</Text>
+            <Press
+              onPress={() => { closeSheet(); navigation.navigate('AgentSettings'); }}
+              hitSlop={4}
+              style={[styles.moreModelsRow, { backgroundColor: t.card, borderColor: t.line }]}
+            >
+              <Ionicons name="options-outline" size={17} color={t.muted} />
+              <Text style={[styles.moreModelsText, { color: t.text }]}>自定义模型 / 服务商与 API Key</Text>
+              <Ionicons name="chevron-forward" size={16} color={t.faint} />
             </Press>
-            <Press onPress={() => { setDrawerOpen(false); navigation.navigate('AgentSettings'); }} hitSlop={4} style={styles.drawerItem}>
-              <Ionicons name="options-outline" size={18} color={t.muted} />
-              <Text style={[styles.drawerItemText, { color: t.text }]}>助手配置</Text>
-            </Press>
-            <Press onPress={() => { setDrawerOpen(false); setHistoryOpen(true); }} hitSlop={4} style={styles.drawerItem}>
-              <Ionicons name="time-outline" size={18} color={t.muted} />
-              <Text style={[styles.drawerItemText, { color: t.text }]}>记忆库 · 对话记录</Text>
-            </Press>
-            <Press onPress={() => { setDrawerOpen(false); navigation.navigate('AgentSkills'); }} hitSlop={4} style={styles.drawerItem}>
-              <Ionicons name="extension-puzzle-outline" size={18} color={t.muted} />
-              <Text style={[styles.drawerItemText, { color: t.text }]}>技能插件库</Text>
-            </Press>
-            <Press onPress={() => { setDrawerOpen(false); navigation.navigate('DownloadSettings'); }} hitSlop={4} style={styles.drawerItem}>
-              <Ionicons name="folder-open-outline" size={18} color={t.muted} />
-              <Text style={[styles.drawerItemText, { color: t.text }]}>存储与目录</Text>
-            </Press>
-            <View style={{ flex: 1 }} />
-            <View style={[styles.drawerFoot, { borderTopColor: t.line }]}>
-              <Press onPress={() => { setDrawerOpen(false); navigation.navigate('LocalTerminal'); }} style={styles.drawerFootBtn}>
-                <Ionicons name="terminal-outline" size={18} color={t.muted} />
-                <Text style={[styles.drawerFootText, { color: t.muted }]}>本地终端</Text>
-              </Press>
-              <Press onPress={() => { setDrawerOpen(false); navigation.navigate('Ssh'); }} style={styles.drawerFootBtn}>
-                <Ionicons name="server-outline" size={18} color={t.muted} />
-                <Text style={[styles.drawerFootText, { color: t.muted }]}>SSH</Text>
-              </Press>
-              <Press onPress={() => { setDrawerOpen(false); navigation.navigate('DownloadSettings'); }} style={styles.drawerFootBtn}>
-                <Ionicons name="settings-outline" size={18} color={t.muted} />
-                <Text style={[styles.drawerFootText, { color: t.muted }]}>设置</Text>
-              </Press>
-            </View>
           </View>
-       </View>
-      </Modal>
+        ) : null}
 
+        {sheet === 'modelConfig' ? (
+          <View>
+            <SheetHeader
+              title="模型配置"
+              sub={`当前模型: ${config.model || '未配置'}`}
+              onClose={closeSheet}
+              onBack={sheetStack.length ? backSheet : undefined}
+            />
+            <View style={[styles.listCard, { backgroundColor: t.card, borderColor: t.line }]}>
+              <SettingRow
+                label="思考强度"
+                value={EFFORT_LABEL[effort]}
+                onPress={() => openSheet('effort')}
+              />
+              <View style={[styles.listDivider, { backgroundColor: t.line }]} />
+              <SettingRow
+                label="上下文窗口"
+                value={formatTokens(windowTokens)}
+                onPress={() => openSheet('memory')}
+              />
+              <View style={[styles.listDivider, { backgroundColor: t.line }]} />
+              <SettingRow
+                label="终端"
+                value={TERMINAL_LABEL[terminalMode]}
+                onPress={() => openSheet('terminal')}
+              />
+            </View>
+            <Press
+              onPress={() => { closeSheet(); navigation.navigate('AgentSettings'); }}
+              hitSlop={4}
+              style={[styles.moreModelsRow, { backgroundColor: t.card, borderColor: t.line }]}
+            >
+              <Ionicons name="options-outline" size={17} color={t.muted} />
+              <Text style={[styles.moreModelsText, { color: t.text }]}>完整设置（服务商、输出长度、审批、保活）</Text>
+              <Ionicons name="chevron-forward" size={16} color={t.faint} />
+            </Press>
+          </View>
+        ) : null}
 
-      <Modal visible={!!sheet} transparent animationType="fade" onRequestClose={() => setSheet('')}>
-        <View style={styles.sheetMask}>
-          <Pressable style={StyleSheet.absoluteFill} onPress={() => setSheet('')} />
-          <View style={[styles.sheet, { backgroundColor: t.card, paddingBottom: insets.bottom + 14, borderRadius: 24 }]}>
-            {sheet === 'permission' ? (
-              <>
-                <Text style={[styles.sheetTitleNew, { color: t.text }]}>操作审批</Text>
-                <Text style={[styles.sheetSubNew, { color: t.faint }]}>授权规则在对话里随时切换</Text>
-                {(['manual', 'auto', 'full', 'custom'] as PermissionMode[]).map((key) => {
-                  const active = permissionMode === key;
-                  return (
+        {sheet === 'permission' ? (
+          <View>
+            <SheetHeader
+              title="权限模式"
+              sub="授权规则在对话里随时切换"
+              onClose={closeSheet}
+              onBack={sheetStack.length ? backSheet : undefined}
+            />
+            <View style={[styles.listCard, { backgroundColor: t.card, borderColor: t.line }]}>
+              {(['manual', 'auto', 'full', 'custom'] as PermissionMode[]).map((key, idx) => {
+                const active = permissionMode === key;
+                return (
+                  <View key={key}>
+                    {idx > 0 ? <View style={[styles.listDivider, { backgroundColor: t.line }]} /> : null}
                     <Press
-                      key={key}
                       onPress={() => {
-                        setSheet('');
-                        if (key === 'custom') navigation.navigate('AgentSettings');
-                        else saveSetting({ permissionMode: key });
+                        if (key === 'custom') {
+                          closeSheet();
+                          navigation.navigate('AgentSettings');
+                        } else {
+                          saveSetting({ permissionMode: key });
+                          closeSheet();
+                        }
                       }}
-                      hitSlop={3}
-                      style={[styles.sheetOpt, { borderColor: active ? t.accent : t.line, backgroundColor: active ? t.accentSoft : t.bg }]}
+                      hitSlop={2}
+                      style={styles.optionRow}
                     >
                       <View style={{ flex: 1 }}>
-                        <Text style={[styles.sheetOptTitle, { color: active ? t.accent : t.text }]}>{PERM_LABEL[key]}</Text>
-                        <Text style={[styles.sheetOptDesc, { color: t.muted }]}>{PERM_DESC[key]}</Text>
+                        <Text style={[styles.optionTitle, { color: t.text }]}>{PERM_LONG[key]}</Text>
+                        <Text style={[styles.optionDesc, { color: t.muted }]}>{PERM_DESC[key]}</Text>
                       </View>
-                      <View style={styles.sheetOptCheck}>
-                        {active ? <Ionicons name="checkmark-circle" size={19} color={t.accent} /> : null}
-                      </View>
+                      {active ? <Ionicons name="checkmark" size={20} color={colors.success} /> : null}
                     </Press>
-                  );
-                })}
-              </>
-            ) : null}
+                  </View>
+                );
+              })}
+            </View>
+          </View>
+        ) : null}
 
-            {sheet === 'effort' ? (
-              <>
-                <Text style={[styles.sheetTitleNew, { color: t.text }]}>思考强度</Text>
-                <Text style={[styles.sheetSubNew, { color: t.faint }]}>按接口的 reasoning_effort 定义（默认不传）</Text>
-                {EFFORTS.map((key) => {
-                  const active = effort === key;
-                  return (
+        {sheet === 'effort' ? (
+          <View>
+            <SheetHeader
+              title="思考强度"
+              sub="按接口的 reasoning_effort 定义（默认不传）"
+              onClose={closeSheet}
+              onBack={sheetStack.length ? backSheet : undefined}
+            />
+            <View style={[styles.listCard, { backgroundColor: t.card, borderColor: t.line }]}>
+              {EFFORTS.map((key, idx) => {
+                const active = effort === key;
+                return (
+                  <View key={key}>
+                    {idx > 0 ? <View style={[styles.listDivider, { backgroundColor: t.line }]} /> : null}
                     <Press
-                      key={key}
                       onPress={() => {
                         saveSetting({ reasoningEffort: key });
-                        setSheet('');
+                        closeSheet();
                       }}
-                      hitSlop={3}
-                      style={[styles.sheetOpt, { borderColor: active ? t.accent : t.line, backgroundColor: active ? t.accentSoft : t.bg }]}
+                      hitSlop={2}
+                      style={styles.optionRow}
                     >
                       <View style={{ flex: 1 }}>
-                        <Text style={[styles.sheetOptTitle, { color: active ? t.accent : t.text }]}>{EFFORT_LABEL[key]}</Text>
-                        <Text style={[styles.sheetOptDesc, { color: t.muted }]}>{EFFORT_DESC[key]}</Text>
+                        <Text style={[styles.optionTitle, { color: t.text }]}>{EFFORT_LABEL[key]}</Text>
+                        <Text style={[styles.optionDesc, { color: t.muted }]}>{EFFORT_DESC[key]}</Text>
                       </View>
-                      <View style={styles.sheetOptCheck}>
-                        {active ? <Ionicons name="checkmark-circle" size={19} color={t.accent} /> : null}
-                      </View>
+                      {active ? <Ionicons name="checkmark" size={20} color={colors.success} /> : null}
                     </Press>
-                  );
-                })}
-              </>
-            ) : null}
-            {sheet === 'terminal' ? (
-              <>
-                <Text style={[styles.sheetTitleNew, { color: t.text }]}>终端</Text>
-                <Text style={[styles.sheetSubNew, { color: t.faint }]}>
-                  Termux：{isTermuxInstalled() ? (isTermuxPermissionGranted() ? '已安装 · 权限已授予' : '已安装 · 首次使用会弹系统授权') : '未安装（只能用内置 sh）'}
-                </Text>
-                {TERMINAL_OPTIONS.map((item) => {
-                  const active = terminalMode === item.key;
-                  return (
+                  </View>
+                );
+              })}
+            </View>
+          </View>
+        ) : null}
+
+        {sheet === 'memory' ? (
+          <View>
+            <SheetHeader
+              title="上下文窗口"
+              sub={`当前 ≈${formatTokens(usedTokens)}/${formatTokens(windowTokens)}（${usagePct}%）${lastUsage ? ` · 上次 ${lastUsage.prompt ?? 0}/${lastUsage.completion ?? 0}` : ''}`}
+              onClose={closeSheet}
+              onBack={sheetStack.length ? backSheet : undefined}
+            />
+            <View style={[styles.listCard, { backgroundColor: t.card, borderColor: t.line }]}>
+              {CONTEXT_SIZES.map((size, idx) => {
+                const active = windowTokens === size;
+                return (
+                  <View key={size}>
+                    {idx > 0 ? <View style={[styles.listDivider, { backgroundColor: t.line }]} /> : null}
                     <Press
-                      key={item.key}
+                      onPress={() => saveSetting({ contextWindow: size })}
+                      hitSlop={2}
+                      style={styles.optionRow}
+                    >
+                      <Text style={[styles.optionTitle, { color: t.text }]}>
+                        {size >= 1000000 ? '1M' : Math.round(size / 1000) + 'K'} 上下文
+                      </Text>
+                      {active ? <Ionicons name="checkmark" size={20} color={colors.success} /> : null}
+                    </Press>
+                  </View>
+                );
+              })}
+            </View>
+            <View style={[styles.listCard, { backgroundColor: t.card, borderColor: t.line, marginTop: 10 }]}>
+              <Press
+                onPress={() => { closeSheet(); compactCurrent(); }}
+                style={styles.listRow}
+              >
+                <Ionicons name="albums-outline" size={18} color={t.text} />
+                <Text style={[styles.listRowText, { color: t.text }]}>压缩上下文</Text>
+                <Ionicons name="chevron-forward" size={17} color={t.faint} />
+              </Press>
+              <View style={[styles.listDivider, { backgroundColor: t.line }]} />
+              <Press
+                onPress={() => { closeSheet(); clearCurrentMessages(); }}
+                style={styles.listRow}
+              >
+                <Ionicons name="trash-outline" size={18} color={t.danger} />
+                <Text style={[styles.listRowText, { color: t.danger }]}>清空当前对话</Text>
+              </Press>
+            </View>
+          </View>
+        ) : null}
+
+        {sheet === 'terminal' ? (
+          <View>
+            <SheetHeader
+              title="终端"
+              sub={`Termux：${isTermuxInstalled() ? (isTermuxPermissionGranted() ? '已安装 · 权限已授予' : '已安装 · 首次使用会弹系统授权') : '未安装（只能用内置 sh）'}`}
+              onClose={closeSheet}
+              onBack={sheetStack.length ? backSheet : undefined}
+            />
+            <View style={[styles.listCard, { backgroundColor: t.card, borderColor: t.line }]}>
+              {TERMINAL_OPTIONS.map((item, idx) => {
+                const active = terminalMode === item.key;
+                return (
+                  <View key={item.key}>
+                    {idx > 0 ? <View style={[styles.listDivider, { backgroundColor: t.line }]} /> : null}
+                    <Press
                       onPress={() => {
                         saveSetting({ terminalBackend: item.key });
-                        setSheet('');
+                        closeSheet();
                         if (item.key === 'termux' && isTermuxInstalled() && !isTermuxPermissionGranted()) {
                           requestTermuxPermission()
                             .then((granted) => toast.show(granted ? '已允许 Termux 运行命令' : '未授予 Termux 权限，下次调用会再申请'))
                             .catch(() => undefined);
                         }
                       }}
-                      hitSlop={3}
-                      style={[styles.sheetOpt, { borderColor: active ? t.accent : t.line, backgroundColor: active ? t.accentSoft : t.bg }]}
+                      hitSlop={2}
+                      style={styles.optionRow}
                     >
                       <View style={{ flex: 1 }}>
-                        <Text style={[styles.sheetOptTitle, { color: active ? t.accent : t.text }]}>{item.label}</Text>
-                        <Text style={[styles.sheetOptDesc, { color: t.muted }]}>{item.desc}</Text>
+                        <Text style={[styles.optionTitle, { color: t.text }]}>{item.label}</Text>
+                        <Text style={[styles.optionDesc, { color: t.muted }]}>{item.desc}</Text>
                       </View>
-                      <View style={styles.sheetOptCheck}>
-                        {active ? <Ionicons name="checkmark-circle" size={19} color={t.accent} /> : null}
-                      </View>
+                      {active ? <Ionicons name="checkmark" size={20} color={colors.success} /> : null}
                     </Press>
-                  );
-                })}
-                <View style={styles.sheetActions}>
-                  <Press
-                    onPress={() => {
-                      setSheet('');
-                      openTermuxApp().catch(() => undefined);
-                    }}
-                    hitSlop={4}
-                    style={[styles.sheetActionBtn, { backgroundColor: t.sunken }]}
-                  >
-                    <Ionicons name="open-outline" size={15} color={t.accent} />
-                    <Text style={[styles.sheetActionText, { color: t.text }]}>打开 Termux</Text>
-                  </Press>
-                  <Press
-                    onPress={() => {
-                      Clipboard.setStringAsync('echo allow-external-apps=true >> ~/.termux/termux.properties && termux-reload-settings')
-                        .then(() => toast.show('已复制修复命令，打开 Termux 粘贴执行一次'))
-                        .catch(() => undefined);
-                    }}
-                    hitSlop={4}
-                    style={[styles.sheetActionBtn, { backgroundColor: t.sunken }]}
-                  >
-                    <Ionicons name="copy-outline" size={15} color={t.accent} />
-                    <Text style={[styles.sheetActionText, { color: t.text }]}>复制修复命令</Text>
-                  </Press>
-                </View>
-              </>
-            ) : null}
-            {sheet === 'memory' ? (
-              <>
-                <Text style={[styles.sheetTitleNew, { color: t.text }]}>记忆与上下文</Text>
-                <Text style={[styles.sheetSubNew, { color: t.faint }]}>
-                  上下文窗口决定每次带给模型的历史长度；当前 ≈{formatTokens(usedTokens)}/{formatTokens(windowTokens)}
-                </Text>
-                <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8 }}>
-                  {CONTEXT_SIZES.map((size) => {
-                    const active = windowTokens === size;
-                    return (
-                      <Press
-                        key={size}
-                        onPress={() => saveSetting({ contextWindow: size })}
-                        hitSlop={4}
-                        style={[
-                          styles.sheetOpt,
-                          { marginBottom: 0, paddingHorizontal: 14, borderColor: active ? t.accent : t.line, backgroundColor: active ? t.accentSoft : t.bg },
-                        ]}
-                      >
-                        <Text style={[styles.sheetOptTitle, { color: active ? t.accent : t.text }]}>{size >= 1000000 ? '1M' : Math.round(size / 1000) + 'K'}</Text>
-                      </Press>
-                    );
-                  })}
-                </View>
-                <View style={[styles.sheetActions]}>
-                  <Press
-                    onPress={() => {
-                      setSheet('');
-                      compactCurrent();
-                    }}
-                    hitSlop={4}
-                    style={[styles.sheetActionBtn, { backgroundColor: t.sunken }]}
-                  >
-                    <Ionicons name="albums-outline" size={15} color={t.accent} />
-                    <Text style={[styles.sheetActionText, { color: t.text }]}>压缩上下文</Text>
-                  </Press>
-                  <Press
-                    onPress={() => {
-                      setSheet('');
-                      clearCurrentMessages();
-                    }}
-                    hitSlop={4}
-                    style={[styles.sheetActionBtn, { backgroundColor: t.sunken }]}
-                  >
-                    <Ionicons name="trash-outline" size={15} color={t.danger} />
-                    <Text style={[styles.sheetActionText, { color: t.danger }]}>清空当前对话</Text>
-                  </Press>
-                </View>
-              </>
-            ) : null}
+                  </View>
+                );
+              })}
+            </View>
+            <View style={[styles.listCard, { backgroundColor: t.card, borderColor: t.line, marginTop: 10 }]}>
+              <Press
+                onPress={() => { closeSheet(); openTermuxApp().catch(() => undefined); }}
+                style={styles.listRow}
+              >
+                <Ionicons name="open-outline" size={18} color={t.text} />
+                <Text style={[styles.listRowText, { color: t.text }]}>打开 Termux</Text>
+                <Ionicons name="chevron-forward" size={17} color={t.faint} />
+              </Press>
+              <View style={[styles.listDivider, { backgroundColor: t.line }]} />
+              <Press
+                onPress={() => {
+                  Clipboard.setStringAsync('echo allow-external-apps=true >> ~/.termux/termux.properties && termux-reload-settings')
+                    .then(() => toast.show('已复制修复命令，打开 Termux 粘贴执行一次'))
+                    .catch(() => undefined);
+                }}
+                style={styles.listRow}
+              >
+                <Ionicons name="copy-outline" size={18} color={t.text} />
+                <Text style={[styles.listRowText, { color: t.text }]}>复制修复命令</Text>
+              </Press>
+            </View>
           </View>
-        </View>
-      </Modal>
-
+        ) : null}
+      </SheetModal>
     </View>
+  );
+}
+
+function SheetHeader({
+  title,
+  sub,
+  onClose,
+  onBack,
+  right,
+}: {
+  title: string;
+  sub?: string;
+  onClose: () => void;
+  onBack?: () => void;
+  right?: React.ReactNode;
+}) {
+  const { t } = useTheme();
+  return (
+    <View style={styles.sheetHead}>
+      {onBack ? (
+        <Press onPress={onBack} hitSlop={8} style={styles.sheetHeadIcon}>
+          <Ionicons name="chevron-back" size={22} color={t.text} />
+        </Press>
+      ) : null}
+      <View style={{ flex: 1 }}>
+        <Text style={[styles.sheetTitle, { color: t.text }]}>{title}</Text>
+        {sub ? <Text style={[styles.sheetSub, { color: t.muted }]}>{sub}</Text> : null}
+      </View>
+      {right}
+      <Press onPress={onClose} hitSlop={8} style={styles.sheetHeadIcon}>
+        <Ionicons name="close" size={22} color={t.text} />
+      </Press>
+    </View>
+  );
+}
+
+function SettingRow({
+  label,
+  value,
+  valueIcon,
+  valueColor,
+  onPress,
+}: {
+  label: string;
+  value: string;
+  valueIcon?: keyof typeof Ionicons.glyphMap;
+  valueColor?: string;
+  onPress: () => void;
+}) {
+  const { t } = useTheme();
+  return (
+    <Press onPress={onPress} hitSlop={2} style={styles.settingRow}>
+      <Text style={[styles.settingLabel, { color: t.text }]}>{label}</Text>
+      <View style={styles.settingValueWrap}>
+        {valueIcon ? <Ionicons name={valueIcon} size={14} color={t.muted} /> : null}
+        <Text style={[styles.settingValue, { color: valueColor || t.muted }]} numberOfLines={1}>{value}</Text>
+        <Ionicons name="chevron-forward" size={16} color={t.faint} />
+      </View>
+    </Press>
+  );
+}
+
+function useOverlayAnim(visible: boolean) {
+  const [mounted, setMounted] = useState(visible);
+  const anim = useRef(new Animated.Value(visible ? 1 : 0)).current;
+
+  useEffect(() => {
+    if (visible) {
+      setMounted(true);
+      Animated.spring(anim, { toValue: 1, useNativeDriver: true, damping: 26, stiffness: 280, mass: 0.85 }).start();
+    } else {
+      Animated.timing(anim, { toValue: 0, duration: 200, easing: Easing.out(Easing.cubic), useNativeDriver: true }).start(({ finished }) => {
+        if (finished) setMounted(false);
+      });
+    }
+    return () => {
+      anim.stopAnimation();
+    };
+  }, [visible, anim]);
+
+  return { mounted, anim };
+}
+
+function SheetModal({
+  visible,
+  onClose,
+  contentKey,
+  children,
+}: {
+  visible: boolean;
+  onClose: () => void;
+  contentKey?: string;
+  children: React.ReactNode;
+}) {
+  const { t } = useTheme();
+  const insets = useSafeAreaInsets();
+  const { height } = Dimensions.get('window');
+  const { mounted, anim } = useOverlayAnim(visible);
+  if (!mounted) return null;
+  const translateY = anim.interpolate({ inputRange: [0, 1], outputRange: [height, 0], extrapolate: 'clamp' });
+  const opacity = anim.interpolate({ inputRange: [0, 1], outputRange: [0, 1], extrapolate: 'clamp' });
+  return (
+    <Modal visible transparent animationType="none" statusBarTranslucent onRequestClose={onClose}>
+      <View style={styles.overlayRoot}>
+        <Animated.View style={[StyleSheet.absoluteFill, styles.scrim, { opacity }]}>
+          <Pressable style={StyleSheet.absoluteFill} onPress={onClose} />
+        </Animated.View>
+        <Animated.View
+          style={[
+            styles.sheetCard,
+            {
+              backgroundColor: t.bg,
+              maxHeight: height * 0.88,
+              paddingBottom: Math.max(insets.bottom, 8) + 12,
+              transform: [{ translateY }],
+            },
+          ]}
+        >
+          <ScrollView showsVerticalScrollIndicator={false} keyboardShouldPersistTaps="handled" bounces={false}>
+            <FadeIn key={contentKey} style={styles.sheetScroll}>
+              {children}
+            </FadeIn>
+          </ScrollView>
+        </Animated.View>
+      </View>
+    </Modal>
+  );
+}
+
+function DrawerModal({
+  visible,
+  onClose,
+  children,
+}: {
+  visible: boolean;
+  onClose: () => void;
+  children: React.ReactNode;
+}) {
+  const { width } = Dimensions.get('window');
+  const panelW = Math.min(340, width * 0.85);
+  const { mounted, anim } = useOverlayAnim(visible);
+  if (!mounted) return null;
+  const translateX = anim.interpolate({ inputRange: [0, 1], outputRange: [-panelW, 0], extrapolate: 'clamp' });
+  const opacity = anim.interpolate({ inputRange: [0, 1], outputRange: [0, 1], extrapolate: 'clamp' });
+  return (
+    <Modal visible transparent animationType="none" statusBarTranslucent onRequestClose={onClose}>
+      <View style={styles.overlayRoot}>
+        <Animated.View style={[StyleSheet.absoluteFill, styles.scrim, { opacity }]}>
+          <Pressable style={StyleSheet.absoluteFill} onPress={onClose} />
+        </Animated.View>
+        <Animated.View style={[styles.drawerCard, { width: panelW, transform: [{ translateX }] }]}>
+          {children}
+        </Animated.View>
+      </View>
+    </Modal>
   );
 }
 
@@ -1479,7 +2004,7 @@ function AssistantBlock({
   canRetry: boolean;
 }) {
   const { t } = useTheme();
-  const soft = t.mode === 'soft';
+  const toast = useToast();
   const steps = message.steps || [];
   const [showThink, setShowThink] = useState(false);
   const [showSteps, setShowSteps] = useState(false);
@@ -1488,28 +2013,19 @@ function AssistantBlock({
   const hasContent = !!message.content.trim();
   const showTyping = running && !hasContent && !message.error;
 
-  return (
-    <View style={styles.assistantCard}>
-      <View style={styles.assistantHead}>
-        <View style={[styles.assistantAvatar, { backgroundColor: t.accentSoft }]}>
-          <Ionicons name="sparkles" size={13} color={t.accent} />
-        </View>
-        <Text style={[styles.assistantName, { color: t.muted }]}>Echox Agent</Text>
-        {message.usage ? (
-          <Text style={[styles.usageMini, { color: t.faint }]} numberOfLines={1}>
-            {message.usage.prompt ?? 0}→{message.usage.completion ?? 0} tokens
-          </Text>
-        ) : null}
-        {running ? (
-          <View style={styles.runningTag}>
-            <ActivityIndicator size="small" color={t.accent} />
-            <Text style={[styles.runningText, { color: t.accent }]}>工作中</Text>
-          </View>
-        ) : null}
-      </View>
+  const copy = () => {
+    Clipboard.setStringAsync(message.content)
+      .then(() => toast.show('已复制'))
+      .catch(() => undefined);
+  };
+  const share = () => {
+    Share.share({ message: message.content }).catch(() => undefined);
+  };
 
+  return (
+    <View style={styles.assistantBlock}>
       {message.thinking ? (
-        <View style={[styles.thinkBox, { backgroundColor: t.sunken, borderRadius: t.radius.control }]}>
+        <View style={[styles.thinkBox, { backgroundColor: t.card, borderColor: t.line }]}>
           <Press onPress={() => { onManualToggle(); setShowThink((v) => !v); }} hitSlop={4} style={styles.thinkToggle}>
             <Ionicons name="bulb-outline" size={13} color={t.muted} />
             <Text style={[styles.thinkToggleText, { color: t.muted }]}>
@@ -1527,7 +2043,7 @@ function AssistantBlock({
 
       {steps.length ? (
         <View style={{ gap: 6 }}>
-          <Press onPress={() => { onManualToggle(); setShowSteps((v) => !v); }} hitSlop={4} style={[styles.stepsLine, { backgroundColor: t.sunken }]}>
+          <Press onPress={() => { onManualToggle(); setShowSteps((v) => !v); }} hitSlop={4} style={styles.stepsLine}>
             {steps.some((st) => st.status === 'running') ? (
               <ActivityIndicator size="small" color={t.accent} />
             ) : (
@@ -1545,7 +2061,7 @@ function AssistantBlock({
             <Ionicons name={showSteps ? 'chevron-up' : 'chevron-down'} size={14} color={t.faint} />
           </Press>
           {showSteps ? (
-            <View style={[styles.stepsBox, { backgroundColor: t.sunken, borderRadius: t.radius.control }]}>
+            <View style={[styles.stepsBox, { backgroundColor: t.card, borderColor: t.line }]}>
               {steps.map((step, index) => (
                 <StepRow key={step.id} step={step} last={index === steps.length - 1} />
               ))}
@@ -1563,9 +2079,16 @@ function AssistantBlock({
       {showTyping ? (
         <View style={styles.typingRow}>
           <ActivityIndicator size="small" color={t.accent} />
-          <Text style={[styles.typingText, { color: t.faint }]}>
+          <Text style={[styles.typingText, { color: t.muted }]}>
             {steps.length ? '工具执行中，稍等…' : '思考中…'}
           </Text>
+        </View>
+      ) : null}
+
+      {running && hasContent ? (
+        <View style={styles.typingRow}>
+          <ActivityIndicator size="small" color={t.accent} />
+          <Text style={[styles.typingText, { color: t.muted }]}>正在继续…</Text>
         </View>
       ) : null}
 
@@ -1575,7 +2098,7 @@ function AssistantBlock({
             <Press
               key={`${file.path}-${index}`}
               onPress={() => onOpenFile(file.path)}
-              style={[styles.fileChip, { backgroundColor: t.accentSoft, borderColor: t.line }]}
+              style={[styles.fileChip, { backgroundColor: t.card, borderColor: t.line }]}
               hitSlop={4}
             >
               <Ionicons
@@ -1587,6 +2110,7 @@ function AssistantBlock({
                 {file.path}
               </Text>
               <Text style={[styles.fileChipAction, { color: t.faint }]}>{file.action}</Text>
+              <Ionicons name="chevron-forward" size={13} color={t.faint} />
             </Press>
           ))}
         </View>
@@ -1594,7 +2118,7 @@ function AssistantBlock({
 
       {message.changes?.length ? (
         <View style={{ gap: 6 }}>
-          <Press onPress={() => { onManualToggle(); setShowChanges((v) => !v); }} hitSlop={4} style={[styles.stepsLine, { backgroundColor: t.accentSoft }]}>
+          <Press onPress={() => { onManualToggle(); setShowChanges((v) => !v); }} hitSlop={4} style={styles.stepsLine}>
             <Ionicons name="git-compare-outline" size={14} color={t.accent} />
             <Text style={[styles.stepsLineText, { color: t.accent }]}>
               {message.changes.length} 个文件改动 · {showChanges ? '收起文件列表' : '查看 Diff'}
@@ -1643,6 +2167,31 @@ function AssistantBlock({
       ) : null}
 
       {message.aborted ? <Text style={[styles.abortedText, { color: t.faint }]}>已手动停止本轮运行</Text> : null}
+
+      {!running && (hasContent || message.error) ? (
+        <View style={styles.msgActions}>
+          {hasContent ? (
+            <Press onPress={copy} hitSlop={6} style={styles.msgActionBtn}>
+              <Ionicons name="copy-outline" size={16} color={t.muted} />
+            </Press>
+          ) : null}
+          {canRetry && !message.aborted ? (
+            <Press onPress={onRetry} hitSlop={6} style={styles.msgActionBtn}>
+              <Ionicons name="refresh-outline" size={16} color={t.muted} />
+            </Press>
+          ) : null}
+          {hasContent ? (
+            <Press onPress={share} hitSlop={6} style={styles.msgActionBtn}>
+              <Ionicons name="share-outline" size={16} color={t.muted} />
+            </Press>
+          ) : null}
+          {message.usage ? (
+            <Text style={[styles.msgUsage, { color: t.faint }]} numberOfLines={1}>
+              {message.usage.prompt ?? 0}→{message.usage.completion ?? 0} tokens
+            </Text>
+          ) : null}
+        </View>
+      ) : null}
     </View>
   );
 }
@@ -1697,7 +2246,7 @@ function StepRow({ step, last }: { step: AgentStep; last: boolean }) {
         header
       )}
       {hasDiff && openDiff ? (
-        <View style={[styles.diffBox, { backgroundColor: t.sunken, borderColor: t.line, borderRadius: 10 }]}>
+        <View style={[styles.diffBox, { backgroundColor: t.bg, borderColor: t.line }]}>
           {lines.map((line, idx) => {
             const kind = line.startsWith('+') ? 'add' : line.startsWith('-') ? 'del' : 'ctx';
             const color = kind === 'add' ? '#15803d' : kind === 'del' ? '#b91c1c' : t.muted;
@@ -1721,170 +2270,279 @@ const styles = StyleSheet.create({
   webTitle: { fontSize: 15, fontWeight: '800' },
   webDesc: { fontSize: 12.5, lineHeight: 19, textAlign: 'center' },
 
-  header: { flexDirection: 'row', alignItems: 'center', paddingHorizontal: 8, paddingBottom: 10, gap: 2 },
-  titleRow: { flexDirection: 'row', alignItems: 'center', gap: 7 },
-  title: { fontSize: 22, fontWeight: '800', letterSpacing: -0.3 },
-  betaTag: { paddingHorizontal: 7, paddingVertical: 2, borderRadius: 999 },
-  betaText: { fontSize: 9.5, fontWeight: '800', letterSpacing: 0.4 },
-  wsBtn: { flexDirection: 'row', alignItems: 'center', gap: 3, marginTop: 4, maxWidth: 190 },
-  wsText: { fontSize: 11.5, fontWeight: '600', maxWidth: 150 },
-  headerActions: { flexDirection: 'row', alignItems: 'center', gap: 5, paddingBottom: 2 },
-  iconBtn: { width: 32, height: 32, borderRadius: 16, alignItems: 'center', justifyContent: 'center' },
+  header: { flexDirection: 'row', alignItems: 'center', gap: 8, paddingHorizontal: 12, paddingBottom: 8 },
+  roundBtn: {
+    width: 38,
+    height: 38,
+    borderRadius: 19,
+    alignItems: 'center',
+    justifyContent: 'center',
+    borderWidth: StyleSheet.hairlineWidth,
+  },
+  headCenter: { flex: 1, alignItems: 'flex-start', paddingHorizontal: 4 },
+  headTitle: { fontSize: 17, fontWeight: '800', letterSpacing: -0.2, maxWidth: '100%' },
+  headSubRow: { flexDirection: 'row', alignItems: 'center', gap: 3, marginTop: 2 },
+  headSub: { fontSize: 11.5, fontWeight: '500', maxWidth: 140 },
 
-  scrollBody: { paddingHorizontal: 14, paddingTop: 12, paddingBottom: 8 },
+  scrollBody: { paddingHorizontal: 16, paddingTop: 10, paddingBottom: 8 },
   bootBox: { alignItems: 'center', gap: 8, paddingVertical: 60 },
   bootText: { fontSize: 12 },
 
-  heroCard: { padding: 16, borderWidth: StyleSheet.hairlineWidth, gap: 9 },
-  heroIcon: { width: 40, height: 40, borderRadius: 13, alignItems: 'center', justifyContent: 'center' },
-  heroTitle: { fontSize: 17, fontWeight: '800' },
-  heroDesc: { fontSize: 12.5, lineHeight: 20 },
-  heroMeta: { flexDirection: 'row', alignItems: 'center', gap: 6, paddingHorizontal: 10, paddingVertical: 8 },
-  heroMetaText: { flex: 1, fontSize: 11 },
-  warnBox: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 6,
-    borderWidth: 1,
-    borderRadius: 10,
-    paddingHorizontal: 10,
-    paddingVertical: 8,
-    marginTop: 2,
+  welcome: { alignItems: 'center', paddingTop: 30, paddingHorizontal: 8 },
+  welcomeIcon: { width: 52, height: 52, borderRadius: 18, alignItems: 'center', justifyContent: 'center' },
+  welcomeTitle: { fontSize: 20, fontWeight: '800', marginTop: 14, textAlign: 'center' },
+  welcomeDesc: { fontSize: 13, lineHeight: 20, marginTop: 8, textAlign: 'center', maxWidth: 320 },
+  pathPill: { flexDirection: 'row', alignItems: 'center', gap: 5, paddingHorizontal: 12, paddingVertical: 6, borderRadius: 999, marginTop: 14, maxWidth: '100%' },
+  pathText: { fontSize: 10.5 },
+  heroConfigBtn: { flexDirection: 'row', alignItems: 'center', gap: 6, paddingHorizontal: 16, paddingVertical: 10, borderRadius: 999, marginTop: 16 },
+  heroConfigText: { color: '#fff', fontSize: 12.5, fontWeight: '700' },
+
+  userRow: { alignItems: 'flex-end', marginBottom: 14 },
+  userBubble: {
+    maxWidth: '86%',
+    borderRadius: 20,
+    borderBottomRightRadius: 8,
+    paddingHorizontal: 14,
+    paddingVertical: 10,
   },
-  warnText: { flex: 1, fontSize: 11, color: '#9a3412', lineHeight: 16 },
-  warnLink: { fontSize: 11.5, fontWeight: '700' },
+  userText: { fontSize: 15, lineHeight: 22 },
+  userAtts: { gap: 5, marginBottom: 6 },
+  userAttChip: { flexDirection: 'row', alignItems: 'center', gap: 4, paddingHorizontal: 8, paddingVertical: 4, borderRadius: 999, borderWidth: StyleSheet.hairlineWidth, alignSelf: 'flex-start' },
 
-  suggestTitle: { fontSize: 11, fontWeight: '700', marginTop: 18, marginBottom: 8, marginLeft: 2, letterSpacing: 0.3 },
-  suggestWrap: { gap: 8 },
-  suggestChip: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 8,
-    paddingHorizontal: 12,
-    paddingVertical: 11,
-    borderRadius: 14,
-    borderWidth: StyleSheet.hairlineWidth,
-  },
-  suggestText: { flex: 1, fontSize: 12.5, lineHeight: 18 },
-
-  userRow: { alignItems: 'flex-end', marginBottom: 12 },
-  userBubble: { maxWidth: '84%', borderRadius: 20, borderBottomRightRadius: 6, paddingHorizontal: 14, paddingVertical: 10 },
-  userText: { fontSize: 13.5, lineHeight: 20 },
-
-  assistantCard: { paddingHorizontal: 2, marginBottom: 18, gap: 8 },
-  thinkBox: { paddingHorizontal: 10, paddingVertical: 8, gap: 6 },
+  assistantBlock: { marginBottom: 20, gap: 8 },
+  thinkBox: { paddingHorizontal: 10, paddingVertical: 8, gap: 6, borderRadius: 12, borderWidth: StyleSheet.hairlineWidth },
   thinkToggle: { flexDirection: 'row', alignItems: 'center', gap: 5 },
-  thinkToggleText: { fontSize: 11, fontWeight: '700', flex: 1 },
+  thinkToggleText: { fontSize: 11.5, fontWeight: '700', flex: 1 },
   thinkBody: { fontSize: 11.5, lineHeight: 18 },
-  assistantHead: { flexDirection: 'row', alignItems: 'center', gap: 6 },
-  assistantAvatar: { width: 22, height: 22, borderRadius: 8, alignItems: 'center', justifyContent: 'center' },
-  assistantName: { fontSize: 11, fontWeight: '700', letterSpacing: 0.2 },
-  usageMini: { fontSize: 9.5, marginLeft: 2, flexShrink: 1 },
-  runningTag: { flexDirection: 'row', alignItems: 'center', gap: 4, marginLeft: 'auto' },
-  runningText: { fontSize: 10.5, fontWeight: '700' },
-
-  stepsBox: { paddingHorizontal: 10, paddingVertical: 9, gap: 8 },
+  stepsLine: { flexDirection: 'row', alignItems: 'center', gap: 7, paddingVertical: 5, paddingHorizontal: 2 },
+  stepsLineText: { flex: 1, fontSize: 12, fontWeight: '600' },
+  stepsBox: { paddingHorizontal: 10, paddingVertical: 9, gap: 8, borderRadius: 12, borderWidth: StyleSheet.hairlineWidth },
   stepWrap: { paddingVertical: 4 },
   stepHeadRow: { flexDirection: 'row', alignItems: 'flex-start', gap: 8 },
-  diffChip: { flexDirection: 'row', alignItems: 'center', gap: 2, paddingHorizontal: 7, paddingVertical: 3, borderRadius: 999 },
-  diffChipText: { fontSize: 10, fontWeight: '800' },
-  diffBox: { marginTop: 6, marginLeft: 23, padding: 8, borderWidth: StyleSheet.hairlineWidth, gap: 1 },
-  diffLine: { fontSize: 10.5, lineHeight: 16, fontFamily: Platform.select({ ios: 'Menlo', android: 'monospace', default: 'monospace' }) },
-  stepRow: { flexDirection: 'row', alignItems: 'flex-start', gap: 7 },
-  stepRowGap: { paddingBottom: 8, borderBottomWidth: StyleSheet.hairlineWidth, borderBottomColor: 'rgba(148,163,184,0.22)' },
   stepIcon: { marginTop: 1, width: 15, height: 15 },
+  stepRowGap: { paddingBottom: 8, borderBottomWidth: StyleSheet.hairlineWidth, borderBottomColor: 'rgba(148,163,184,0.22)' },
   stepLabel: { fontSize: 12.5, fontWeight: '600', lineHeight: 17 },
   stepDetail: { fontSize: 10.5, marginTop: 1 },
   stepResult: { fontSize: 10.5, marginTop: 2, lineHeight: 15 },
+  diffChip: { flexDirection: 'row', alignItems: 'center', gap: 2, paddingHorizontal: 7, paddingVertical: 3, borderRadius: 999 },
+  diffChipText: { fontSize: 10, fontWeight: '800' },
+  diffBox: { marginTop: 6, marginLeft: 23, padding: 8, borderWidth: StyleSheet.hairlineWidth, gap: 1, borderRadius: 10 },
+  diffLine: { fontSize: 10.5, lineHeight: 16, fontFamily: Platform.select({ ios: 'Menlo', android: 'monospace', default: 'monospace' }) },
 
-  answerText: { fontSize: 13.5, lineHeight: 21 },
-  typingRow: { flexDirection: 'row', alignItems: 'center', gap: 7 },
-  typingText: { fontSize: 11.5 },
+  answerText: { fontSize: 15, lineHeight: 23 },
+  typingRow: { flexDirection: 'row', alignItems: 'center', gap: 7, paddingVertical: 2 },
+  typingText: { fontSize: 12 },
 
   filesWrap: { flexDirection: 'row', flexWrap: 'wrap', gap: 7 },
   fileChip: {
     flexDirection: 'row',
     alignItems: 'center',
     gap: 5,
-    paddingHorizontal: 9,
+    paddingHorizontal: 10,
     paddingVertical: 7,
-    borderRadius: 10,
+    borderRadius: 12,
     borderWidth: StyleSheet.hairlineWidth,
     maxWidth: '100%',
   },
-  fileChipText: { fontSize: 11.5, fontWeight: '600', maxWidth: 180 },
+  fileChipText: { fontSize: 12, fontWeight: '600', maxWidth: 180 },
   fileChipAction: { fontSize: 9.5 },
 
-  errorBox: { borderWidth: 1, borderRadius: 10, padding: 9, gap: 8 },
+  errorBox: { borderWidth: 1, borderRadius: 12, padding: 10, gap: 8 },
   errorHead: { flexDirection: 'row', alignItems: 'flex-start', gap: 6 },
   errorText: { flex: 1, fontSize: 11.5, lineHeight: 17 },
-  retryBtn: {
-    alignSelf: 'flex-start',
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 4,
-    borderWidth: 1,
-    borderRadius: 999,
-    paddingHorizontal: 10,
-    paddingVertical: 5,
-  },
+  retryBtn: { alignSelf: 'flex-start', flexDirection: 'row', alignItems: 'center', gap: 4, borderWidth: 1, borderRadius: 999, paddingHorizontal: 10, paddingVertical: 5 },
   retryText: { fontSize: 11, fontWeight: '700' },
   abortedText: { fontSize: 10.5 },
+  msgActions: { flexDirection: 'row', alignItems: 'center', gap: 4, marginTop: 2 },
+  msgActionBtn: { width: 32, height: 32, borderRadius: 16, alignItems: 'center', justifyContent: 'center' },
+  msgUsage: { fontSize: 9.5, marginLeft: 'auto' },
 
-  composerWrap: { paddingHorizontal: 12, paddingTop: 6 },
-  pickerCard: { borderWidth: StyleSheet.hairlineWidth, marginBottom: 8, overflow: 'hidden' },
+  changePath: { flex: 1, fontSize: 11, fontWeight: '700' },
+  changeListBox: { borderWidth: StyleSheet.hairlineWidth, borderRadius: 14, overflow: 'hidden' },
+  changeCard: { flexDirection: 'row', alignItems: 'center', gap: 9, paddingHorizontal: 12, paddingVertical: 11, borderBottomWidth: StyleSheet.hairlineWidth },
+  changeAction: { paddingHorizontal: 7, paddingVertical: 3, borderRadius: 7 },
+
+  composerWrap: { paddingHorizontal: 12, paddingTop: 4 },
+  approvalCard: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: 8, borderWidth: StyleSheet.hairlineWidth, borderRadius: 16, padding: 10, marginBottom: 8 },
+  approvalTitle: { fontSize: 11.5, fontWeight: '800', color: '#9a3412' },
+  approvalDetail: { fontSize: 10.5, color: '#9a3412', marginTop: 2, lineHeight: 15 },
+  approvalBtn: { borderWidth: 1, borderRadius: 999, paddingHorizontal: 11, paddingVertical: 6 },
+  approvalBtnText: { fontSize: 11, fontWeight: '800' },
+
+  pickerCard: { borderWidth: StyleSheet.hairlineWidth, marginBottom: 8, overflow: 'hidden', borderRadius: 18 },
   pickerScroll: { maxHeight: 196, paddingHorizontal: 10, paddingTop: 4, paddingBottom: 4 },
   pickerGroup: { fontSize: 10, fontWeight: '700', letterSpacing: 0.3, paddingVertical: 6, paddingHorizontal: 4 },
   pickerRow: { flexDirection: 'row', alignItems: 'center', gap: 8, paddingVertical: 8, paddingHorizontal: 4 },
   pickerTitle: { fontSize: 12.5, fontWeight: '600', maxWidth: 150 },
   pickerMeta: { flex: 1, fontSize: 10.5, textAlign: 'right' },
   pickerEmpty: { fontSize: 11.5, paddingVertical: 12, paddingHorizontal: 4 },
-  approvalBar: {
+
+  suggestWrap: { marginBottom: 8, gap: 7, alignItems: 'flex-start' },
+  suggestChatChip: {
+    borderRadius: 16,
+    borderWidth: StyleSheet.hairlineWidth,
+    paddingHorizontal: 14,
+    paddingVertical: 10,
+    maxWidth: '100%',
+  },
+  suggestChatText: { fontSize: 13.5, lineHeight: 19 },
+
+  attChip: { flexDirection: 'row', alignItems: 'center', gap: 5, maxWidth: 220, paddingHorizontal: 10, paddingVertical: 6, borderRadius: 999, borderWidth: StyleSheet.hairlineWidth },
+  attName: { fontSize: 11.5, fontWeight: '600', maxWidth: 150 },
+
+  inputCard: {
+    borderRadius: 24,
+    borderWidth: StyleSheet.hairlineWidth,
+    paddingHorizontal: 10,
+    paddingTop: 8,
+    paddingBottom: 6,
+  },
+  input: { minHeight: 26, maxHeight: 110, fontSize: 15, lineHeight: 21, paddingVertical: 4, paddingHorizontal: 6, textAlignVertical: 'top' },
+  charCount: { fontSize: 9, textAlign: 'right', marginTop: 2, paddingRight: 4 },
+  inputToolbar: { flexDirection: 'row', alignItems: 'center', gap: 4, marginTop: 2 },
+  toolIconBtn: { width: 36, height: 36, borderRadius: 18, alignItems: 'center', justifyContent: 'center' },
+  modelPill: { flexDirection: 'row', alignItems: 'center', gap: 5, paddingHorizontal: 8, paddingVertical: 6, borderRadius: 999, maxWidth: 210 },
+  modelPillLogo: { width: 17, height: 17 },
+  modelPillText: { fontSize: 12.5, fontWeight: '600', maxWidth: 140 },
+  keyWarnDot: { width: 6, height: 6, borderRadius: 3, backgroundColor: '#f59e0b' },
+  sendBtn: { width: 34, height: 34, borderRadius: 17, alignItems: 'center', justifyContent: 'center' },
+
+  overlayRoot: { flex: 1, justifyContent: 'flex-end' },
+  scrim: { backgroundColor: 'rgba(10,12,16,0.42)' },
+  sheetCard: {
+    borderTopLeftRadius: 28,
+    borderTopRightRadius: 28,
+    overflow: 'hidden',
+  },
+  sheetScroll: { paddingHorizontal: 14, paddingTop: 10 },
+  sheetHead: { flexDirection: 'row', alignItems: 'center', gap: 4, paddingHorizontal: 2, paddingTop: 4, paddingBottom: 10, minHeight: 44 },
+  sheetHeadIcon: { width: 36, height: 36, borderRadius: 18, alignItems: 'center', justifyContent: 'center' },
+  sheetHeadBtn: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 7,
-    borderWidth: 1,
-    borderRadius: 12,
+    gap: 3,
     paddingHorizontal: 10,
-    paddingVertical: 8,
-    marginBottom: 8,
+    paddingVertical: 6,
+    borderRadius: 999,
+    borderWidth: StyleSheet.hairlineWidth,
+    marginRight: 2,
   },
-  approvalTitle: { fontSize: 11.5, fontWeight: '800', color: '#9a3412' },
-  approvalDetail: { fontSize: 10.5, color: '#9a3412', marginTop: 2, lineHeight: 15 },
-  approvalBtn: { borderWidth: 1, borderRadius: 999, paddingHorizontal: 11, paddingVertical: 6 },
-  approvalBtnText: { fontSize: 11, fontWeight: '800' },
-  usageTopRow: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 8, paddingHorizontal: 4, marginBottom: 5 },
-  contextText: { fontSize: 10.5, flexShrink: 1 },
-  thinkChip: { flexDirection: 'row', alignItems: 'center', gap: 3, paddingHorizontal: 8, paddingVertical: 4, borderRadius: 999 },
-  thinkText: { fontSize: 10, fontWeight: '700' },
-  usageRow: { flexDirection: 'row', alignItems: 'center', gap: 8, paddingHorizontal: 4, marginBottom: 7 },
-  usageTrack: { width: 56, height: 4, borderRadius: 2, overflow: 'hidden' },
-  usageFill: { height: 4, borderRadius: 2 },
-  usageText: { flex: 1, fontSize: 9.5 },
-  composerRow: { flexDirection: 'row', alignItems: 'flex-end', gap: 8 },
-  inputWrap: { flex: 1, flexDirection: 'row', alignItems: 'flex-end', gap: 4, paddingHorizontal: 8, paddingTop: 7, paddingBottom: 7, borderWidth: StyleSheet.hairlineWidth },
-  input: { flex: 1, minHeight: 34, maxHeight: 104, fontSize: 13.5, lineHeight: 19, paddingVertical: 6, paddingHorizontal: 2, textAlignVertical: 'top' },
-  charCount: { fontSize: 9, textAlign: 'right', marginTop: 2 },
-  sendBtn: { width: 42, height: 42, borderRadius: 21, alignItems: 'center', justifyContent: 'center' },
+  sheetHeadBtnText: { fontSize: 11.5, fontWeight: '700' },
+  sheetTitle: { fontSize: 17, fontWeight: '800', letterSpacing: -0.2 },
+  sheetSub: { fontSize: 11.5, color: '#8a94a3', marginTop: 2 },
+  sheetSubText: { fontSize: 11.5, lineHeight: 17, paddingHorizontal: 4, marginBottom: 10, marginTop: -2 },
 
-  sheetMask: { flex: 1, backgroundColor: 'rgba(15,23,42,0.42)', justifyContent: 'flex-end' },
-  sheet: { paddingHorizontal: 18, paddingTop: 16, marginHorizontal: 10, marginBottom: 4 },
-  sheetTitle: { fontSize: 16, fontWeight: '800' },
-  sheetSub: { fontSize: 11, lineHeight: 16, marginTop: 4, marginBottom: 10 },
-  historyHead: { flexDirection: 'row', alignItems: 'flex-start', gap: 10, marginBottom: 2 },
-  newThreadBtn: { flexDirection: 'row', alignItems: 'center', gap: 3, paddingHorizontal: 10, paddingVertical: 7, borderRadius: 999 },
-  newThreadText: { fontSize: 11.5, fontWeight: '700' },
-  wsRow: { flexDirection: 'row', alignItems: 'center', paddingVertical: 2 },
-  wsRowInner: { flexDirection: 'row', alignItems: 'center', gap: 10, paddingVertical: 8 },
-  wsName: { fontSize: 13.5, fontWeight: '700', maxWidth: 190 },
-  wsCount: { fontSize: 10.5, marginTop: 2 },
-  wsDelete: { width: 34, height: 34, alignItems: 'center', justifyContent: 'center' },
-  wsCreateRow: { flexDirection: 'row', alignItems: 'center', gap: 8, marginTop: 10, paddingTop: 12, borderTopWidth: StyleSheet.hairlineWidth },
-  wsInput: { flex: 1, height: 40, paddingHorizontal: 12, fontSize: 13 },
-  wsAddBtn: { width: 40, height: 40, borderRadius: 20, alignItems: 'center', justifyContent: 'center' },
-  gateHeader: { paddingHorizontal: 18, paddingBottom: 14 },
-  gateHeadTitle: { color: '#fff', fontSize: 20, fontWeight: '800' },
-  gateHeadSub: { color: 'rgba(255,255,255,0.72)', fontSize: 11.5, marginTop: 3 },
+  listCard: { borderRadius: 18, borderWidth: StyleSheet.hairlineWidth, overflow: 'hidden' },
+  listRow: { flexDirection: 'row', alignItems: 'center', gap: 12, paddingHorizontal: 14, paddingVertical: 14, minHeight: 50 },
+  listRowText: { flex: 1, fontSize: 14.5, fontWeight: '500' },
+  listRowValue: { fontSize: 12.5, maxWidth: 130 },
+  listDivider: { height: StyleSheet.hairlineWidth, marginLeft: 14 },
+
+  settingRow: { flexDirection: 'row', alignItems: 'center', paddingHorizontal: 14, paddingVertical: 15, minHeight: 52 },
+  settingLabel: { fontSize: 14.5, fontWeight: '500', flex: 1 },
+  settingValueWrap: { flexDirection: 'row', alignItems: 'center', gap: 4, maxWidth: '62%' },
+  settingValue: { fontSize: 13.5 },
+
+  optionRow: { flexDirection: 'row', alignItems: 'center', gap: 10, paddingHorizontal: 14, paddingVertical: 13, minHeight: 52 },
+  optionTitle: { fontSize: 14.5, fontWeight: '600' },
+  optionDesc: { fontSize: 11, marginTop: 2, lineHeight: 15 },
+
+  attachTiles: { flexDirection: 'row', gap: 10, marginBottom: 12, marginTop: 4 },
+  attachTile: {
+    flex: 1,
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 7,
+    height: 84,
+    borderRadius: 18,
+    borderWidth: StyleSheet.hairlineWidth,
+  },
+  attachTileText: { fontSize: 12.5, fontWeight: '600' },
+
+  modelIcon: { width: 30, height: 30, alignItems: 'center', justifyContent: 'center' },
+  modelLogo: { width: 26, height: 26 },
+  modelLogoFallback: { width: 30, height: 30, borderRadius: 10, alignItems: 'center', justifyContent: 'center' },
+  modelName: { fontSize: 14, fontWeight: '700' },
+  modelSub: { fontSize: 11, marginTop: 2 },
+  moreModelsRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 9,
+    marginTop: 10,
+    paddingHorizontal: 14,
+    paddingVertical: 13,
+    borderRadius: 18,
+    borderWidth: StyleSheet.hairlineWidth,
+  },
+  moreModelsText: { flex: 1, fontSize: 13, fontWeight: '500' },
+
+  wsRow: { flexDirection: 'row', alignItems: 'center', paddingRight: 4 },
+  wsRowMain: { flex: 1, flexDirection: 'row', alignItems: 'center', gap: 10, paddingHorizontal: 14, paddingVertical: 12 },
+  wsName: { fontSize: 14, fontWeight: '700', maxWidth: 170 },
+  wsCount: { fontSize: 10.5, marginLeft: 'auto' },
+  wsDelete: { width: 36, height: 36, alignItems: 'center', justifyContent: 'center' },
+  createRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+    marginTop: 10,
+    padding: 8,
+    borderRadius: 18,
+    borderWidth: StyleSheet.hairlineWidth,
+  },
+  wsInput: { flex: 1, height: 40, paddingHorizontal: 12, fontSize: 13.5, borderRadius: 12 },
+  wsAddBtn: { width: 38, height: 38, borderRadius: 19, alignItems: 'center', justifyContent: 'center' },
+
+  drawerCard: {
+    position: 'absolute',
+    left: 0,
+    top: 0,
+    bottom: 0,
+    borderTopRightRadius: 26,
+    borderBottomRightRadius: 26,
+    overflow: 'hidden',
+  },
+  drawerInner: { flex: 1, paddingHorizontal: 14 },
+  drawerWs: { flexDirection: 'row', alignItems: 'center', gap: 8, paddingHorizontal: 4, paddingVertical: 6, alignSelf: 'flex-start' },
+  drawerWsIcon: { width: 26, height: 26, alignItems: 'center', justifyContent: 'center' },
+  drawerWsDot: { position: 'absolute', right: 0, top: 6, width: 6, height: 6, borderRadius: 3, backgroundColor: '#22c55e' },
+  drawerWsName: { fontSize: 19, fontWeight: '800', letterSpacing: -0.2, maxWidth: 200 },
+  newTaskBtn: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 6,
+    height: 44,
+    borderRadius: 22,
+    borderWidth: StyleSheet.hairlineWidth,
+    marginTop: 10,
+    marginBottom: 6,
+  },
+  newTaskText: { fontSize: 14.5, fontWeight: '700' },
+  drawerScroll: { flex: 1, marginTop: 6 },
+  drawerSectionRow: { flexDirection: 'row', alignItems: 'center', gap: 3, paddingHorizontal: 4, paddingTop: 8, paddingBottom: 6 },
+  drawerSection: { fontSize: 11.5, fontWeight: '600', letterSpacing: 0.2 },
+  drawerGroupRow: { flexDirection: 'row', alignItems: 'center', gap: 8, paddingHorizontal: 8, paddingVertical: 10, borderRadius: 12 },
+  drawerGroupText: { flex: 1, fontSize: 14.5, fontWeight: '700' },
+  drawerGroupCount: { fontSize: 10.5 },
+  drawerTaskRow: { flexDirection: 'row', alignItems: 'center', borderRadius: 12, paddingLeft: 14, marginVertical: 1 },
+  drawerTaskMain: { flex: 1, paddingVertical: 11 },
+  drawerTaskText: { fontSize: 13.5, fontWeight: '500' },
+  drawerTaskTextActive: { fontWeight: '700' },
+  drawerTaskDel: { width: 34, height: 34, alignItems: 'center', justifyContent: 'center' },
+  drawerMoreRow: { paddingHorizontal: 14, paddingVertical: 8 },
+  drawerMoreText: { fontSize: 11.5, fontWeight: '600' },
+  drawerRecentWs: { fontSize: 10.5, marginTop: 2 },
+  drawerToolsCard: { borderRadius: 16, paddingVertical: 2 },
+  drawerToolRow: { flexDirection: 'row', alignItems: 'center', gap: 10, paddingHorizontal: 10, paddingVertical: 9 },
+  drawerToolIcon: { width: 34, height: 34, borderRadius: 10, alignItems: 'center', justifyContent: 'center' },
+  drawerToolTitle: { fontSize: 13.5, fontWeight: '600' },
+  drawerToolSub: { fontSize: 10.5, marginTop: 2 },
+  drawerToolDivider: { height: StyleSheet.hairlineWidth, marginLeft: 54 },
+
+  gateHeader: { paddingHorizontal: 18, paddingBottom: 10 },
+  gateHeadTitle: { fontSize: 20, fontWeight: '800' },
+  gateHeadSub: { fontSize: 11.5, marginTop: 3 },
   gateBody: { flex: 1, justifyContent: 'center', paddingHorizontal: 20, paddingBottom: 80 },
   gateBox: { alignItems: 'center', gap: 10 },
   gateText: { fontSize: 12.5 },
@@ -1896,68 +2554,4 @@ const styles = StyleSheet.create({
   gateBtn: { flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 6, height: 46, borderRadius: 23, marginTop: 4 },
   gateBtnText: { color: '#fff', fontSize: 13.5, fontWeight: '800' },
   gateHint: { fontSize: 10.5, textAlign: 'center', lineHeight: 15 },
-
-  headBtn: { width: 38, height: 38, borderRadius: 19, alignItems: 'center', justifyContent: 'center' },
-  headCenter: { flex: 1, alignItems: 'center', paddingHorizontal: 4 },
-  headTitle: { color: '#ffffff', fontSize: 16.5, fontWeight: '800' },
-  headSub: { color: 'rgba(255,255,255,0.72)', fontSize: 10.5, marginTop: 2 },
-
-  pillRow: { gap: 7, paddingHorizontal: 2, paddingVertical: 2 },
-  pill: { flexDirection: 'row', alignItems: 'center', gap: 4, paddingHorizontal: 10, paddingVertical: 6, borderRadius: 999 },
-  pillText: { fontSize: 11, fontWeight: '700' },
-  composerFoot: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginTop: 8, paddingHorizontal: 2 },
-  modelChip: { flexDirection: 'row', alignItems: 'center', gap: 4, paddingHorizontal: 10, paddingVertical: 6, borderRadius: 999, maxWidth: '72%' },
-  modelChipText: { fontSize: 11, fontWeight: '600' },
-  footMeta: { fontSize: 10.5 },
-
-  drawerMask: { flex: 1, backgroundColor: 'rgba(15,23,42,0.45)', flexDirection: 'row' },
-  drawer: { width: '78%', maxWidth: 330, borderTopRightRadius: 24, borderBottomRightRadius: 24, paddingHorizontal: 16, paddingBottom: 16 },
-  drawerBrand: { flexDirection: 'row', alignItems: 'center', gap: 11, marginBottom: 16 },
-  drawerLogo: { width: 42, height: 42, borderRadius: 14, alignItems: 'center', justifyContent: 'center' },
-  drawerName: { fontSize: 18, fontWeight: '800' },
-  drawerStatus: { flexDirection: 'row', alignItems: 'center', gap: 5, marginTop: 3 },
-  statusDot: { width: 7, height: 7, borderRadius: 4 },
-  statusText: { fontSize: 11 },
-  statsRow: { flexDirection: 'row', borderRadius: 16, paddingVertical: 12, marginBottom: 16 },
-  statItem: { flex: 1, alignItems: 'center', gap: 3 },
-  statNum: { fontSize: 14, fontWeight: '800' },
-  statLabel: { fontSize: 10.5 },
-  drawerSection: { fontSize: 11, fontWeight: '700', letterSpacing: 0.4, marginBottom: 6, marginLeft: 4 },
-  drawerItem: { flexDirection: 'row', alignItems: 'center', gap: 12, paddingHorizontal: 12, paddingVertical: 12, borderRadius: 14, marginBottom: 4 },
-  drawerItemText: { fontSize: 13.5, fontWeight: '700' },
-  drawerFoot: { flexDirection: 'row', borderTopWidth: StyleSheet.hairlineWidth, paddingTop: 12, gap: 8 },
-  drawerFootBtn: { flex: 1, alignItems: 'center', gap: 4, paddingVertical: 6 },
-  drawerFootText: { fontSize: 10.5 },
-
-  sheetTitleNew: { fontSize: 16, fontWeight: '800', marginBottom: 4 },
-  sheetSubNew: { fontSize: 11, lineHeight: 16, marginBottom: 10 },
-  sheetOpt: { flexDirection: 'row', alignItems: 'center', gap: 10, paddingHorizontal: 12, paddingVertical: 11, borderRadius: 14, borderWidth: 1, marginBottom: 7 },
-  sheetOptTitle: { fontSize: 13, fontWeight: '700' },
-  sheetOptDesc: { fontSize: 10.5, marginTop: 2, lineHeight: 15 },
-  sheetOptCheck: { width: 20, alignItems: 'center' },
-  sheetActions: { flexDirection: 'row', gap: 8, marginTop: 8 },
-  sheetActionBtn: { flex: 1, height: 42, borderRadius: 21, alignItems: 'center', justifyContent: 'center', flexDirection: 'row', gap: 5 },
-  sheetActionText: { fontSize: 12, fontWeight: '700' },
-  headAvatar: { width: 34, height: 34, borderRadius: 12, alignItems: 'center', justifyContent: 'center' },
-  headStatusRow: { flexDirection: 'row', alignItems: 'center', gap: 5, marginTop: 2 },
-  headDot: { width: 6, height: 6, borderRadius: 3 },
-  heroClean: { alignItems: 'center', paddingTop: 36, paddingHorizontal: 6 },
-  heroIconBig: { width: 56, height: 56, borderRadius: 20, alignItems: 'center', justifyContent: 'center' },
-  heroTitleClean: { fontSize: 21, fontWeight: '800', marginTop: 16, textAlign: 'center' },
-  heroDescClean: { fontSize: 12.5, lineHeight: 20, marginTop: 8, textAlign: 'center', maxWidth: 320 },
-  heroMetaPill: { flexDirection: 'row', alignItems: 'center', gap: 5, paddingHorizontal: 12, paddingVertical: 6, borderRadius: 999, marginTop: 14, maxWidth: '100%' },
-  heroConfigBtn: { flexDirection: 'row', alignItems: 'center', gap: 6, paddingHorizontal: 16, paddingVertical: 10, borderRadius: 999, marginTop: 16 },
-  heroConfigText: { color: '#fff', fontSize: 12.5, fontWeight: '700' },
-  approvalCard: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: 8, borderWidth: StyleSheet.hairlineWidth, borderRadius: 16, padding: 10 },
-  stepsLine: { flexDirection: 'row', alignItems: 'center', gap: 7, paddingHorizontal: 10, paddingVertical: 8, borderRadius: 12 },
-  stepsLineText: { flex: 1, fontSize: 11.5, fontWeight: '700' },
-  plusBtn: { width: 34, height: 34, borderRadius: 17, alignItems: 'center', justifyContent: 'center', marginBottom: 1 },
-  attChip: { flexDirection: 'row', alignItems: 'center', gap: 5, maxWidth: 220, paddingHorizontal: 10, paddingVertical: 6, borderRadius: 999, borderWidth: StyleSheet.hairlineWidth },
-  attName: { fontSize: 11.5, fontWeight: '600', maxWidth: 150 },
-  userAtts: { gap: 5, marginBottom: 6 },
-  userAttChip: { flexDirection: 'row', alignItems: 'center', gap: 4, paddingHorizontal: 8, paddingVertical: 4, borderRadius: 999, borderWidth: StyleSheet.hairlineWidth, alignSelf: 'flex-start' },
-  changePath: { flex: 1, fontSize: 11, fontWeight: '700' },
-  changeListBox: { borderWidth: StyleSheet.hairlineWidth, borderRadius: 14, overflow: 'hidden' },
-  changeCard: { flexDirection: 'row', alignItems: 'center', gap: 9, paddingHorizontal: 12, paddingVertical: 11, borderBottomWidth: StyleSheet.hairlineWidth },
-  changeAction: { paddingHorizontal: 7, paddingVertical: 3, borderRadius: 7 },
 });

@@ -12,6 +12,8 @@ export type ModelConfig = {
   provider: string;
   baseUrl: string;
   apiKey: string;
+  /** 各服务商分别保存的 API Key（切换模型/服务商时不丢已填的 Key） */
+  providerKeys?: Record<string, string>;
   model: string;
   temperature: number;
   maxTokens: number;

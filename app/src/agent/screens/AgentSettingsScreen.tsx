@@ -2,7 +2,7 @@ import { Ionicons } from '@expo/vector-icons';
 import { useNavigation } from '@react-navigation/native';
 import { NativeStackNavigationProp } from '@react-navigation/native-stack';
 import React, { useEffect, useRef, useState } from 'react';
-import { Alert, Platform, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
+import { Alert, Image, Platform, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { Btn, Field, Press, TopBar, useToast } from '../../shared/components/ui';
@@ -13,6 +13,7 @@ import { DEFAULT_MODEL_CONFIG, DEFAULT_SYSTEM_PROMPT, ModelConfig, PROVIDERS, To
 import { defaultToolRule } from '../approval';
 import { fetchRemoteModels, RemoteModel, resolveModelCapabilities, testModelConnection } from '../model';
 import { useModelConfig } from '../store';
+import { logoForModel } from '../modelCatalog';
 import { openAppBatterySettings, openBatteryOptimizationSettings } from '../keepalive';
 
 type Nav = NativeStackNavigationProp<RootStackParamList>;
@@ -120,10 +121,15 @@ export function AgentSettingsScreen() {
     }
     setSaving(true);
     try {
+      const apiKey = draft.apiKey.trim();
+      const providerKeys = { ...(draft.providerKeys || {}) };
+      if (apiKey) providerKeys[draft.provider] = apiKey;
+      else delete providerKeys[draft.provider];
       await saveConfig({
         ...draft,
         baseUrl: draft.baseUrl.trim(),
-        apiKey: draft.apiKey.trim(),
+        apiKey,
+        providerKeys,
         model: draft.model.trim(),
         systemPrompt: draft.systemPrompt.trim() || DEFAULT_SYSTEM_PROMPT,
       });
@@ -305,16 +311,26 @@ export function AgentSettingsScreen() {
               return (
                 <Press
                   key={provider.key}
-                  onPress={() =>
+                  onPress={() => {
+                    const keys = { ...(draft.providerKeys || {}) };
+                    if (draft.apiKey.trim()) keys[draft.provider] = draft.apiKey.trim();
+                    const nextKey = provider.key === draft.provider ? draft.apiKey : keys[provider.key] || '';
                     patch({
                       provider: provider.key,
                       baseUrl: provider.baseUrl || draft.baseUrl,
                       model: provider.model || draft.model,
-                    })
-                  }
+                      apiKey: nextKey,
+                      providerKeys: keys,
+                    });
+                  }}
                   style={[styles.providerChip, { backgroundColor: active ? t.accent : t.sunken }]}
                   hitSlop={4}
                 >
+                  {logoForModel(provider.key, provider.model) ? (
+                    <View style={styles.providerLogoWrap}>
+                      <Image source={logoForModel(provider.key, provider.model)!} style={styles.providerLogo} resizeMode="contain" />
+                    </View>
+                  ) : null}
                   <Text style={[styles.providerText, { color: active ? colors.white : t.body }]}>{provider.label}</Text>
                 </Press>
               );
@@ -589,7 +605,9 @@ const styles = StyleSheet.create({
   cardHint: { fontSize: 10.5 },
   desc: { fontSize: 12, lineHeight: 19 },
   providerWrap: { flexDirection: 'row', flexWrap: 'wrap', gap: 8 },
-  providerChip: { paddingHorizontal: 12, paddingVertical: 8, borderRadius: 999 },
+  providerChip: { flexDirection: 'row', alignItems: 'center', gap: 5, paddingHorizontal: 10, paddingVertical: 6, borderRadius: 999 },
+  providerLogoWrap: { width: 19, height: 19, borderRadius: 6, backgroundColor: '#ffffff', alignItems: 'center', justifyContent: 'center' },
+  providerLogo: { width: 15, height: 15 },
   providerText: { fontSize: 12, fontWeight: '700' },
   stepperGroup: { marginTop: 4, marginBottom: 4 },
   stepperRow: { flexDirection: 'row', alignItems: 'center', paddingVertical: 9, gap: 10 },

@@ -649,3 +649,13 @@ git -c http.proxy=http://127.0.0.1:7897 -c http.sslBackend=openssl push origin H
 - APP：`LevelBadge`（`app/assets/levels/badge_lv*.png` 84x42）接入 `UserBadges` 与「我的」昵称行；`LevelScreen` 等级中心（当前等级/门槛/每日任务/转正答题/绑定邮箱/最近经验/规则）；入口「我的 → 等级中心」，导航 `Level`；后台用户列表与详情新增等级/经验列。
 - 后台：新增「用户等级」页 `/admin/levels`（`LevelController`，路由 `levels` / `levels.recalc`，视图 `admin/levels/index.blade.php`，左侧菜单「源码管理」组下）；展示注册/转正/累计经验/今日经验/等级分布、用户等级列表（可搜关键词/按等级/转正状态筛选）、最近 50 条经验流水，并支持「按真实经验重算等级」（只修正 `users.level`）。权限沿用 `users` 权限组。
 - 说明：B 站绑手机/密保/实名一次性任务在 Echox 无对应功能未做；UP 主获币经验按实时入账（B 站为次月结算）；其余门槛与每日任务数值一致。
+
+## Agent 页面改版（2026-12-28，对齐 WorkBuddy 手机版）
+
+- `app/src/agent/screens/AgentScreen.tsx` 重构为三块：顶栏（左侧抽屉圆钮 / 标题 + 工作区副标题 / 新建 / 更多）、消息区（用户灰气泡 + 助手纯文本、思考折叠、步骤折叠行、产物文件 chip、复制/重试/分享操作行与 token 用量）、输入卡片（输入区 + 工具栏：运行设置、模型 pill、加号、发送/停止）。建议问题 chip 固定在输入框上方（最多 3 条）。
+- 过渡动画：`SheetModal` 弹簧滑入滑出 + 遮罩淡入 + 内容切换 `FadeIn`；`DrawerModal` 弹簧左侧滑入；加号按钮在附件面板展开时旋转 45°；遮罩按压缩放沿用共享 `Press`。键盘统一走 `useKeyboardHeight()`，根容器 `paddingBottom: keyboardHeight`。
+- 底部弹层：附件面板（拍照 / 照片视频 / 添加文件 + 技能插件 / 工作空间 / 本地终端 / SSH）、任务运行设置（工作空间 / 模型 / 权限模式）、选择模型（跨服务商内置模型清单 + 右上齿轮）、模型配置（思考强度 / 上下文窗口 / 终端 / 完整设置）、权限模式、思考强度、上下文窗口（含压缩 / 清空）、终端、工作空间、对话记录。
+- 模型厂商 logo：`app/assets/models/*.png`（128px 透明底，23 个：deepseek/qwen/kimi/zhipu/openai/gemini/claude/anthropic/groq/ollama/openrouter/siliconflow/minimax/xai/doubao/hunyuan/baichuan/stepfun/mistral/meta/baidu/cohere/perplexity，由 `@lobehub/icons-static-svg` 与各厂官方素材按品牌色栅格化）；`app/src/agent/modelCatalog.ts` 导出 `logoForModel(provider, model)`（自定义模型按关键字匹配 Claude/Grok/Llama 等）与 `MODEL_PRESETS`。
+- 跨服务商切换：`ModelConfig.providerKeys` 按服务商分别保存 API Key；选择模型面板里未配置 Key 的服务商显示橙色「未配置 Key」，切换后输入栏模型 pill 显示该厂 logo + 未配置提示点；`AgentSettingsScreen` 预设 chip 带 logo，切换服务商带出已存 Key，保存时同步 `providerKeys`。
+- 左侧抽屉重排：工作区选择 / 新建任务 / 置顶（当前工作区文件夹 + 会话，仅当前会话显示删除）/ 最近（其他工作区会话）/ 分组（工作空间）/ 工具与设置（技能插件、本地终端、SSH 终端、Agent 设置），移除原底部图标栏。
+- 实测：`npx tsc --noEmit` 通过；用 CDP（390×844）临时 web 预览走查聊天、抽屉滑入中间帧、附件面板、任务设置、选择模型（滚动 + 切换 gpt-4o-mini 后 `providerKeys.deepseek` 保留）、模型配置、思考强度、权限模式、工作空间、新建对话；验证后已恢复 Web 占位门并重建上传 `backend/web.html`。
