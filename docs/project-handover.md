@@ -775,3 +775,14 @@ git -c http.proxy=http://127.0.0.1:7897 -c http.sslBackend=openssl push origin H
 ### 验证与部署
 - `npx tsc --noEmit` 0 错；web 重建 11.0MB / gz 4.6MB 并上传；后端 6 个 PHP 文件 + 后台 3 个文件已上传生产并 `view:clear`；生产 nginx 禁 `/uploads/sources/` 已生效（403），`/api/files/source` 无签名 403。
 - 待办：APP 改动（A2 悬浮窗/贴耳熄屏/切语音、A3 Tab、铃铛 label）会触发 CI 构建 APK；系统悬浮窗/距离感应要在安卓真机验证。
+
+## 首页顶部切换条 / 左右滑动 / 默认社区 / Pro 底栏修复（2026-12-29 晚 4）
+- **默认页**：`HomeScreen` 初始 `shell='community'`、`content='community'`，启动即社区（此前为源码）。
+- **两层状态**：`shell`（外壳：头部标题 + 底部栏 + 调 `setHomeMode` 隐藏外层 Tab）与 `content`（内容区：源码 / 社区），互不绑定。
+  - 顶部 Tab（新组件 `app/src/shared/components/HomeModeTabs.tsx`，标签「源码社区 | 社区」，蓝色下划线样式）只改 `content`，外壳底栏不变：社区外壳看源码内容时底部仍是 ForumTabBar（首页/节点/+/消息/我的）；源码外壳看社区内容时底部仍是源码底栏（主页/工具/发布/Agent/我的）。
+  - 新组件放在两处：源码内容 `HomeScreen` 的 `topBar` 搜索框上方；社区内容 `ForumHomeTab` 的 ScrollView 顶部（`topTabs` prop，经 `CommunityScreen` 透传），位于搜索框/横幅上方。
+  - 点 Logo（`品牌区 Press`，无障碍标签「切换完整页面」）仍切换整套页面：`shell` 与 `content` 一起切到目标默认（社区 ↔ 源码）。
+  - 左右滑动：`layerWrap` 挂 `PanResponder`（`onMoveShouldSetPanResponder` 横向 dx>28 且 >1.6|dy|，松手 dx>56 向右=`content='source'`，dx<-56 向左=`content='community'`）；`layerWrap` 加 `touchAction:'pan-y'` 防止浏览器接管横向手势（Web 测试需要触摸模拟；桌面鼠标拖拽不触发，点 Tab 用）。社区内容右滑→源码内容、源码内容左滑→社区内容；外壳与底栏不变。
+- **CommunityScreen** 改为受控：`tab / onTabChange / showBar / topTabs` props；`HomeScreen` 持有 `communityTab`，并在 `shell==='community'` 时自己渲染 `ForumTabBar`（底栏点击 首页/节点/消息/我的会切回社区内容对应 Tab）。
+- **Pro 胶囊修复**（`.cache/call-shots/home5-pro.png`）：`ForumTabBar` pro 分支 `pill` 加 `overflow:'hidden'`、圆角 32、padding 4；`itemInner` 圆角 26、paddingVertical 8；active 背景不再撑出方形；搜索圆钮 58。
+- **实测 CDP**（`.cache/cdp-home1.mjs` / `cdp-home2.mjs`，390×844）：默认社区带 Tab/社区底栏；点 Tab 切源码内容（搜索源码/公告/快捷入口/源码广场，底栏仍 首页/节点/+/消息/我的）；触摸右滑→源码内容、左滑→社区内容；点 Logo→完整源码页（头部 Echox 源码社区 + 源码底栏）；源码外壳点「社区」→社区内容 + 源码底栏；pro 皮肤底栏胶囊正常；无 console 错误。截图 `home1-default / home2-tab-source / home3-source-shell / home4-source-shell-community / home5-pro / home6-swipe-right / home7-swipe-left / home8-logo-source`。

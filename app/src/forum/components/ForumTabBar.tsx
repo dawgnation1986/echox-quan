@@ -120,10 +120,9 @@ export function ForumTabBar({ active, onChange, onSearch, onCompose, unread = 0,
                 <View
                   style={[
                     styles.itemInner,
-                    {
-                      backgroundColor: focused ? (soft ? t.sunken : '#f1f2f4') : 'transparent',
-                      borderRadius: 22,
-                    },
+                    focused
+                      ? { backgroundColor: soft ? t.sunken : '#f1f2f4' }
+                      : null,
                   ]}
                 >
                   <View style={styles.iconWrap}>
@@ -180,15 +179,17 @@ const styles = StyleSheet.create({
   pill: {
     flex: 1,
     flexDirection: 'row',
-    alignItems: 'stretch',
-    borderRadius: 30,
+    alignItems: 'center',
+    borderRadius: 32,
     padding: 4,
+    overflow: 'hidden',
   },
-  item: { flex: 1 },
+  item: { flex: 1, alignItems: 'stretch' },
   itemInner: {
     alignItems: 'center',
     justifyContent: 'center',
-    paddingVertical: 7,
+    paddingVertical: 8,
+    borderRadius: 26,
     gap: 2,
   },
   iconWrap: { width: 24, height: 24, alignItems: 'center', justifyContent: 'center' },
@@ -204,9 +205,9 @@ const styles = StyleSheet.create({
   label: { fontSize: 10.5, fontWeight: '600' },
   labelActive: { fontWeight: '700' },
   searchBtn: {
-    width: 54,
-    height: 54,
-    borderRadius: 27,
+    width: 58,
+    height: 58,
+    borderRadius: 29,
     alignItems: 'center',
     justifyContent: 'center',
   },

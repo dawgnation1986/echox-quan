@@ -40,9 +40,12 @@ const BANNER_CACHE_KEY = 'forum:banners';
 export function ForumHomeTab({
   active,
   onOpenTab,
+  topTabs,
 }: {
   active: boolean;
   onOpenTab?: (key: ForumTabTarget) => void;
+  /** 搜索框上方的「源码社区 | 社区」切换条（由外层首页传入） */
+  topTabs?: React.ReactNode;
 }) {
   const navigation = useNavigation<Nav>();
   const insets = useSafeAreaInsets();
@@ -237,6 +240,7 @@ export function ForumHomeTab({
           <RefreshControl refreshing={refreshing} onRefresh={onRefresh} tintColor={t.faint} />
         }
       >
+        {topTabs}
         {skin === 'source' ? (
           <Press onPress={() => navigation.navigate('ForumSearch')} hitSlop={4}>
             <View

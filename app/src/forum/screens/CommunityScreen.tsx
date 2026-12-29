@@ -20,12 +20,30 @@ type Nav = NativeStackNavigationProp<RootStackParamList>;
  * 结构按 V2Fun 分：首页 / 节点 / 消息 / 我的；
  * 底栏默认沿用源码社区同款（skin = source），在设置里可切 Pro（悬浮胶囊）；进入论坛时外层底部 Tab 会隐藏。
  */
-export function CommunityScreen({ active = true }: { active?: boolean }) {
+export function CommunityScreen({
+  active = true,
+  tab,
+  onTabChange,
+  showBar = true,
+  topTabs,
+}: {
+  active?: boolean;
+  /** 受控的底部 Tab（首页 / 节点 / 消息 / 我的）；不传时组件内部自己管 */
+  tab?: ForumTabKey;
+  onTabChange?: (key: ForumTabKey) => void;
+  showBar?: boolean;
+  topTabs?: React.ReactNode;
+}) {
   const navigation = useNavigation<Nav>();
   const { t } = useTheme();
   const { user, refresh } = useAuth();
   const [skin] = useForumSkin();
-  const [tab, setTab] = useState<ForumTabKey>('home');
+  const [innerTab, setInnerTab] = useState<ForumTabKey>('home');
+  const currentTab = tab ?? innerTab;
+  const setTab = (key: ForumTabKey) => {
+    setInnerTab(key);
+    onTabChange?.(key);
+  };
   const userId = user?.id;
 
   // 切到论坛时刷新一次账户数据（余额、回生点、关注/粉丝）
@@ -38,30 +56,33 @@ export function CommunityScreen({ active = true }: { active?: boolean }) {
   useEffect(() => {
     if (!active) return undefined;
     const sub = BackHandler.addEventListener('hardwareBackPress', () => {
-      if (tab !== 'home') {
+      if (currentTab !== 'home') {
         setTab('home');
         return true;
       }
       return false;
     });
     return () => sub.remove();
-  }, [active, tab]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [active, currentTab]);
 
   return (
     <View style={{ flex: 1, backgroundColor: t.bg }}>
-      {tab === 'home' ? <ForumHomeTab active={active} onOpenTab={setTab} /> : null}
-      {tab === 'nodes' ? <ForumNodesTab active={active} /> : null}
-      {tab === 'messages' ? <ForumMessagesTab active={active} /> : null}
-      {tab === 'mine' ? <ForumMineTab /> : null}
+      {currentTab === 'home' ? <ForumHomeTab active={active} onOpenTab={setTab} topTabs={topTabs} /> : null}
+      {currentTab === 'nodes' ? <ForumNodesTab active={active} /> : null}
+      {currentTab === 'messages' ? <ForumMessagesTab active={active} /> : null}
+      {currentTab === 'mine' ? <ForumMineTab /> : null}
 
-      <ForumTabBar
-        skin={skin}
-        active={tab}
-        onChange={setTab}
-        onSearch={() => navigation.navigate('ForumSearch')}
-        onCompose={() => navigation.navigate('ForumCompose')}
-        unread={user?.unread ?? 0}
-      />
+      {showBar ? (
+        <ForumTabBar
+          skin={skin}
+          active={currentTab}
+          onChange={setTab}
+          onSearch={() => navigation.navigate('ForumSearch')}
+          onCompose={() => navigation.navigate('ForumCompose')}
+          unread={user?.unread ?? 0}
+        />
+      ) : null}
     </View>
   );
 }

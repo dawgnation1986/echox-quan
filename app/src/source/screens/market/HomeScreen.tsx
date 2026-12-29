@@ -9,6 +9,7 @@ import {
   Modal,
   NativeScrollEvent,
   NativeSyntheticEvent,
+  PanResponder,
   RefreshControl,
   ScrollView,
   StyleSheet,
@@ -28,6 +29,9 @@ import { useTheme } from '../../../shared/theme/theme-mode';
 import { Avatar, Backdrop, Btn, Empty, FadeIn, Loader, Press, Skeleton, SourceCard, useToast } from '../../../shared/components/ui';
 import { formatCount, greeting } from '../../../shared/lib/utils';
 import { CommunityScreen } from '../../../forum/screens/CommunityScreen';
+import { ForumTabBar, ForumTabKey } from '../../../forum/components/ForumTabBar';
+import { useForumSkin } from '../../../shared/lib/forum-skin';
+import { HomeModeTabs, type HomeContentMode } from '../../../shared/components/HomeModeTabs';
 import { setHomeMode } from '../../../shared/lib/home-mode';
 
 type Nav = NativeStackNavigationProp<RootStackParamList>;
@@ -107,27 +111,68 @@ export function HomeScreen() {
   const loadingRef = useRef(false);
   const requestSeq = useRef(0);
 
-  const [mode, setMode] = useState<'source' | 'community'>('source');
-  const modeAnim = useRef(new Animated.Value(0)).current;
+  // shell = 外壳（头部标题、底部栏）；content = 内容区（源码 / 社区）
+  // 点顶部 Tab 或左右滑动只切内容；点 Logo 切整套完整页面（源码社区 ↔ 社区）
+  const [shell, setShell] = useState<'source' | 'community'>('community');
+  const [content, setContent] = useState<HomeContentMode>('community');
+  const [communityTab, setCommunityTab] = useState<ForumTabKey>('home');
+  const [skin] = useForumSkin();
+  const shellAnim = useRef(new Animated.Value(1)).current;
+  const contentAnim = useRef(new Animated.Value(1)).current;
+  const contentRef = useRef<HomeContentMode>('community');
+
+  useEffect(() => {
+    setHomeMode(shell);
+  }, [shell]);
+
+  const changeContent = useCallback(
+    (next: HomeContentMode) => {
+      if (contentRef.current === next) return;
+      contentRef.current = next;
+      setContent(next);
+      if (next === 'community') {
+        // 切到社区内容时把源码的回到顶部收起来，避免它浮在论坛内容上
+        topShown.current = false;
+        setShowTop(false);
+        topAnim.stopAnimation();
+        topAnim.setValue(0);
+      }
+      Animated.timing(contentAnim, {
+        toValue: next === 'community' ? 1 : 0,
+        duration: 300,
+        easing: Easing.out(Easing.cubic),
+        useNativeDriver: true,
+      }).start();
+    },
+    [contentAnim, topAnim],
+  );
+  const changeContentRef = useRef(changeContent);
+  changeContentRef.current = changeContent;
 
   const switchMode = () => {
-    const next = mode === 'source' ? 'community' : 'source';
-    setMode(next);
-    setHomeMode(next);
-    if (next === 'community') {
-      // 切到社区时把源码首页的回到顶部收起来，避免它浮在论坛首页上
-      topShown.current = false;
-      setShowTop(false);
-      topAnim.stopAnimation();
-      topAnim.setValue(0);
-    }
-    Animated.timing(modeAnim, {
-      toValue: next === 'community' ? 1 : 0,
-      duration: 340,
+    const nextShell = shell === 'source' ? 'community' : 'source';
+    setShell(nextShell);
+    setCommunityTab('home');
+    Animated.timing(shellAnim, {
+      toValue: nextShell === 'community' ? 1 : 0,
+      duration: 280,
       easing: Easing.out(Easing.cubic),
       useNativeDriver: true,
     }).start();
+    changeContent(nextShell);
   };
+
+  // 左右滑动内容区直接切换：从社区向右滑回「源码社区」，从源码向左滑到「社区」
+  const panResponder = useRef(
+    PanResponder.create({
+      onMoveShouldSetPanResponder: (_evt, g) =>
+        Math.abs(g.dx) > 28 && Math.abs(g.dx) > Math.abs(g.dy) * 1.6,
+      onPanResponderRelease: (_evt, g) => {
+        if (g.dx > 56) changeContentRef.current('source');
+        else if (g.dx < -56) changeContentRef.current('community');
+      },
+    }),
+  ).current;
 
   const loadHead = useCallback(async () => {
     try {
@@ -338,21 +383,21 @@ export function HomeScreen() {
   };
 
   const hasStats = overview.sources > 0 || overview.users > 0;
-  const sourceOpacity = modeAnim.interpolate({ inputRange: [0, 0.6, 1], outputRange: [1, 1, 0] });
-  const sourceShift = modeAnim.interpolate({
+  const sourceOpacity = contentAnim.interpolate({ inputRange: [0, 0.6, 1], outputRange: [1, 1, 0] });
+  const sourceShift = contentAnim.interpolate({
     inputRange: [0, 1],
     outputRange: [0, -Math.min(36, width * 0.1)],
   });
-  const communityOpacity = modeAnim.interpolate({ inputRange: [0, 0.4, 1], outputRange: [0, 0, 1] });
-  const communityShift = modeAnim.interpolate({
+  const communityOpacity = contentAnim.interpolate({ inputRange: [0, 0.4, 1], outputRange: [0, 0, 1] });
+  const communityShift = contentAnim.interpolate({
     inputRange: [0, 1],
     outputRange: [Math.min(42, width * 0.12), 0],
   });
-  const sourceTitleOpacity = modeAnim.interpolate({
+  const sourceTitleOpacity = shellAnim.interpolate({
     inputRange: [0, 0.35, 0.65, 1],
     outputRange: [1, 1, 0, 0],
   });
-  const communityTitleOpacity = modeAnim.interpolate({
+  const communityTitleOpacity = shellAnim.interpolate({
     inputRange: [0, 0.35, 0.65, 1],
     outputRange: [0, 0, 1, 1],
   });
@@ -362,7 +407,7 @@ export function HomeScreen() {
       <Backdrop />
       <View style={[styles.headerBar, { paddingTop: insets.top + 10, backgroundColor: t.bg }]}>
         <View style={styles.header}>
-          <Press onPress={switchMode} style={styles.brandPress} hitSlop={6}>
+          <Press onPress={switchMode} style={styles.brandPress} hitSlop={6} accessibilityLabel="切换完整页面">
             <View
               style={[
                 styles.logo,
@@ -434,9 +479,9 @@ export function HomeScreen() {
         </View>
       </View>
 
-      <View style={styles.layerWrap}>
+      <View style={[styles.layerWrap, { touchAction: 'pan-y' } as any]} {...panResponder.panHandlers}>
         <Animated.View
-          pointerEvents={mode === 'source' ? 'auto' : 'none'}
+          pointerEvents={content === 'source' ? 'auto' : 'none'}
           style={[
             StyleSheet.absoluteFill,
             styles.pageLayer,
@@ -448,6 +493,8 @@ export function HomeScreen() {
           ]}
         >
           <View style={[styles.topBar, { backgroundColor: t.bg, borderBottomColor: t.line }]}>
+            {/* 顶部切换：源码社区 | 社区（只切内容区，底部栏不变） */}
+            <HomeModeTabs value="source" onChange={changeContent} />
             {/* 搜索 */}
         <View
           style={[
@@ -664,7 +711,7 @@ export function HomeScreen() {
         </Animated.View>
 
         <Animated.View
-          pointerEvents={mode === 'community' ? 'auto' : 'none'}
+          pointerEvents={content === 'community' ? 'auto' : 'none'}
           style={[
             StyleSheet.absoluteFill,
             styles.pageLayer,
@@ -675,11 +722,31 @@ export function HomeScreen() {
             },
           ]}
         >
-          <CommunityScreen active={mode === 'community'} />
+          <CommunityScreen
+            active={content === 'community'}
+            tab={communityTab}
+            onTabChange={setCommunityTab}
+            showBar={false}
+            topTabs={<HomeModeTabs value="community" onChange={changeContent} />}
+          />
         </Animated.View>
       </View>
 
-      {mode === 'source' ? (
+      {shell === 'community' ? (
+        <ForumTabBar
+          skin={skin}
+          active={content === 'source' ? 'home' : communityTab}
+          onChange={(key) => {
+            setCommunityTab(key);
+            if (content !== 'community') changeContent('community');
+          }}
+          onSearch={() => navigation.navigate('ForumSearch')}
+          onCompose={() => navigation.navigate('ForumCompose')}
+          unread={user?.unread ?? 0}
+        />
+      ) : null}
+
+      {content === 'source' ? (
       <Animated.View
         pointerEvents={showTop ? 'auto' : 'none'}
         style={[
