@@ -16,6 +16,14 @@ import { timeAgo } from '../../lib/utils';
 
 type Nav = NativeStackNavigationProp<RootStackParamList>;
 
+const CATS: { key: string; label: string }[] = [
+  { key: 'all', label: '全部' },
+  { key: 'interact', label: '互动' },
+  { key: 'order', label: '订单' },
+  { key: 'message', label: '私信' },
+  { key: 'system', label: '系统' },
+];
+
 function NoticeRow({ item, onPress }: { item: NoticeItem; onPress: () => void }) {
   const { t } = useTheme();
   const soft = t.mode === 'soft';
@@ -128,6 +136,8 @@ export function NotificationsScreen() {
   const [page, setPage] = useState(1);
   const [hasMore, setHasMore] = useState(false);
   const [loadingMore, setLoadingMore] = useState(false);
+  const [cat, setCat] = useState('all');
+  const [counts, setCounts] = useState<Record<string, number>>({});
 
   const load = useCallback(
     async (target = 1) => {
@@ -136,9 +146,10 @@ export function NotificationsScreen() {
         return;
       }
       try {
-        const data = await Api.notifications(target, 20);
+        const data = await Api.notifications(target, 20, cat);
         setList((prev) => (target === 1 ? data.list : [...prev, ...data.list]));
         setUnread(data.unread);
+        setCounts(data.counts || {});
         setHasMore(data.has_more);
         setPage(target);
         if (user && user.unread !== data.unread) {
@@ -151,7 +162,7 @@ export function NotificationsScreen() {
         setLoadingMore(false);
       }
     },
-    [applyUser, user],
+    [applyUser, user, cat],
   );
 
   // 进了详情页点过已读、领过附件，回来这里要重新拉一遍
@@ -163,12 +174,21 @@ export function NotificationsScreen() {
 
   const claimable = list.filter((item) => item.can_claim).length;
 
+  const switchCat = (key: string) => {
+    if (key === cat) return;
+    setCat(key);
+    setList([]);
+    setHasMore(false);
+    setLoading(true);
+  };
+
   const readAll = async () => {
     if (!user || unread === 0) return;
     try {
       const data = await Api.readNotifications();
       setList((prev) => prev.map((item) => ({ ...item, is_read: true })));
       setUnread(data.unread);
+      setCounts({ all: 0, interact: 0, order: 0, message: 0, system: 0 });
       applyUser({ ...user, unread: data.unread });
       toast.show('已全部标记为已读');
     } catch {
@@ -203,6 +223,7 @@ export function NotificationsScreen() {
             await Api.clearNotifications();
             setList([]);
             setUnread(0);
+            setCounts({});
             if (user) applyUser({ ...user, unread: 0 });
             toast.show('通知已清空');
           } catch {
@@ -238,7 +259,7 @@ export function NotificationsScreen() {
         subtitle={unread > 0 ? `${unread} 条未读` : '暂时没有未读消息'}
         onBack={() => navigation.goBack()}
         right={
-          user && list.length > 0 ? (
+          user && (list.length > 0 || unread > 0) ? (
             <View style={styles.topActions}>
               {claimable > 0 ? (
                 <Press onPress={() => claim()} hitSlop={8}>
@@ -252,6 +273,31 @@ export function NotificationsScreen() {
           ) : undefined
         }
       />
+      <View style={[styles.tabs, { borderBottomColor: t.line }]}>
+        {CATS.map((one) => {
+          const active = one.key === cat;
+          const count = counts[one.key] || 0;
+          return (
+            <Press
+              key={one.key}
+              onPress={() => switchCat(one.key)}
+              hitSlop={6}
+              accessibilityLabel={`通知分类 ${one.label}`}
+            >
+              <View style={[styles.tabItem, active ? { borderBottomColor: t.accent } : null]}>
+                <Text style={[styles.tabText, { color: active ? t.accent : t.muted }, active && styles.tabTextActive]}>
+                  {one.label}
+                </Text>
+                {count > 0 ? (
+                  <View style={[styles.tabBadge, { backgroundColor: t.accent }]}>
+                    <Text style={styles.tabBadgeText}>{count > 99 ? '99+' : count}</Text>
+                  </View>
+                ) : null}
+              </View>
+            </Press>
+          );
+        })}
+      </View>
       <ScrollView
         contentContainerStyle={{ padding: 16, paddingBottom: insets.bottom + 40 }}
         refreshControl={<RefreshControl refreshing={refreshing} onRefresh={onRefresh} tintColor={t.faint} />}
@@ -270,8 +316,8 @@ export function NotificationsScreen() {
         ) : list.length === 0 ? (
           <Empty
             icon="notifications-off-outline"
-            title="还没有新消息"
-            desc="有人评论、点赞或打赏你的作品时，会第一时间通知你"
+            title={cat === 'all' ? '还没有新消息' : `没有${CATS.find((one) => one.key === cat)?.label || ''}类通知`}
+            desc={cat === 'all' ? '有人评论、点赞或打赏你的作品时，会第一时间通知你' : '换个分类看看，或者点右上角「全部已读」'}
           />
         ) : (
           <View style={{ gap: 10 }}>
@@ -305,6 +351,33 @@ export function NotificationsScreen() {
 const styles = StyleSheet.create({
   root: { flex: 1, backgroundColor: colors.bg },
   action: { fontSize: 12.5, fontWeight: '700' },
+  tabs: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    paddingHorizontal: 12,
+    gap: 2,
+    borderBottomWidth: StyleSheet.hairlineWidth,
+  },
+  tabItem: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 4,
+    paddingHorizontal: 10,
+    paddingVertical: 10,
+    borderBottomWidth: 2,
+    borderBottomColor: 'transparent',
+  },
+  tabText: { fontSize: 13, fontWeight: '600' },
+  tabTextActive: { fontWeight: '800' },
+  tabBadge: {
+    minWidth: 16,
+    height: 16,
+    borderRadius: 8,
+    paddingHorizontal: 4,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  tabBadgeText: { color: '#ffffff', fontSize: 9.5, fontWeight: '800' },
   row: {
     flexDirection: 'row',
     alignItems: 'flex-start',

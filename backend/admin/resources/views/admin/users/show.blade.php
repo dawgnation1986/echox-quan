@@ -92,7 +92,7 @@
                     <h2>回生点调整</h2>
                     <span class="hint">当前余额 {{ $user->coin }}</span>
                 </div>
-                <form class="inline-form" method="post" action="/admin/users/{{ $user->id }}/coin">
+                <form class="inline-form" method="post" action="/admin/users/{{ $user->id }}/coin" onsubmit="return confirm('确认调整该用户的回生点？提交后会立即生效并通知用户。');">
                     @csrf
                     <div class="field">
                         <label>增减数量</label>
@@ -112,7 +112,7 @@
                     <h2>余额调整</h2>
                     <span class="hint">当前 ￥{{ number_format((float)($user->balance ?? 0), 2) }}</span>
                 </div>
-                <form class="inline-form" method="post" action="/admin/users/{{ $user->id }}/balance">
+                <form class="inline-form" method="post" action="/admin/users/{{ $user->id }}/balance" onsubmit="return confirm('确认调整该用户的现金余额？提交后会立即生效并通知用户。');">
                     @csrf
                     <div class="field">
                         <label>调整金额（元）</label>
@@ -133,7 +133,7 @@
                         <h2>身份组管理</h2>
                         <span class="hint">当前：{{ $identityName }} · <a href="/admin/admins">管理权限组</a></span>
                     </div>
-                    <form method="post" action="/admin/users/{{ $user->id }}/identity">
+                    <form method="post" action="/admin/users/{{ $user->id }}/identity" onsubmit="return confirm('确认调整该用户的身份组？保存后立即生效。');">
                         @csrf
                         <div class="idg-grid">
                             <label class="idg-item {{ $identityCode === '' ? 'is-active' : '' }}">
@@ -307,7 +307,7 @@
 
             <div class="card">
                 <div class="card-head"><h2>账号操作</h2></div>
-                <form class="mb-12" method="post" action="/admin/users/{{ $user->id }}/password">
+                <form class="mb-12" method="post" action="/admin/users/{{ $user->id }}/password" onsubmit="return confirm('确认重置该用户的登录密码？重置后该用户会被强制下线。');">
                     @csrf
                     <div class="field">
                         <label>重置登录密码</label>
@@ -315,7 +315,7 @@
                     </div>
                     <button class="btn btn-light btn-sm" type="submit">重置密码并踢下线</button>
                 </form>
-                <form class="mb-12" method="post" action="/admin/users/{{ $user->id }}/ban">
+                <form class="mb-12" method="post" action="/admin/users/{{ $user->id }}/ban" onsubmit="return confirm('确认切换该用户的封禁状态？');">
                     @csrf
                     <button class="btn btn-sm {{ (int)$user->status === 1 ? 'btn-danger' : 'btn-soft' }}" type="submit">
                         {{ (int)$user->status === 1 ? '封禁该账号' : '解除封禁' }}

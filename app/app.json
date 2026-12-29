@@ -37,7 +37,8 @@
         "CAMERA",
         "MODIFY_AUDIO_SETTINGS",
         "BLUETOOTH_CONNECT",
-        "WAKE_LOCK"
+        "WAKE_LOCK",
+        "SYSTEM_ALERT_WINDOW"
       ]
     },
     "ios": {

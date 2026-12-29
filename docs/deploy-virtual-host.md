@@ -409,3 +409,9 @@ curl -sI https://app.域名/database/schema.sql              # 404
 ```
 
 > 未配置伪静态前，也可以用 `/index.php/api/health`、`https://myadmin.域名/index.php/admin/login` 临时访问；客户端与后台登录后的跳转默认走干净路径，因此伪静态必须配置。
+
+> 源码包目录 `/uploads/sources/` 必须禁止直连（付费下载走 `/api/files/source` 短期签名地址）：
+
+```nginx
+location ^~ /uploads/sources/ { return 403; }
+```

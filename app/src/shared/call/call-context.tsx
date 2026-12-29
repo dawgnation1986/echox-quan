@@ -1,10 +1,17 @@
 import {
   ensureCallPermissions,
+  hasSystemOverlayPermission,
+  hideSystemCallOverlay,
   initCallEngine,
+  minimizeAppToBackground,
+  requestSystemOverlayPermission,
   selectSpeaker,
   setCallKeepAwake,
+  setCallProximity,
+  showSystemCallOverlay,
   startCallAudio,
   stopCallAudio,
+  systemOverlayAvailable,
 } from './engine';
 import { startCallRing, stopCallRing } from './ringtone';
 import { Room, RoomEvent, Track } from 'livekit-client';
@@ -67,6 +74,8 @@ export type CallApi = {
   toggleCam: () => Promise<void>;
   /** 翻转前后摄像头（视频通话） */
   flipCamera: () => Promise<void>;
+  /** 视频通话中切换为语音通话（双方生效） */
+  switchToVoice: () => Promise<void>;
   /** 最小化 / 还原通话悬浮小窗 */
   minimize: () => void;
   restore: () => void;
@@ -188,6 +197,7 @@ export function CallProvider({ children }: { children: React.ReactNode }) {
       clearTimers();
       stopVibration();
       stopCallRing();
+      hideSystemCallOverlay();
       callRef.current = null;
       startedAtRef.current = 0;
       localEndRef.current = false;
@@ -334,17 +344,8 @@ export function CallProvider({ children }: { children: React.ReactNode }) {
         setState((prev) => ({ ...prev, connecting: false }));
       }
       // 视频通话被对方按「语音接听」：服务端把 type 降成 1，本端关摄像头切回语音界面
-      if (call.type === 1) {
-        const room = roomRef.current;
-        if (room) {
-          try {
-            await room.localParticipant.setCameraEnabled(false);
-          } catch {
-            // 忽略
-          }
-        }
-        setState((prev) => ({ ...prev, type: 1, camOn: false, speaker: false }));
-        void selectSpeaker(false);
+      if (Number(call.type) === 1) {
+        await downgradeToVoice();
       }
       startDuration();
       startStatusPoll(call.id, 'active');
@@ -406,7 +407,12 @@ export function CallProvider({ children }: { children: React.ReactNode }) {
               await reset();
               toastRef.current.show(dur > 1 ? `通话结束 ${formatCallDuration(dur)}` : '通话已结束');
             } else {
-              callRef.current = { ...call, token: call.token || callRef.current.token };
+              const nextType: 1 | 2 = Number(call.type) === 1 ? 1 : 2;
+              callRef.current = { ...call, type: nextType, token: call.token || callRef.current.token };
+              // 对方把视频切成了语音：这边同步关摄像头切到语音界面
+              if (nextType === 1 && stateRef.current.type === 2) {
+                await downgradeToVoice(true);
+              }
             }
           } catch {
             // 网络抖动忽略，下一轮再查
@@ -572,6 +578,7 @@ export function CallProvider({ children }: { children: React.ReactNode }) {
       clearTimers();
       stopVibration();
       stopCallRing();
+      hideSystemCallOverlay();
       if (call) {
         try {
           if (phase === 'active') await Api.callEnd(call.id);
@@ -616,6 +623,33 @@ export function CallProvider({ children }: { children: React.ReactNode }) {
       }
     }
 
+    /** 关摄像头并把本端切到语音界面（对方语音接听 / 视频转语音共用） */
+    async function downgradeToVoice(showTip = false) {
+      const room = roomRef.current;
+      if (room) {
+        try {
+          await room.localParticipant.setCameraEnabled(false);
+        } catch {
+          // 忽略
+        }
+      }
+      setState((prev) => ({ ...prev, type: 1, camOn: false, speaker: false }));
+      void selectSpeaker(false);
+      if (showTip) toastRef.current.show('已切换为语音通话');
+    }
+
+    async function switchToVoice() {
+      const call = callRef.current;
+      if (!call || stateRef.current.phase !== 'active' || stateRef.current.type !== 2) return;
+      try {
+        const updated = await Api.callVoice(call.id);
+        if (updated) callRef.current = { ...call, ...updated, token: call.token };
+        await downgradeToVoice(true);
+      } catch (err: any) {
+        toastRef.current.show(err?.message || '切换失败，请稍后重试');
+      }
+    }
+
     async function flipCamera() {
       const room = roomRef.current;
       if (!room) return;
@@ -637,12 +671,22 @@ export function CallProvider({ children }: { children: React.ReactNode }) {
     }
 
     function minimize() {
-      if (stateRef.current.phase === 'active') {
-        setState((prev) => ({ ...prev, minimized: true }));
+      if (stateRef.current.phase !== 'active') return;
+      setState((prev) => ({ ...prev, minimized: true }));
+      const peer = stateRef.current.peer;
+      const name = peer?.nickname || peer?.username || '用户';
+      if (!systemOverlayAvailable()) return;
+      if (hasSystemOverlayPermission()) {
+        showSystemCallOverlay(name, stateRef.current.type === 2, stateRef.current.durationSec);
+        minimizeAppToBackground();
+      } else {
+        requestSystemOverlayPermission();
+        toastRef.current.show('开启「显示在其他应用上层」后，再点最小化可切到其它应用继续通话');
       }
     }
 
     function restore() {
+      hideSystemCallOverlay();
       setState((prev) => ({ ...prev, minimized: false }));
     }
 
@@ -655,6 +699,7 @@ export function CallProvider({ children }: { children: React.ReactNode }) {
       toggleMute,
       toggleSpeaker,
       toggleCam,
+      switchToVoice,
       flipCamera,
       minimize,
       restore,
@@ -674,6 +719,34 @@ export function CallProvider({ children }: { children: React.ReactNode }) {
       setCallKeepAwake(false);
     };
   }, [callActive]);
+
+  // 语音通话（未开扬声器）贴耳熄屏
+  const proximityOn = state.phase === 'active' && state.type === 1 && !state.speaker;
+  useEffect(() => {
+    setCallProximity(proximityOn);
+    return () => {
+      setCallProximity(false);
+    };
+  }, [proximityOn]);
+
+  // 通话中切到后台：显示系统悬浮窗；回到前台自动收起
+  useEffect(() => {
+    const sub = AppState.addEventListener('change', (st) => {
+      const cur = stateRef.current;
+      if (cur.phase !== 'active') return;
+      if (st === 'background') {
+        const peer = cur.peer;
+        const name = peer?.nickname || peer?.username || '用户';
+        showSystemCallOverlay(name, cur.type === 2, cur.durationSec);
+      } else if (st === 'active') {
+        hideSystemCallOverlay();
+      }
+    });
+    return () => {
+      sub.remove();
+      hideSystemCallOverlay();
+    };
+  }, []);
 
   // 通话功能开关（登录后拉取，回到前台再刷新一次）
   useEffect(() => {
@@ -761,6 +834,7 @@ export function CallProvider({ children }: { children: React.ReactNode }) {
       toggleMute: () => helpers.toggleMute(),
       toggleSpeaker: () => helpers.toggleSpeaker(),
       toggleCam: () => helpers.toggleCam(),
+      switchToVoice: () => helpers.switchToVoice(),
       flipCamera: () => helpers.flipCamera(),
       minimize: () => helpers.minimize(),
       restore: () => helpers.restore(),

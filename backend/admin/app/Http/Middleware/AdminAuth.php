@@ -9,6 +9,9 @@ use Symfony\Component\HttpFoundation\Response;
 
 class AdminAuth
 {
+    /** 后台空闲超过 120 分钟自动退出登录 */
+    private const IDLE_SECONDS = 7200;
+
     /** 后台路径 → 权限 key（与 admin_roles.permissions 里的模块对应） */
     private const PERMISSION_MAP = [
         'users' => 'users',
@@ -50,6 +53,14 @@ class AdminAuth
             $request->session()->forget('admin_id');
             return redirect('/admin/login');
         }
+        // 空闲超时：超过 IDLE_SECONDS 没操作就要求重新登录
+        $lastActive = (int)$request->session()->get('admin_last_active', 0);
+        if ($lastActive > 0 && (time() - $lastActive) > self::IDLE_SECONDS) {
+            $request->session()->forget(['admin_id', 'admin_last_active']);
+            $request->session()->regenerateToken();
+            return redirect('/admin/login')->withErrors(['username' => '登录已超时（超过 2 小时未操作），请重新登录']);
+        }
+        $request->session()->put('admin_last_active', time());
 
         $roleCode = (string)($admin->role ?: 'admin');
         $role = DB::table('admin_roles')->where('code', $roleCode)->first();

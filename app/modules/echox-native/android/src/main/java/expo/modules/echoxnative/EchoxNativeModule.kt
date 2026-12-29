@@ -9,7 +9,15 @@ import android.content.IntentFilter
 import android.content.pm.PackageManager
 import android.location.Location
 import android.location.LocationListener
+import android.graphics.PixelFormat
+import android.graphics.drawable.GradientDrawable
 import android.location.LocationManager
+import android.os.PowerManager
+import android.os.SystemClock
+import android.view.Gravity
+import android.view.View
+import android.widget.LinearLayout
+import android.widget.TextView
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
@@ -64,6 +72,18 @@ class EchoxNativeModule : Module() {
   private var localInput: OutputStream? = null
 
   private val mainHandler = Handler(Looper.getMainLooper())
+
+  @Volatile
+  private var proximityLock: PowerManager.WakeLock? = null
+
+  @Volatile
+  private var callOverlayView: View? = null
+
+  @Volatile
+  private var callOverlayHandler: Runnable? = null
+
+  @Volatile
+  private var callOverlayStart = 0L
 
   private val termuxPending = Collections.synchronizedMap(HashMap<String, Promise>())
   @Volatile
@@ -507,6 +527,59 @@ class EchoxNativeModule : Module() {
       }
     }
 
+    Function("setProximityWake") { on: Boolean ->
+      try {
+        if (on) {
+          if (proximityLock == null) {
+            val pm = context.getSystemService(Context.POWER_SERVICE) as PowerManager
+            @Suppress("DEPRECATION")
+            val lock = pm.newWakeLock(PowerManager.PROXIMITY_SCREEN_OFF_WAKE_LOCK, "echox:proximity")
+            lock.setReferenceCounted(false)
+            proximityLock = lock
+          }
+          proximityLock?.acquire(60 * 60 * 1000L)
+        } else {
+          proximityLock?.let { if (it.isHeld) it.release() }
+        }
+      } catch (_: Exception) {
+      }
+    }
+
+    Function("hasOverlayPermission") {
+      try {
+        Build.VERSION.SDK_INT < Build.VERSION_CODES.M || Settings.canDrawOverlays(context)
+      } catch (_: Exception) {
+        false
+      }
+    }
+
+    Function("requestOverlayPermission") {
+      try {
+        val activity = appContext.currentActivity
+        if (activity != null && Build.VERSION.SDK_INT >= Build.VERSION_CODES.M && !Settings.canDrawOverlays(context)) {
+          val intent = Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION, Uri.parse("package:" + context.packageName))
+          intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+          activity.startActivity(intent)
+        }
+      } catch (_: Exception) {
+      }
+    }
+
+    Function("minimizeApp") {
+      try {
+        appContext.currentActivity?.moveTaskToBack(true)
+      } catch (_: Exception) {
+      }
+    }
+
+    Function("showCallOverlay") { name: String, video: Boolean, elapsedSec: Int ->
+      showCallOverlayInternal(name, video, elapsedSec)
+    }
+
+    Function("hideCallOverlay") {
+      hideCallOverlayInternal()
+    }
+
     Function("hasTermuxPermission") {
       try {
         Build.VERSION.SDK_INT < Build.VERSION_CODES.M ||
@@ -860,4 +933,114 @@ class EchoxNativeModule : Module() {
   companion object {
     private const val TERMUX_PERMISSION = "com.termux.permission.RUN_COMMAND"
   }
+
+  /** 系统级通话悬浮小窗（需要悬浮窗权限）：显示「语音/视频通话 · 姓名 00:12」，点按回到 APP */
+  @Suppress("DEPRECATION")
+  private fun showCallOverlayInternal(name: String, video: Boolean, elapsedSec: Int): Boolean {
+    try {
+      if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M && !Settings.canDrawOverlays(context)) {
+        return false
+      }
+      if (callOverlayView != null) {
+        return true
+      }
+      val activity = appContext.currentActivity
+      if (activity == null) {
+        return false
+      }
+      activity.runOnUiThread {
+        try {
+          if (callOverlayView != null) {
+            return@runOnUiThread
+          }
+          val wm = context.getSystemService(Context.WINDOW_SERVICE) as WindowManager
+          val density = context.resources.displayMetrics.density
+          val root = LinearLayout(context)
+          root.orientation = LinearLayout.HORIZONTAL
+          root.gravity = Gravity.CENTER_VERTICAL
+          root.setPadding((14 * density).toInt(), (10 * density).toInt(), (14 * density).toInt(), (10 * density).toInt())
+          val bg = GradientDrawable()
+          bg.setColor(0xEE0F172A.toInt())
+          bg.cornerRadius = 26 * density
+          bg.setStroke((1 * density).toInt(), 0x33FFFFFF)
+          root.background = bg
+          val title = TextView(context)
+          title.setTextColor(0xFFFFFFFF.toInt())
+          title.textSize = 13f
+          title.text = (if (video) "视频通话 · " else "语音通话 · ") + name
+          title.maxWidth = (150 * density).toInt()
+          title.maxLines = 1
+          title.ellipsize = android.text.TextUtils.TruncateAt.END
+          root.addView(title)
+          val timer = TextView(context)
+          timer.setTextColor(0xCCFFFFFF.toInt())
+          timer.textSize = 13f
+          timer.setPadding((8 * density).toInt(), 0, 0, 0)
+          root.addView(timer)
+          val startAt = SystemClock.elapsedRealtime() - Math.max(0, elapsedSec) * 1000L
+          callOverlayStart = startAt
+          root.setOnClickListener {
+            try {
+              val launch = context.packageManager.getLaunchIntentForPackage(context.packageName)
+              if (launch != null) {
+                launch.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_REORDER_TO_FRONT)
+                context.startActivity(launch)
+              }
+            } catch (_: Exception) {
+            }
+            hideCallOverlayInternal()
+          }
+          val winType = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY
+          } else {
+            WindowManager.LayoutParams.TYPE_PHONE
+          }
+          val params = WindowManager.LayoutParams(
+            WindowManager.LayoutParams.WRAP_CONTENT,
+            WindowManager.LayoutParams.WRAP_CONTENT,
+            winType,
+            WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN,
+            PixelFormat.TRANSLUCENT
+          )
+          params.gravity = Gravity.TOP or Gravity.END
+          params.x = (12 * density).toInt()
+          params.y = (110 * density).toInt()
+          wm.addView(root, params)
+          callOverlayView = root
+          val tick = object : Runnable {
+            override fun run() {
+              if (callOverlayView !== root) return
+              val sec = ((SystemClock.elapsedRealtime() - startAt) / 1000L).toInt().coerceAtLeast(0)
+              timer.text = String.format(" %02d:%02d", sec / 60, sec % 60)
+              mainHandler.postDelayed(this, 1000)
+            }
+          }
+          callOverlayHandler = tick
+          mainHandler.post(tick)
+        } catch (_: Exception) {
+        }
+      }
+      return true
+    } catch (_: Exception) {
+      return false
+    }
+  }
+
+  private fun hideCallOverlayInternal() {
+    try {
+      callOverlayHandler?.let { mainHandler.removeCallbacks(it) }
+    } catch (_: Exception) {
+    }
+    callOverlayHandler = null
+    val view = callOverlayView
+    callOverlayView = null
+    if (view != null) {
+      try {
+        val wm = context.getSystemService(Context.WINDOW_SERVICE) as WindowManager
+        wm.removeView(view)
+      } catch (_: Exception) {
+      }
+    }
+  }
+
 }

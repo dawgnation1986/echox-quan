@@ -417,7 +417,11 @@ export function HomeScreen() {
               <Ionicons name="gift-outline" size={21} color={t.text} />
             </View>
           </Press>
-          <Press onPress={() => (user ? navigation.navigate('Notifications') : navigation.navigate('Login'))} hitSlop={10}>
+          <Press
+            onPress={() => (user ? navigation.navigate('Notifications') : navigation.navigate('Login'))}
+            hitSlop={10}
+            accessibilityLabel="消息通知"
+          >
             <View style={styles.headerIcon}>
               <Ionicons name="notifications-outline" size={21} color={t.text} />
               {user && unread > 0 ? (

@@ -1,7 +1,7 @@
 import { AudioSession, AndroidAudioTypePresets, registerGlobals } from '@livekit/react-native';
 import { PermissionsAndroid, Platform } from 'react-native';
 
-import { setNativeKeepAwake } from '../lib/native';
+import { setNativeKeepAwake, systemCallOverlay } from '../lib/native';
 
 /**
  * 通话引擎（原生端）：
@@ -68,6 +68,31 @@ export async function stopCallAudio(): Promise<void> {
 /** 通话中保持屏幕常亮 */
 export function setCallKeepAwake(on: boolean): void {
   setNativeKeepAwake(on);
+}
+
+/** 语音通话贴耳熄屏（距离感应） */
+export function setCallProximity(on: boolean): void {
+  systemCallOverlay.setProximity(on);
+}
+
+/** 系统级悬浮窗：是否可用 / 是否有权限 / 申请权限 */
+export function systemOverlayAvailable(): boolean {
+  return systemCallOverlay.available;
+}
+export function hasSystemOverlayPermission(): boolean {
+  return systemCallOverlay.hasPermission();
+}
+export function requestSystemOverlayPermission(): void {
+  systemCallOverlay.requestPermission();
+}
+export function showSystemCallOverlay(name: string, video: boolean, elapsedSec: number): boolean {
+  return systemCallOverlay.show(name, video, elapsedSec);
+}
+export function hideSystemCallOverlay(): void {
+  systemCallOverlay.hide();
+}
+export function minimizeAppToBackground(): void {
+  systemCallOverlay.minimizeApp();
 }
 
 /** 切换扬声器（on=true 扬声器，on=false 听筒/耳机） */

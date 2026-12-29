@@ -12,3 +12,18 @@ export async function stopCallAudio(): Promise<void> {}
 export async function selectSpeaker(_on: boolean): Promise<void> {}
 
 export function setCallKeepAwake(_on: boolean): void {}
+
+export function setCallProximity(_on: boolean): void {}
+
+export function systemOverlayAvailable(): boolean {
+  return false;
+}
+export function hasSystemOverlayPermission(): boolean {
+  return false;
+}
+export function requestSystemOverlayPermission(): void {}
+export function showSystemCallOverlay(_name: string, _video: boolean, _elapsedSec: number): boolean {
+  return false;
+}
+export function hideSystemCallOverlay(): void {}
+export function minimizeAppToBackground(): void {}

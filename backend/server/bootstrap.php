@@ -409,9 +409,46 @@ function source_public(array $row, bool $withDetail = false): array
         $item['file_name'] = $row['file_name'];
         // 链接发布的源码不在这里下发外链，统一走 /download 接口（保留购买校验与下载计数）
         $item['link_trusted'] = !empty($row['link_trusted']);
-        $item['download_url'] = $row['file_path'] === '' ? '' : upload_url($row['file_path']);
+        // 文件型源码也不下发 /uploads 直链：未付费为空，有权限的给限时签名链接
+        $item['download_url'] = '';
+        $filePath = trim((string)($row['file_path'] ?? ''));
+        if ($filePath !== '') {
+            $viewer = current_user();
+            $viewerId = (int)($viewer['id'] ?? 0);
+            $isBalancePrice = ($row['price_currency'] ?? 'coin') === 'balance';
+            $needPay = $isBalancePrice ? (float)($row['price_balance'] ?? 0) > 0 : (int)($row['price'] ?? 0) > 0;
+            $canDownload = !$needPay
+                || ($viewerId > 0 && ($viewerId === (int)($row['user_id'] ?? 0) || source_paid_by($viewerId, (int)$row['id'])));
+            if ($canDownload) {
+                $item['download_url'] = signed_source_file_url((int)$row['id'], $filePath, $viewerId);
+            }
+        }
     }
     return $item;
+}
+
+/** 源码文件下载签名（短期有效）：绑定 source / 用户 / 过期时间 / 文件路径 */
+function source_file_sign(int $sourceId, int $uid, int $exp, string $path): string
+{
+    $secret = hash('sha256', (app_config('pay_key', '') ?: 'echox') . '|' . (app_config('rtc_api_secret', '') ?: '') . '|echox-source-file');
+    return hash_hmac('sha256', $sourceId . '|' . $uid . '|' . $exp . '|' . $path, $secret);
+}
+
+/** 生成带签名的限时下载地址（默认 15 分钟），替代 /uploads/sources 直链 */
+function signed_source_file_url(int $sourceId, string $path, int $uid, int $ttl = 900): string
+{
+    $path = ltrim(trim($path), '/');
+    if ($sourceId <= 0 || $path === '') {
+        return '';
+    }
+    $exp = time() + max(60, $ttl);
+    $query = http_build_query([
+        'sid' => $sourceId,
+        'uid' => max(0, $uid),
+        'exp' => $exp,
+        'sig' => source_file_sign($sourceId, max(0, $uid), $exp, $path),
+    ]);
+    return base_url() . '/api/files/source?' . $query;
 }
 
 /** 保存上传文件，返回相对 uploads 的路径 */

@@ -310,12 +310,81 @@ function api_source_download(int $id): void
         db()->prepare('UPDATE users SET heat = heat + 1 WHERE id = ?')->execute([(int)$row['user_id']]);
     }
     $linkUrl = trim((string)($row['link_url'] ?? ''));
+    $filePath = ltrim((string)($row['file_path'] ?? ''), '/');
+    // 文件型源码下发 15 分钟有效的签名地址，不再暴露 /uploads 直链
+    $url = $linkUrl !== '' ? $linkUrl : signed_source_file_url($id, $filePath, $viewerId);
     json_ok([
-        'url' => $linkUrl !== '' ? $linkUrl : asset_url('uploads/' . ltrim($row['file_path'], '/')),
+        'url' => $url,
         'file_name' => $row['file_name'] ?: ($row['title'] . '.zip'),
         'downloads' => (int)$row['download_count'] + 1,
         'delivery' => $linkUrl !== '' ? 'link' : 'file',
+        'expires_in' => $linkUrl !== '' ? 0 : 900,
     ], '开始下载');
+}
+
+/**
+ * GET /files/source?sid&uid&exp&sig：校验签名后流式输出源码包（不需要登录态，签名本身即凭证）
+ * 签名过期 / 被改动 / 无购买权限一律拒绝；文件放在 storage/uploads 下，nginx 已禁止直连 /uploads/sources/。
+ */
+function api_source_file(): void
+{
+    $sid = int_input('sid');
+    $uid = int_input('uid');
+    $exp = int_input('exp');
+    $sig = (string)input('sig', '');
+    if ($sid <= 0 || $exp <= 0 || $sig === '') {
+        json_fail('下载链接无效', 403, 403);
+    }
+    if ($exp < time()) {
+        json_fail('下载链接已过期，请回到详情页重新点击下载', 403, 403);
+    }
+    $stmt = db()->prepare('SELECT * FROM sources WHERE id = ? AND status = 1 LIMIT 1');
+    $stmt->execute([$sid]);
+    $row = $stmt->fetch();
+    $filePath = $row ? ltrim((string)($row['file_path'] ?? ''), '/') : '';
+    if (!$row || $filePath === '') {
+        json_fail('源码不存在', 404, 404);
+    }
+    $expect = source_file_sign($sid, $uid, $exp, $filePath);
+    if (!hash_equals($expect, $sig)) {
+        json_fail('下载链接无效', 403, 403);
+    }
+    // 二次核验权限：签名里的用户必须有购买/作者权限
+    $isBalance = ($row['price_currency'] ?? 'coin') === 'balance';
+    $needPay = $isBalance ? (float)($row['price_balance'] ?? 0) > 0 : (int)($row['price'] ?? 0) > 0;
+    if ($needPay && $uid !== (int)$row['user_id'] && !source_paid_by($uid, $sid)) {
+        json_fail('请先购买该源码', 403, 403);
+    }
+    $base = realpath(UPLOAD_PATH);
+    $real = realpath(UPLOAD_PATH . '/' . $filePath);
+    if (!$base || !$real || strpos($real, $base . DIRECTORY_SEPARATOR) !== 0 || !is_file($real)) {
+        json_fail('文件不存在或已删除', 404, 404);
+    }
+    $name = trim((string)($row['file_name'] ?? '')) ?: (basename($real));
+    while (ob_get_level() > 0) {
+        @ob_end_clean();
+    }
+    $mime = 'application/octet-stream';
+    $ext = strtolower(pathinfo($real, PATHINFO_EXTENSION));
+    if ($ext === 'txt') {
+        $mime = 'text/plain; charset=utf-8';
+    } elseif ($ext === 'pdf') {
+        $mime = 'application/pdf';
+    }
+    header('Content-Type: ' . $mime);
+    header('Content-Length: ' . filesize($real));
+    header('Content-Disposition: attachment; filename="' . rawurlencode($name) . '"; filename*=UTF-8\'\'' . rawurlencode($name));
+    header('Cache-Control: private, no-store');
+    header('X-Content-Type-Options: nosniff');
+    $fp = fopen($real, 'rb');
+    if ($fp) {
+        while (!feof($fp)) {
+            echo fread($fp, 262144);
+            @flush();
+        }
+        fclose($fp);
+    }
+    exit;
 }
 
 function api_source_types(): void

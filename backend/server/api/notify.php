@@ -65,30 +65,87 @@ function notification_public(array $r): array
     ];
 }
 
+/** 通知分类：通知类型 → 4 个展示分类（互动 / 订单 / 私信 / 系统） */
+function notice_category_types(): array
+{
+    return [
+        'interact' => ['comment', 'reply', 'like', 'favorite', 'follow', 'reward', 'forum_reply', 'forum_like', 'forum_mention', 'forum_favorite'],
+        'order' => ['order', 'coin', 'red_packet', 'gift'],
+        'message' => ['message', 'service'],
+    ];
+}
+
+function notice_category_of(string $type): string
+{
+    foreach (notice_category_types() as $cat => $types) {
+        if (in_array($type, $types, true)) {
+            return $cat;
+        }
+    }
+    return 'system';
+}
+
+/** 各分类未读数（all 为总未读） */
+function notice_category_counts(int $userId): array
+{
+    $counts = ['all' => 0, 'interact' => 0, 'order' => 0, 'message' => 0, 'system' => 0];
+    try {
+        $stmt = db()->prepare('SELECT type, COUNT(*) AS c FROM notifications WHERE user_id = ? AND is_read = 0 GROUP BY type');
+        $stmt->execute([$userId]);
+        foreach ($stmt->fetchAll() as $r) {
+            $c = (int)$r['c'];
+            $counts['all'] += $c;
+            $counts[notice_category_of((string)$r['type'])] += $c;
+        }
+    } catch (Throwable $e) {
+        // 忽略统计异常
+    }
+    return $counts;
+}
+
 function api_notification_list(): void
 {
     $user = require_user();
+    $uid = (int)$user['id'];
     [$page, $per, $offset] = page_meta();
+    $category = trim((string)input('category', 'all'));
+    $catTypes = notice_category_types();
+    if (!in_array($category, ['all', 'interact', 'order', 'message', 'system'], true)) {
+        $category = 'all';
+    }
+    $where = 'n.user_id = ?';
+    $params = [$uid];
+    if ($category === 'system') {
+        $known = array_merge($catTypes['interact'], $catTypes['order'], $catTypes['message']);
+        $where .= ' AND n.type NOT IN (' . implode(',', array_fill(0, count($known), '?')) . ')';
+        $params = array_merge($params, $known);
+    } elseif ($category !== 'all') {
+        $types = $catTypes[$category];
+        $where .= ' AND n.type IN (' . implode(',', array_fill(0, count($types), '?')) . ')';
+        $params = array_merge($params, $types);
+    }
     $sql = 'SELECT n.*, u.username AS actor_username, u.nickname AS actor_nickname,
                    u.avatar AS actor_avatar, u.heat AS actor_heat, u.vip_level AS actor_vip,
                    u.level AS actor_level, u.exp AS actor_exp
             FROM notifications n
             LEFT JOIN users u ON u.id = n.actor_id
-            WHERE n.user_id = ?
+            WHERE ' . $where . '
             ORDER BY n.id DESC LIMIT ' . $offset . ',' . $per;
     $stmt = db()->prepare($sql);
-    $stmt->execute([(int)$user['id']]);
+    $stmt->execute($params);
     $rows = $stmt->fetchAll();
 
-    $totalStmt = db()->prepare('SELECT COUNT(*) AS c FROM notifications WHERE user_id = ?');
-    $totalStmt->execute([(int)$user['id']]);
+    $totalStmt = db()->prepare('SELECT COUNT(*) AS c FROM notifications n WHERE ' . $where);
+    $totalStmt->execute($params);
     $total = (int)$totalStmt->fetch()['c'];
 
     json_ok([
         'list' => array_map('notification_public', $rows),
         'total' => $total,
-        'unread' => unread_notifications((int)$user['id']),
+        'unread' => unread_notifications($uid),
         'has_more' => $offset + count($rows) < $total,
+        'category' => $category,
+        'counts' => notice_category_counts($uid),
     ]);
 }
 

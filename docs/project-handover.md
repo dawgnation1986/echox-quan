@@ -740,3 +740,38 @@ git -c http.proxy=http://127.0.0.1:7897 -c http.sslBackend=openssl push origin H
 - 样式：`public/assets/admin.css` 新增 `.idg-grid / .idg-item / .idg-text / .idg-name / .idg-code / .idg-note / .idg-foot` 与 `.field-grow / .mt-10 / .mb-12`；show.blade.php 里的内联 `style="..."` 已全部清掉（grep 0）。
 - 实测（本地 8091）：u17 啾啾 普通用户 → ops（admin_users 新增 role=ops，users.role=admin）→ admin（users.role=super）→ 普通用户（记录删除，role=user）；自己改自己被拦「不能修改自己当前登录账号的身份组」；临时自定义组 editor（comments）用 APP 密码登录成功、/admin/comments 200、/admin/users 403；改 APP 密码后登录自动同步 admin_users.password。已部署生产并 `view:clear`。
 - 身份组保存成功会写一条站内通知（notifications，标题「身份组变更」，内容「你的身份组由 X 调整为 Y」 / 收回后台入口）；选择与当前相同的身份组时提示「身份组没有变化」不写通知、不记日志。
+
+## 付费下载防盗链、商城事务、后台加固、通话与通知中心（2026-12-29 晚 3）
+
+### B1 付费源码下载防转发
+- `bootstrap.php` 新增 `source_file_sign($sid,$uid,$exp,$path)`（HMAC-SHA256，密钥由 pay_key + rtc_api_secret 派生，免加配置）与 `signed_source_file_url(..., $ttl=900)`（15 分钟）。
+- `POST /sources/{id}/download` 文件型改为返回 `/api/files/source?sid&uid&exp&sig` 签名地址；链接型不变；返回带 `expires_in`。
+- 新增 `api_source_file()`（`sources.php` + 路由 `GET /files/source`）：校验过期（403「下载链接已过期」）、HMAC（hash_equals）、二次核验购买/作者权限、realpath 限定在 `UPLOAD_PATH` 内后分块流式输出（Content-Disposition attachment，文件名 rawurlencode）。
+- `source_public()` 详情的 `download_url` 不再给直链：未付费/未登录为 ''，有权限才给签名地址。
+- 直连封堵：本地 `backend/router.php` 与生产 nginx rewrite 都加 `location ^~ /uploads/sources/ { return 403; }`（生产 rewrite 文件 `/www/server/panel/vhost/rewrite/app.echoxpro.cc.conf`，已备份 `.bak-20261229` 并 reload）；部署文档已补这条规则。
+- 实测：demo 买过的 2 号签名下载 200 且大小一致；未购买的 atlas 下载 403、详情 download_url=''；匿名看付费详情 download_url=''；免费源码匿名可下；改签名 403、过期 403；直连 `/uploads/sources/...` 本地与生产均 403。
+
+### B2 商城下单事务补强
+- 检查发现 `api_goods_buy` 已有事务 + `FOR UPDATE` 锁用户 + 原子扣库存 + 优惠券 `status=0` 条件更新；这次把回生点/余额流水（`coin_logs` / `balance_logs`）也挪进同一事务（原先在 commit 后写、失败被吞），写不进去就整单回滚，不会扣了钱没流水。
+- 实测：demo 买 6 号商品（150 回生点）→ 订单生成、库存 82→81、回生点 10657→10507、`coin_logs` 恰好一条 shop -150。
+
+### B5 后台登录与敏感操作加固
+- `AuthController::login`：同一账号+IP 连续失败 5 次锁 10 分钟（File Cache，key `admin_login_fail:sha1(username|ip)`），锁定期内即使密码正确也拒绝并提示剩余分钟；成功登录清计数；登录成功写入 `admin_last_active`。
+- `AdminAuth`：空闲超过 120 分钟自动清会话并跳登录页提示「登录已超时」；每次请求刷新 `admin_last_active`。
+- 用户详情「回生点调整 / 余额调整 / 身份组保存 / 重置密码 / 封禁解封」表单加 confirm 二次确认（删除本来就有）。
+- 实测：本地连续错 5 次后提示锁定 10 分钟；用户详情确认弹窗 & 表单正常。
+
+### A2 通话补齐（3 项，多人通话未做）
+- **系统级悬浮窗**：`EchoxNative` 新增 `hasOverlayPermission / requestOverlayPermission / minimizeApp / showCallOverlay(name, video, elapsedSec) / hideCallOverlay`（WindowManager TYPE_APPLICATION_OVERLAY，深色胶囊显示「语音/视频通话 · 姓名 00:12」，点按启动主 Activity 回到 APP；`SYSTEM_ALERT_WINDOW` 已加 manifest）。通话中点最小化：有权限→显示悬浮窗并 `moveTaskToBack` 把 APP 退后台；没权限→打开系统授权页并提示；通话中切后台也会显示、回前台自动收起；挂断/结束时隐藏。Android 上未实测（需真机）。
+- **贴耳熄屏**：`setProximityWake(on)` 用 `PROXIMITY_SCREEN_OFF_WAKE_LOCK`；`CallProvider` 在「语音通话且未开扬声器」时开启，其余关闭。
+- **视频切语音**：后端 `POST /call/voice`（`api_call_voice`，active 时把 calls.type 改 1）；客户端 `switchToVoice()`；视频通话底部第 5 个按钮「切语音」；另一方 2.5s 轮询到 type=1 自动关摄像头切语音并 toast「已切换为语音通话」。
+- **未做**：多人/群聊通话（需要 `call_participants` 表 + 群呼 API + 多人网格 UI，留作下一步）。
+
+### A3 通知中心分类 Tab
+- 后端 `GET /notifications` 支持 `category=all|interact|order|message|system`（`notify.php` 的 `notice_category_types`：互动=评论/回复/点赞/收藏/关注/打赏/论坛互动，订单=order/coin/red_packet/gift，私信=message/service，系统=其余），响应新增 `category` 与 `counts`（各分类未读数）。
+- APP `NotificationsScreen`：顶部 5 个 Tab（全部/互动/订单/私信/系统）带未读角标，切换即按分类分页加载；保留「全部已读」「清空全部」；首页铃铛加 accessibilityLabel「消息通知」。
+- 实测 CDP：5 个 Tab 显示/切换/分类结果正确（互动只出 forum_reply/comment/reward/favorite，订单出红包/礼物），全部已读后角标清零并 toast。
+
+### 验证与部署
+- `npx tsc --noEmit` 0 错；web 重建 11.0MB / gz 4.6MB 并上传；后端 6 个 PHP 文件 + 后台 3 个文件已上传生产并 `view:clear`；生产 nginx 禁 `/uploads/sources/` 已生效（403），`/api/files/source` 无签名 403。
+- 待办：APP 改动（A2 悬浮窗/贴耳熄屏/切语音、A3 Tab、铃铛 label）会触发 CI 构建 APK；系统悬浮窗/距离感应要在安卓真机验证。

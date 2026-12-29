@@ -13,6 +13,13 @@ foreach ($blocked as $prefix) {
     }
 }
 
+// 源码包禁止直连（走 /api/files/source 的签名地址）
+if (strpos($uri, '/uploads/sources/') === 0) {
+    http_response_code(403);
+    echo 'Forbidden';
+    return true;
+}
+
 // /uploads/* -> storage/uploads/*
 if (strpos($uri, '/uploads/') === 0) {
     $target = __DIR__ . '/storage/uploads/' . ltrim(substr($uri, 9), '/');

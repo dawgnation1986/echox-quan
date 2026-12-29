@@ -373,6 +373,29 @@ function api_call_history(): void
     json_ok(['list' => $list]);
 }
 
+/** POST /call/voice：视频通话中切换为语音（双方都切，服务端把 type 改成 1） */
+function api_call_voice(): void
+{
+    $user = require_user();
+    $uid = (int)$user['id'];
+    call_require_enabled();
+    $id = int_input('id');
+    $row = call_row_for_user($id, $uid);
+    if (!$row) {
+        json_fail('通话不存在', 404, 404);
+    }
+    call_expire_stale();
+    $fresh = call_row($id);
+    if (!$fresh || (string)$fresh['status'] !== 'active') {
+        json_fail('通话已结束');
+    }
+    if ((int)$fresh['type'] !== 1) {
+        db()->prepare("UPDATE calls SET type = 1 WHERE id = ? AND status = 'active'")->execute([$id]);
+        $fresh = call_row($id);
+    }
+    json_ok(call_payload($fresh, $uid, $user), '已切换为语音通话');
+}
+
 /** GET /call/members：可发起通话的人（私信联系人 + 群聊最近发言人优先，其余活跃用户兜底；不含自己） */
 function api_call_members(): void
 {

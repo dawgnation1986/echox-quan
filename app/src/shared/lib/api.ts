@@ -1171,6 +1171,7 @@ export const Api = {
     request<{ id: number; status: string; duration?: number }>('/call/end', { method: 'POST', body: { id } }),
   callMembers: () => request<{ list: CallPeer[] }>('/call/members'),
   callHistory: () => request<{ list: any[] }>('/call/history'),
+  callVoice: (id: number) => request<CallInfo>('/call/voice', { method: 'POST', body: { id } }),
 
   sendRedPacket: (scene: 'dm' | 'group', amount: string, greeting: string, toId = 0, cover = 'default') =>
     request<{ id: number; message_id: number; balance: string }>('/redpackets', {
@@ -1374,10 +1375,15 @@ export const Api = {
       '/feedback',
     ),
 
-  notifications: (page = 1, per = 20) =>
-    request<{ list: NoticeItem[]; total: number; unread: number; has_more: boolean }>(
-      `/notifications?page=${page}&per=${per}`,
-    ),
+  notifications: (page = 1, per = 20, category = 'all') =>
+    request<{
+      list: NoticeItem[];
+      total: number;
+      unread: number;
+      has_more: boolean;
+      category?: string;
+      counts?: Record<string, number>;
+    }>(`/notifications?page=${page}&per=${per}&category=${encodeURIComponent(category)}`),
 
   unreadCount: () => request<{ unread: number }>('/notifications/unread'),
 

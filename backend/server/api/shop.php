@@ -151,12 +151,18 @@ function api_goods_buy(int $goodsId): void
             json_fail('优惠券已被使用，请重新选择');
         }
 
+        $logTitle = '兑换「' . body_preview((string)$goods['name'], 20) . '」x' . $quantity;
         if ($currency === 'balance') {
             $leftBalance = round($leftBalance - $amount, 2);
             db()->prepare('UPDATE users SET balance = ? WHERE id = ?')->execute([$leftBalance, (int)$user['id']]);
+            // 流水与订单同一事务：写不进去就整单回滚，不会出现扣了钱没流水
+            db()->prepare('INSERT INTO balance_logs (user_id, type, title, amount, balance, created_at) VALUES (?,?,?,?,?,NOW())')
+                ->execute([(int)$user['id'], 'shop', mb_substr($logTitle, 0, 120), -$amount, $leftBalance]);
         } else {
             $leftCoin -= $amount;
             db()->prepare('UPDATE users SET coin = ? WHERE id = ?')->execute([$leftCoin, (int)$user['id']]);
+            db()->prepare('INSERT INTO coin_logs (user_id, type, title, amount, balance, created_at) VALUES (?,?,?,?,?,NOW())')
+                ->execute([(int)$user['id'], 'shop', mb_substr($logTitle, 0, 120), -$amount, $leftCoin]);
         }
 
         db()->commit();
@@ -168,23 +174,6 @@ function api_goods_buy(int $goodsId): void
         json_fail('兑换失败，请稍后再试', 500, 500);
     }
 
-    if ($currency === 'balance') {
-        balance_log(
-            (int)$user['id'],
-            'shop',
-            '兑换「' . body_preview((string)$goods['name'], 20) . '」x' . $quantity,
-            -$amount,
-            $leftBalance
-        );
-    } else {
-        coin_log(
-            (int)$user['id'],
-            'shop',
-            '兑换「' . body_preview((string)$goods['name'], 20) . '」x' . $quantity,
-            -$amount,
-            $leftCoin
-        );
-    }
     notify(
         (int)$user['id'],
         'order',

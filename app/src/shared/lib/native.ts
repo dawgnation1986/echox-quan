@@ -62,6 +62,12 @@ type EchoxNativeModule = {
   fsDelete(rel: string): boolean;
   fsImport(sourceUri: string, relPath: string): Promise<number>;
   setKeepAwake(on: boolean): void;
+  setProximityWake(on: boolean): void;
+  hasOverlayPermission(): boolean;
+  requestOverlayPermission(): void;
+  minimizeApp(): void;
+  showCallOverlay(name: string, video: boolean, elapsedSec: number): boolean;
+  hideCallOverlay(): void;
 };
 
 /**
@@ -80,6 +86,60 @@ if (Platform.OS === 'android') {
 }
 
 export const hasNativeLocation = !!nativeModule;
+
+/** 通话系统级悬浮窗 / 贴耳熄屏（Android；Web / 旧包静默降级） */
+export const systemCallOverlay = {
+  available: Platform.OS === 'android' && !!nativeModule && typeof nativeModule.showCallOverlay === 'function',
+  hasPermission(): boolean {
+    if (Platform.OS !== 'android' || !nativeModule?.hasOverlayPermission) return false;
+    try {
+      return !!nativeModule.hasOverlayPermission();
+    } catch {
+      return false;
+    }
+  },
+  requestPermission(): void {
+    if (Platform.OS !== 'android' || !nativeModule?.requestOverlayPermission) return;
+    try {
+      nativeModule.requestOverlayPermission();
+    } catch {
+      // 忽略
+    }
+  },
+  show(name: string, video: boolean, elapsedSec: number): boolean {
+    if (Platform.OS !== 'android' || !nativeModule?.showCallOverlay) return false;
+    try {
+      return !!nativeModule.showCallOverlay(name, video, Math.max(0, Math.floor(elapsedSec)));
+    } catch {
+      return false;
+    }
+  },
+  hide(): void {
+    if (Platform.OS !== 'android' || !nativeModule?.hideCallOverlay) return;
+    try {
+      nativeModule.hideCallOverlay();
+    } catch {
+      // 忽略
+    }
+  },
+  minimizeApp(): void {
+    if (Platform.OS !== 'android' || !nativeModule?.minimizeApp) return;
+    try {
+      nativeModule.minimizeApp();
+    } catch {
+      // 忽略
+    }
+  },
+  setProximity(on: boolean): void {
+    if (Platform.OS !== 'android' || !nativeModule?.setProximityWake) return;
+    try {
+      nativeModule.setProximityWake(on);
+    } catch {
+      // 忽略
+    }
+  },
+};
+
 
 /** 通话中保持屏幕常亮（Android FLAG_KEEP_SCREEN_ON；Web/iOS/旧包静默跳过） */
 export function setNativeKeepAwake(on: boolean): void {

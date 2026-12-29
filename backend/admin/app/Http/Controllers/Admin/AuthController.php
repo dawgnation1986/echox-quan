@@ -5,6 +5,7 @@ namespace App\Http\Controllers\Admin;
 use App\Http\Controllers\Admin\Concerns\BackendAccounts;
 use App\Http\Controllers\Controller;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
 
 class AuthController extends Controller
@@ -24,13 +25,35 @@ class AuthController extends Controller
         $username = trim((string)$request->input('username'));
         $password = (string)$request->input('password');
 
+        // 登录失败限制：同一账号 + IP 连续失败 5 次锁定 10 分钟
+        $ip = (string)$request->ip();
+        $failKey = 'admin_login_fail:' . sha1(strtolower($username) . '|' . $ip);
+        $fail = Cache::get($failKey);
+        if (is_array($fail) && (int)($fail['n'] ?? 0) >= 5 && (int)($fail['until'] ?? 0) > time()) {
+            $mins = max(1, (int)ceil(((int)$fail['until'] - time()) / 60));
+            return back()->withErrors(['username' => '登录失败次数过多，请 ' . $mins . ' 分钟后再试'])->withInput();
+        }
+        $failLogin = function () use ($failKey, $fail): string {
+            $n = (int)($fail['n'] ?? 0);
+            if ((int)($fail['until'] ?? 0) > 0 && (int)$fail['until'] <= time()) {
+                $n = 0;
+            }
+            $n++;
+            $until = $n >= 5 ? time() + 600 : 0;
+            Cache::put($failKey, ['n' => $n, 'until' => $until], 3600);
+            if ($until > 0) {
+                return '账号或密码不正确，失败次数过多，已锁定 10 分钟';
+            }
+            return '账号或密码不正确';
+        };
+
         $admin = DB::table('admin_users')->where('username', $username)->first();
         $ok = $admin && (int)$admin->status === 1 && password_verify($password, (string)$admin->password);
 
         if (!$ok) {
             // 后台账号被停用时不走 APP 密码兜底
             if ($admin && (int)$admin->status !== 1) {
-                return back()->withErrors(['username' => '账号或密码不正确'])->withInput();
+                return back()->withErrors(['username' => $failLogin()])->withInput();
             }
             // 管理员、客服账号直接用 APP 账号密码也能登后台，密码在 APP 里改过后台跟着变
             $appUser = null;
@@ -54,10 +77,12 @@ class AuthController extends Controller
             }
         }
         if (!$ok) {
-            return back()->withErrors(['username' => '账号或密码不正确'])->withInput();
+            return back()->withErrors(['username' => $failLogin()])->withInput();
         }
+        Cache::forget($failKey);
 
         $request->session()->regenerate();
+        $request->session()->put('admin_last_active', time());
         $request->session()->put('admin_id', (int)$admin->id);
         DB::table('admin_users')->where('id', $admin->id)->update(['last_login' => now()]);
         DB::table('admin_logs')->insert([

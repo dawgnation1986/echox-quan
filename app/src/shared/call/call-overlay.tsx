@@ -14,8 +14,19 @@ import { CallVideo } from './call-video';
  * - 视频通话中：远端画面铺满、本地画面右上角小窗、静音 / 摄像头 / 扬声器 / 挂断
  */
 export function CallHost() {
-  const { state, acceptCall, declineCall, hangup, toggleMute, toggleSpeaker, toggleCam, flipCamera, minimize, restore } =
-    useCall();
+  const {
+    state,
+    acceptCall,
+    declineCall,
+    hangup,
+    toggleMute,
+    toggleSpeaker,
+    toggleCam,
+    switchToVoice,
+    flipCamera,
+    minimize,
+    restore,
+  } = useCall();
   const insets = useSafeAreaInsets();
   const pulse = useRef(new Animated.Value(0)).current;
   const { phase } = state;
@@ -139,6 +150,7 @@ export function CallHost() {
             active={!state.camOn}
             onPress={toggleCam}
           />
+          <CallCtrl icon="call-outline" label="切语音" onPress={switchToVoice} />
           <CallCtrl
             icon={state.speaker ? 'volume-high' : 'volume-low'}
             label={state.speaker ? '扬声器' : '听筒'}
@@ -382,7 +394,7 @@ const styles = StyleSheet.create({
     alignItems: 'flex-end',
     paddingHorizontal: 34,
   },
-  ctrlWrap: { alignItems: 'center', gap: 8, minWidth: 68 },
+  ctrlWrap: { alignItems: 'center', gap: 8, minWidth: 58 },
   ctrlBtn: {
     width: 62,
     height: 62,
@@ -455,7 +467,7 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     justifyContent: 'space-evenly',
     alignItems: 'flex-end',
-    paddingHorizontal: 18,
+    paddingHorizontal: 8,
     paddingTop: 26,
     backgroundColor: 'rgba(2,6,23,0.34)',
   },
