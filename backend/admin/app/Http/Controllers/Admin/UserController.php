@@ -469,6 +469,10 @@ class UserController extends Controller
         };
         $beforeName = $labelOf($beforeCode);
         $afterName = $role ? (string)$role->name : '普通用户';
+        $unchanged = $beforeCode === $code && ($linked ? (int)$linked->status === 1 : $code === '');
+        if ($unchanged) {
+            return back()->with('ok', '身份组没有变化（当前：' . $afterName . '）');
+        }
 
         DB::transaction(function () use ($user, $id, $role, $code, $linked, $superCodes) {
             if ($code === '') {
@@ -504,11 +508,14 @@ class UserController extends Controller
         });
 
         $this->logAction($request, '调整身份组', "用户 #{$id} {$user->username}：{$beforeName} → {$afterName}");
+        // 调整身份组后给用户发一条站内通知（APP 通知中心可见）
         $this->pushNotify(
             $id,
             'system',
             '身份组变更',
-            $code === '' ? '你的后台身份已收回，当前为普通用户' : '你的身份组已调整为「' . $afterName . '」'
+            $code === ''
+                ? '你的身份组由「' . $beforeName . '」调整为「普通用户」，后台入口已收回'
+                : '你的身份组由「' . $beforeName . '」调整为「' . $afterName . '」'
         );
         return back()->with('ok', $code === ''
             ? '已设为普通用户，后台入口已收回'

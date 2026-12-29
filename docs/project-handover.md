@@ -739,3 +739,4 @@ git -c http.proxy=http://127.0.0.1:7897 -c http.sslBackend=openssl push origin H
 - 登录兼容：`AuthController::login` 的 APP 密码兜底放宽为「`backendRoleForUser !== null` 或 `admin_users` 已有该账号记录」，这样自定义权限组也能用 APP 密码登录后台，并在登录时把 `admin_users.password` 同步成 APP 最新 hash。
 - 样式：`public/assets/admin.css` 新增 `.idg-grid / .idg-item / .idg-text / .idg-name / .idg-code / .idg-note / .idg-foot` 与 `.field-grow / .mt-10 / .mb-12`；show.blade.php 里的内联 `style="..."` 已全部清掉（grep 0）。
 - 实测（本地 8091）：u17 啾啾 普通用户 → ops（admin_users 新增 role=ops，users.role=admin）→ admin（users.role=super）→ 普通用户（记录删除，role=user）；自己改自己被拦「不能修改自己当前登录账号的身份组」；临时自定义组 editor（comments）用 APP 密码登录成功、/admin/comments 200、/admin/users 403；改 APP 密码后登录自动同步 admin_users.password。已部署生产并 `view:clear`。
+- 身份组保存成功会写一条站内通知（notifications，标题「身份组变更」，内容「你的身份组由 X 调整为 Y」 / 收回后台入口）；选择与当前相同的身份组时提示「身份组没有变化」不写通知、不记日志。
