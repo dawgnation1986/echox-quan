@@ -2,9 +2,11 @@ import {
   ensureCallPermissions,
   initCallEngine,
   selectSpeaker,
+  setCallKeepAwake,
   startCallAudio,
   stopCallAudio,
 } from './engine';
+import { startCallRing, stopCallRing } from './ringtone';
 import { Room, RoomEvent, Track } from 'livekit-client';
 import type { Participant, TrackPublication } from 'livekit-client';
 import React, {
@@ -45,6 +47,10 @@ export type CallState = {
   localVideo: CallTrackRef | null;
   /** 正在连接 LiveKit（接听/拨号建立中） */
   connecting: boolean;
+  /** 本端摄像头朝向（视频通话翻转用） */
+  facing: 'user' | 'environment';
+  /** 通话已最小化为悬浮小窗 */
+  minimized: boolean;
 };
 
 export type CallApi = {
@@ -52,12 +58,18 @@ export type CallApi = {
   /** 通话功能是否开启（/call/config） */
   enabled: boolean;
   startCall: (peer: CallPeer, type: 1 | 2) => Promise<void>;
-  acceptCall: () => Promise<void>;
+  /** audioOnly=true：视频来电按语音接听（服务端把 type 降为 1，主叫端也切语音） */
+  acceptCall: (audioOnly?: boolean) => Promise<void>;
   declineCall: () => Promise<void>;
   hangup: () => Promise<void>;
   toggleMute: () => Promise<void>;
   toggleSpeaker: () => Promise<void>;
   toggleCam: () => Promise<void>;
+  /** 翻转前后摄像头（视频通话） */
+  flipCamera: () => Promise<void>;
+  /** 最小化 / 还原通话悬浮小窗 */
+  minimize: () => void;
+  restore: () => void;
 };
 
 const initialCallState: CallState = {
@@ -72,6 +84,8 @@ const initialCallState: CallState = {
   remoteVideo: null,
   localVideo: null,
   connecting: false,
+  facing: 'user',
+  minimized: false,
 };
 
 export function formatCallDuration(sec: number): string {
@@ -173,6 +187,7 @@ export function CallProvider({ children }: { children: React.ReactNode }) {
     async function reset() {
       clearTimers();
       stopVibration();
+      stopCallRing();
       callRef.current = null;
       startedAtRef.current = 0;
       localEndRef.current = false;
@@ -318,11 +333,24 @@ export function CallProvider({ children }: { children: React.ReactNode }) {
       } else {
         setState((prev) => ({ ...prev, connecting: false }));
       }
+      // 视频通话被对方按「语音接听」：服务端把 type 降成 1，本端关摄像头切回语音界面
+      if (call.type === 1) {
+        const room = roomRef.current;
+        if (room) {
+          try {
+            await room.localParticipant.setCameraEnabled(false);
+          } catch {
+            // 忽略
+          }
+        }
+        setState((prev) => ({ ...prev, type: 1, camOn: false, speaker: false }));
+        void selectSpeaker(false);
+      }
       startDuration();
       startStatusPoll(call.id, 'active');
     }
 
-    function startStatusPoll(id: number, mode: 'outgoing' | 'active') {
+    function startStatusPoll(id: number, mode: 'outgoing' | 'incoming' | 'active') {
       if (statusTimerRef.current) clearInterval(statusTimerRef.current);
       let busy = false;
       statusTimerRef.current = setInterval(
@@ -352,6 +380,19 @@ export function CallProvider({ children }: { children: React.ReactNode }) {
                 callRef.current = null;
                 await reset();
                 toastRef.current.show('通话已结束');
+              }
+            } else if (mode === 'incoming') {
+              // 来电响铃中：主叫取消 / 超时未接，及时停铃并收起来电界面
+              if (call.status === 'canceled' || call.status === 'ended') {
+                localEndRef.current = true;
+                callRef.current = null;
+                await reset();
+                toastRef.current.show('对方已取消');
+              } else if (call.status === 'missed') {
+                localEndRef.current = true;
+                callRef.current = null;
+                await reset();
+                toastRef.current.show('未接来电');
               }
             } else if (
               call.status === 'ended' ||
@@ -403,6 +444,8 @@ export function CallProvider({ children }: { children: React.ReactNode }) {
           // 忽略
         }
       }
+      startCallRing();
+      startStatusPoll(call.id, 'incoming');
       const timeoutSec = call.ring_timeout || 45;
       ringTimerRef.current = setTimeout(
         async () => {
@@ -469,15 +512,16 @@ export function CallProvider({ children }: { children: React.ReactNode }) {
       }
     }
 
-    async function acceptCall() {
+    async function acceptCall(audioOnly = false) {
       const call = callRef.current;
       if (!call || stateRef.current.phase !== 'incoming') return;
       clearRingTimer();
       stopVibration();
+      stopCallRing();
       localEndRef.current = false;
       setState((prev) => ({ ...prev, connecting: true }));
       try {
-        const accepted = await Api.callAccept(call.id);
+        const accepted = await Api.callAccept(call.id, audioOnly);
         if (!accepted) throw new Error('接听失败');
         callRef.current = accepted;
         startedAtRef.current = Date.now();
@@ -527,6 +571,7 @@ export function CallProvider({ children }: { children: React.ReactNode }) {
       callRef.current = null;
       clearTimers();
       stopVibration();
+      stopCallRing();
       if (call) {
         try {
           if (phase === 'active') await Api.callEnd(call.id);
@@ -571,6 +616,36 @@ export function CallProvider({ children }: { children: React.ReactNode }) {
       }
     }
 
+    async function flipCamera() {
+      const room = roomRef.current;
+      if (!room) return;
+      const pub = room.localParticipant.getTrackPublication(Track.Source.Camera);
+      const track: any = pub?.track;
+      const next: 'user' | 'environment' = stateRef.current.facing === 'user' ? 'environment' : 'user';
+      try {
+        if (Platform.OS === 'web') {
+          await track?.restartTrack?.({ facingMode: next });
+        } else {
+          const mt = track?.mediaStreamTrack;
+          if (!mt || typeof mt._switchCamera !== 'function') throw new Error('unsupported');
+          mt._switchCamera();
+        }
+        setState((prev) => ({ ...prev, facing: next }));
+      } catch {
+        toastRef.current.show('当前设备不支持切换摄像头');
+      }
+    }
+
+    function minimize() {
+      if (stateRef.current.phase === 'active') {
+        setState((prev) => ({ ...prev, minimized: true }));
+      }
+    }
+
+    function restore() {
+      setState((prev) => ({ ...prev, minimized: false }));
+    }
+
     return {
       onIncoming,
       startCall,
@@ -580,6 +655,9 @@ export function CallProvider({ children }: { children: React.ReactNode }) {
       toggleMute,
       toggleSpeaker,
       toggleCam,
+      flipCamera,
+      minimize,
+      restore,
       reset,
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -587,6 +665,15 @@ export function CallProvider({ children }: { children: React.ReactNode }) {
 
   const helpersRef = useRef(helpers);
   helpersRef.current = helpers;
+
+  // 响铃 / 通话期间保持屏幕常亮
+  const callActive = state.phase !== 'idle';
+  useEffect(() => {
+    setCallKeepAwake(callActive);
+    return () => {
+      setCallKeepAwake(false);
+    };
+  }, [callActive]);
 
   // 通话功能开关（登录后拉取，回到前台再刷新一次）
   useEffect(() => {
@@ -668,12 +755,15 @@ export function CallProvider({ children }: { children: React.ReactNode }) {
       state,
       enabled,
       startCall: (peer, type) => helpers.startCall(peer, type),
-      acceptCall: () => helpers.acceptCall(),
+      acceptCall: (audioOnly) => helpers.acceptCall(audioOnly),
       declineCall: () => helpers.declineCall(),
       hangup: () => helpers.hangup(),
       toggleMute: () => helpers.toggleMute(),
       toggleSpeaker: () => helpers.toggleSpeaker(),
       toggleCam: () => helpers.toggleCam(),
+      flipCamera: () => helpers.flipCamera(),
+      minimize: () => helpers.minimize(),
+      restore: () => helpers.restore(),
     }),
     [state, enabled, helpers],
   );

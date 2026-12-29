@@ -718,3 +718,14 @@ git -c http.proxy=http://127.0.0.1:7897 -c http.sslBackend=openssl push origin H
 - **坑**：`CallProvider` 的 `helpers` 用 `useMemo(..., [])` 缓存，闭包里的 `uid` 永远是首次渲染的 0（登录状态异步恢复）→ `startCall` 一直弹「登录后才能通话」。已改成 `uidRef`。
 - **实测**（本地 `php -S 127.0.0.1:8090` + 双 Chrome CDP `.cache/cdp-call1.mjs`）：A（demo）群聊发起语音 → 成员弹层出现阿特拉斯 → 去电界面 → B（atlas）来电弹层「邀请你进行语音通话」→ 接听 → 双方通话中（计时、静音/听筒/挂断）→ 挂断 → 双方回到空闲，记录 `已结束 outgoing=true duration=7s`。
 - **构建结果**：GitHub Actions run 69 成功（2026-12-29 20:53），LiveKit / webrtc 原生模块编译通过，Release **v1.1.69**（`echox-1.1.69-10169.apk`，70.18MB，含 arm64-v8a + armeabi-v7a）。真机上还需实测麦克风/摄像头与扬声器切换。
+
+## 微信式通话补齐（2026-12-29 晚）
+
+- **来电铃声**：`app/assets/sounds/call_ring.wav`（脚本合成的两声提示音，循环）+ `app/src/shared/call/ringtone.ts`（expo-audio 播放，`startCallRing/stopCallRing`）；来电响铃、接听/拒绝/取消/挂断/结束都停。web 单文件会把 wav 内联成 base64。
+- **视频来电三种选择**：视频来电底部是 拒绝 / 语音接听 / 接听；`POST /api/call/accept` 新增 `audio_only=1` → 服务端把 `calls.type` 改成 1；主叫端轮询到 `active` 时 type=1，会关摄像头并切语音界面（`beginActive` 里处理）。
+- **翻转摄像头**：视频通话本地小窗左下角按钮；原生调 `mediaStreamTrack._switchCamera()`，Web 调 `LocalVideoTrack.restartTrack({facingMode})`；`state.facing` 控制本地小窗是否镜像。
+- **最小化悬浮小窗**：通话中左上角 chevron 按钮（`minimize`/`restore`，`CallState.minimized`）；最小化后 `CallHost` 渲染右上角深色小卡片（头像或远端视频缩略 + 名字 + 计时 + 挂断），点卡片还原。只在 App 内悬浮，不是系统级悬浮窗。
+- **保持屏幕常亮**：`EchoxNative.setKeepAwake(on)`（Android `FLAG_KEEP_SCREEN_ON`，Kotlin 模块里新增 Function），`engine.ts` 的 `setCallKeepAwake` 包一层、Web no-op；`CallProvider` 在 `phase !== 'idle'` 时打开。
+- **响铃中主叫取消**：来电界面也开 `/call/status` 轮询（`startStatusPoll(id,'incoming')`，2.5s），主叫取消/超时后被叫立即停铃收起来电界面，提示「对方已取消」/「未接来电」。
+- **实测**（`.cache/cdp-call2.mjs` 双 Chrome）：视频来电 3 按钮渲染 → 语音接听双方切语音（无摄像头按钮）→ 最小化出现小卡片、点开还原 → 挂断提示；视频接听双端视频（静音/关摄像头/翻转/最小化都在）→ 翻转点击、关摄像头切「开摄像头」；主叫取消后 2.6s 内被叫弹「对方已取消」且来电界面消失；`/call/history` 记录 type 1/2/1 正确；无 console 错误。
+- **未做（微信有但这次没做）**：后台/锁屏来电（需推送/前台服务）、系统级悬浮窗（需悬浮窗权限）、距离感应熄屏、视频通话中切换语音、多人通话。

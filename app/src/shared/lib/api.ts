@@ -1161,7 +1161,8 @@ export const Api = {
     request<CallInfo>('/call/create', { method: 'POST', body: { to, type } }),
   callIncoming: () => request<{ call: CallInfo | null }>('/call/incoming'),
   callStatus: (id: number) => request<{ call: CallInfo | null }>(`/call/status?id=${id}`),
-  callAccept: (id: number) => request<CallInfo>('/call/accept', { method: 'POST', body: { id } }),
+  callAccept: (id: number, audioOnly = false) =>
+    request<CallInfo>('/call/accept', { method: 'POST', body: { id, audio_only: audioOnly ? 1 : 0 } }),
   callDecline: (id: number) =>
     request<{ id: number; status: string }>('/call/decline', { method: 'POST', body: { id } }),
   callCancel: (id: number) =>

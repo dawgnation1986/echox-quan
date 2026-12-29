@@ -14,7 +14,8 @@ import { CallVideo } from './call-video';
  * - 视频通话中：远端画面铺满、本地画面右上角小窗、静音 / 摄像头 / 扬声器 / 挂断
  */
 export function CallHost() {
-  const { state, acceptCall, declineCall, hangup, toggleMute, toggleSpeaker, toggleCam } = useCall();
+  const { state, acceptCall, declineCall, hangup, toggleMute, toggleSpeaker, toggleCam, flipCamera, minimize, restore } =
+    useCall();
   const insets = useSafeAreaInsets();
   const pulse = useRef(new Animated.Value(0)).current;
   const { phase } = state;
@@ -45,6 +46,34 @@ export function CallHost() {
   const active = phase === 'active';
   const incoming = phase === 'incoming';
 
+  /* ---------------------------------------------------------------- 最小化悬浮小窗 */
+  if (active && state.minimized) {
+    return (
+      <View pointerEvents="box-none" style={styles.miniRoot}>
+        <Pressable
+          style={[styles.miniCard, { top: insets.top + 12 }]}
+          onPress={restore}
+          accessibilityLabel="展开通话"
+        >
+          {isVideo && state.remoteVideo ? (
+            <CallVideo trackRef={state.remoteVideo} style={styles.miniThumb} />
+          ) : (
+            <Avatar uri={peer?.avatar} name={name} size={40} />
+          )}
+          <View style={styles.miniInfo}>
+            <Text style={styles.miniName} numberOfLines={1}>
+              {name}
+            </Text>
+            <Text style={styles.miniTime}>{formatCallDuration(state.durationSec)}</Text>
+          </View>
+          <Pressable style={styles.miniHang} onPress={hangup} hitSlop={6} accessibilityLabel="挂断">
+            <Ionicons name="call" size={16} color="#ffffff" style={styles.hangIcon} />
+          </Pressable>
+        </Pressable>
+      </View>
+    );
+  }
+
   const statusText = active
     ? `${formatCallDuration(state.durationSec)}${state.connecting ? ' · 正在接通…' : ''}`
     : incoming
@@ -72,12 +101,23 @@ export function CallHost() {
 
         {state.camOn && state.localVideo ? (
           <View style={[styles.pip, { top: insets.top + 14 }]}>
-            <CallVideo trackRef={state.localVideo} mirror zOrder={1} style={styles.pipVideo} />
+            <CallVideo
+              trackRef={state.localVideo}
+              mirror={state.facing === 'user'}
+              zOrder={1}
+              style={styles.pipVideo}
+            />
+            <Pressable style={styles.pipFlip} onPress={flipCamera} hitSlop={8} accessibilityLabel="翻转摄像头">
+              <Ionicons name="camera-reverse" size={16} color="#ffffff" />
+            </Pressable>
           </View>
         ) : null}
 
-        <View style={[styles.videoTop, { paddingTop: insets.top + 12, paddingRight: 130 }]} pointerEvents="none">
-          <View style={styles.videoTopPill}>
+        <View style={[styles.videoTop, { paddingTop: insets.top + 12 }]} pointerEvents="box-none">
+          <Pressable style={styles.miniBtn} onPress={minimize} hitSlop={6} accessibilityLabel="最小化">
+            <Ionicons name="chevron-down" size={20} color="#ffffff" />
+          </Pressable>
+          <View style={styles.videoTopPill} pointerEvents="none">
             <Ionicons name="videocam" size={14} color="#ffffff" />
             <Text style={styles.videoTopName} numberOfLines={1}>
               {name}
@@ -115,6 +155,14 @@ export function CallHost() {
   if (active) {
     return (
       <View style={[styles.root, styles.darkBg]}>
+        <Pressable
+          style={[styles.voiceMiniBtn, { top: insets.top + 12 }]}
+          onPress={minimize}
+          hitSlop={8}
+          accessibilityLabel="最小化"
+        >
+          <Ionicons name="chevron-down" size={22} color="#ffffff" />
+        </Pressable>
         <View style={[styles.centerBody, { paddingTop: insets.top + 72 }]}>
           <Avatar uri={peer?.avatar} name={name} size={116} />
           <Text style={styles.darkName}>{name}</Text>
@@ -167,10 +215,18 @@ export function CallHost() {
 
       <View style={[styles.answerRow, { paddingBottom: Math.max(insets.bottom, 28) + 30 }]}>
         {incoming ? (
-          <>
-            <BigBtn color="#ef4444" icon="call" label="拒绝" rotate onPress={declineCall} />
-            <BigBtn color="#22c55e" icon="call" label="接听" onPress={acceptCall} />
-          </>
+          isVideo ? (
+            <>
+              <BigBtn color="#ef4444" icon="call" label="拒绝" rotate onPress={declineCall} />
+              <BigBtn color="#22c55e" icon="call" label="语音接听" onPress={() => acceptCall(true)} />
+              <BigBtn color="#22c55e" icon="videocam" label="接听" onPress={() => acceptCall()} />
+            </>
+          ) : (
+            <>
+              <BigBtn color="#ef4444" icon="call" label="拒绝" rotate onPress={declineCall} />
+              <BigBtn color="#22c55e" icon="call" label="接听" onPress={() => acceptCall()} />
+            </>
+          )
         ) : (
           <BigBtn color="#ef4444" icon="call" label="取消" rotate onPress={hangup} />
         )}
@@ -294,7 +350,7 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     justifyContent: 'space-evenly',
     alignItems: 'center',
-    paddingHorizontal: 44,
+    paddingHorizontal: 18,
   },
   bigWrap: { alignItems: 'center', gap: 10, minWidth: 96 },
   bigBtn: {
@@ -373,9 +429,13 @@ const styles = StyleSheet.create({
     left: 0,
     right: 0,
     paddingHorizontal: 14,
-    alignItems: 'flex-start',
+    paddingRight: 130,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
   },
   videoTopPill: {
+    flexShrink: 1,
     flexDirection: 'row',
     alignItems: 'center',
     gap: 7,
@@ -398,5 +458,73 @@ const styles = StyleSheet.create({
     paddingHorizontal: 18,
     paddingTop: 26,
     backgroundColor: 'rgba(2,6,23,0.34)',
+  },
+
+  miniRoot: {
+    ...StyleSheet.absoluteFillObject,
+    zIndex: 90,
+    elevation: 90,
+  },
+  miniCard: {
+    position: 'absolute',
+    right: 12,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 10,
+    backgroundColor: 'rgba(15,23,42,0.94)',
+    borderRadius: 18,
+    paddingLeft: 10,
+    paddingRight: 8,
+    paddingVertical: 8,
+    borderWidth: 1,
+    borderColor: 'rgba(255,255,255,0.14)',
+    shadowColor: '#000000',
+    shadowOpacity: 0.3,
+    shadowRadius: 12,
+    shadowOffset: { width: 0, height: 6 },
+    elevation: 12,
+  },
+  miniThumb: { width: 40, height: 56, borderRadius: 10, overflow: 'hidden', backgroundColor: '#111827' },
+  miniInfo: { minWidth: 64, maxWidth: 104 },
+  miniName: { color: '#ffffff', fontSize: 13.5, fontWeight: '700' },
+  miniTime: { color: 'rgba(255,255,255,0.7)', fontSize: 12, fontWeight: '600', marginTop: 2 },
+  miniHang: {
+    width: 34,
+    height: 34,
+    borderRadius: 17,
+    backgroundColor: '#ef4444',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  hangIcon: { transform: [{ rotate: '135deg' }] },
+  pipFlip: {
+    position: 'absolute',
+    left: 6,
+    bottom: 6,
+    width: 30,
+    height: 30,
+    borderRadius: 15,
+    backgroundColor: 'rgba(15,23,42,0.62)',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  miniBtn: {
+    width: 40,
+    height: 40,
+    borderRadius: 20,
+    backgroundColor: 'rgba(15,23,42,0.55)',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  voiceMiniBtn: {
+    position: 'absolute',
+    left: 14,
+    zIndex: 2,
+    width: 40,
+    height: 40,
+    borderRadius: 20,
+    backgroundColor: 'rgba(255,255,255,0.14)',
+    alignItems: 'center',
+    justifyContent: 'center',
   },
 });

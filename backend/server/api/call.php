@@ -276,12 +276,17 @@ function api_call_accept(): void
     $uid = (int)$user['id'];
     call_require_enabled();
     $id = int_input('id');
+    // 视频来电可以选「语音接听」：把通话类型降成语音，主叫端轮询到后也会切到语音界面并关摄像头
+    $audioOnly = int_input('audio_only') === 1;
     $row = call_row_for_user($id, $uid);
     if (!$row || (int)$row['callee_id'] !== $uid) {
         json_fail('通话不存在', 404, 404);
     }
     call_expire_stale();
-    $upd = db()->prepare("UPDATE calls SET status = 'active', started_at = NOW() WHERE id = ? AND status = 'ringing'");
+    $sql = $audioOnly
+        ? "UPDATE calls SET status = 'active', started_at = NOW(), type = 1 WHERE id = ? AND status = 'ringing'"
+        : "UPDATE calls SET status = 'active', started_at = NOW() WHERE id = ? AND status = 'ringing'";
+    $upd = db()->prepare($sql);
     $upd->execute([$id]);
     $fresh = call_row($id);
     if (!$fresh || $upd->rowCount() === 0) {

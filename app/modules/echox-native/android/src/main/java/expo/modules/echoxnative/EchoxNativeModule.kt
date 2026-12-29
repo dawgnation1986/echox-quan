@@ -18,6 +18,7 @@ import android.os.Handler
 import android.os.Looper
 import android.provider.Settings
 import android.util.Base64
+import android.view.WindowManager
 import androidx.core.app.ActivityCompat
 import androidx.core.content.ContextCompat
 import com.jcraft.jsch.ChannelShell
@@ -491,6 +492,19 @@ class EchoxNativeModule : Module() {
           promise.reject("E_BUILTIN_SH", e.message ?: "命令执行失败", e)
         }
       }.start()
+    }
+
+    Function("setKeepAwake") { on: Boolean ->
+      val activity = appContext.currentActivity
+      if (activity != null) {
+        activity.runOnUiThread {
+          if (on) {
+            activity.window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+          } else {
+            activity.window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+          }
+        }
+      }
     }
 
     Function("hasTermuxPermission") {

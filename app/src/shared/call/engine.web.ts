@@ -10,3 +10,5 @@ export async function startCallAudio(_type: 1 | 2): Promise<void> {}
 export async function stopCallAudio(): Promise<void> {}
 
 export async function selectSpeaker(_on: boolean): Promise<void> {}
+
+export function setCallKeepAwake(_on: boolean): void {}

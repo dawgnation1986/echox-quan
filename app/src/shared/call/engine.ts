@@ -1,6 +1,8 @@
 import { AudioSession, AndroidAudioTypePresets, registerGlobals } from '@livekit/react-native';
 import { PermissionsAndroid, Platform } from 'react-native';
 
+import { setNativeKeepAwake } from '../lib/native';
+
 /**
  * 通话引擎（原生端）：
  * - 模块加载时调用 registerGlobals()，把 WebRTC 全局对象注入后再加载 livekit-client
@@ -61,6 +63,11 @@ export async function stopCallAudio(): Promise<void> {
   } catch {
     // 忽略
   }
+}
+
+/** 通话中保持屏幕常亮 */
+export function setCallKeepAwake(on: boolean): void {
+  setNativeKeepAwake(on);
 }
 
 /** 切换扬声器（on=true 扬声器，on=false 听筒/耳机） */

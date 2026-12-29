@@ -61,6 +61,7 @@ type EchoxNativeModule = {
   fsMkdir(rel: string): boolean;
   fsDelete(rel: string): boolean;
   fsImport(sourceUri: string, relPath: string): Promise<number>;
+  setKeepAwake(on: boolean): void;
 };
 
 /**
@@ -79,6 +80,16 @@ if (Platform.OS === 'android') {
 }
 
 export const hasNativeLocation = !!nativeModule;
+
+/** 通话中保持屏幕常亮（Android FLAG_KEEP_SCREEN_ON；Web/iOS/旧包静默跳过） */
+export function setNativeKeepAwake(on: boolean): void {
+  if (Platform.OS !== 'android' || !nativeModule?.setKeepAwake) return;
+  try {
+    nativeModule.setKeepAwake(on);
+  } catch {
+    // 忽略
+  }
+}
 export const hasNativeSsh = !!nativeModule;
 export const hasNativeTerminal = !!nativeModule;
 
