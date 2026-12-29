@@ -368,18 +368,29 @@ function api_call_history(): void
     json_ok(['list' => $list]);
 }
 
-/** GET /call/members：群聊里最近发过言的成员（群里选人发起通话用，不含自己） */
+/** GET /call/members：可发起通话的人（私信联系人 + 群聊最近发言人优先，其余活跃用户兜底；不含自己） */
 function api_call_members(): void
 {
     $user = require_user();
     $uid = (int)$user['id'];
     $stmt = db()->prepare(
-        'SELECT u.*, t.last_mid FROM users u
-         INNER JOIN (SELECT user_id, MAX(id) AS last_mid FROM messages WHERE user_id <> ? GROUP BY user_id) t ON t.user_id = u.id
-         WHERE u.status = 1
-         ORDER BY t.last_mid DESC LIMIT 40'
+        'SELECT u.*,
+                GREATEST(COALESCE(dm.last_mid, 0), COALESCE(g.last_mid, 0)) AS last_mid
+         FROM users u
+         LEFT JOIN (
+             SELECT other_id, MAX(id) AS last_mid FROM (
+                 SELECT id, IF(from_id = ?, to_id, from_id) AS other_id
+                 FROM direct_messages WHERE from_id = ? OR to_id = ?
+             ) d GROUP BY other_id
+         ) dm ON dm.other_id = u.id
+         LEFT JOIN (
+             SELECT user_id, MAX(id) AS last_mid FROM messages WHERE user_id <> ? GROUP BY user_id
+         ) g ON g.user_id = u.id
+         WHERE u.status = 1 AND u.id <> ?
+         ORDER BY (dm.last_mid IS NULL AND g.last_mid IS NULL) ASC, last_mid DESC, u.id DESC
+         LIMIT 40'
     );
-    $stmt->execute([$uid]);
+    $stmt->execute([$uid, $uid, $uid, $uid, $uid]);
     $list = [];
     foreach ($stmt->fetchAll() as $row) {
         $list[] = user_brief($row);

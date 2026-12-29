@@ -94,6 +94,7 @@ export function Press({
   style,
   disabled,
   hitSlop = 8,
+  accessibilityLabel,
 }: {
   children: React.ReactNode;
   onPress?: () => void;
@@ -102,6 +103,7 @@ export function Press({
   style?: StyleProp<ViewStyle>;
   disabled?: boolean;
   hitSlop?: number;
+  accessibilityLabel?: string;
 }) {
   const scale = useRef(new Animated.Value(1)).current;
   const animate = (to: number) =>
@@ -120,6 +122,7 @@ export function Press({
       hitSlop={hitSlop}
       onPressIn={() => !disabled && animate(0.965)}
       onPressOut={() => animate(1)}
+      accessibilityLabel={accessibilityLabel}
       style={[style, { transform: [{ scale }] }]}
     >
       {children}

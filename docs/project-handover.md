@@ -707,3 +707,14 @@ git -c http.proxy=http://127.0.0.1:7897 -c http.sslBackend=openssl push origin H
 - **Go 管理面板**：`rtc-panel/`（`main.go`、`livekit.go`、`templates/*.html`、`static/{bootstrap.min.css,bootstrap.bundle.min.js,bootstrap-icons.css,panel.css,fonts/*}`，模板与静态资源 `go:embed`）；部署在 `/opt/echox-rtc/panel/echox-panel` + `config.json` + `panel.db`，systemd `echox-panel` 监听 `127.0.0.1:7886`，`base_path=/rtc-panel`；nginx `location ^~ /rtc-panel` → 7886 且仅 `myadmin.` 域名可访问，入口 `https://myadmin.miyuku.dpdns.org/rtc-panel/`（首次 `/setup` 创建管理员，当前已建 `admin`，密码部署时设定、请在「个人账号」中修改）；页面：仪表盘（房间/通话统计、服务与服务器状态）、通话记录（筛选/分页）、实时房间（结束房间、参与者、移出、静音/取消静音轨道）、服务管理（echox-livekit / echox-asr / nginx 的启动/重启/停止 + journalctl 日志）、语音识别（echox-asr 健康、模型列表、读写 app_config `asr_*`）、管理员（SQLite + bcrypt，新增/禁用/重置密码/删除）、操作日志、个人账号、面板设置。
 - **验证**：`npx tsc --noEmit` 0 错；本地 curl 测 `/api/voice/transcribe` 识别中文准确；CDP `.cache/cdp-voice3.mjs` 走查聊天语音全屏层（按住出现「语音输入 / 请说话… / 松开发送 / 取消 / 声波」→ 松开生成 2″ 语音气泡；快速点按提示「说话时间太短」；无 console 错误）；`backend/web.html` 重建并经 SFTP 上传线上；Android Release run 67 成功，GitHub Release **v1.1.67**（`echox-1.1.67-10167.apk`，52.96MB）；面板全部页面本地与公网 curl 冒烟 200。
 - **待做**：APP 端通话界面（安装 `@livekit/react-native`、`@livekit/react-native-webrtc`、`livekit-client`，`registerGlobals()`，`CallProvider` 轮询 `/call/incoming`，来电/拨号/通话中/视频浮层与私信、群聊入口；需要 prebuild 原生工程后重新 CI 构建 APK）。
+
+## APP 端语音 / 视频通话（2026-12-29）
+
+- **腾讯 TUICallKit 的 UI 不能单独用**：它的面板依赖闭源的 TRTC / IM SDK，所以通话界面是我们自己按微信蓝白风格写的（`app/src/shared/call/`），通道还是 LiveKit。
+- **依赖**：`@livekit/react-native`（`registerGlobals()` 在模块加载时调一次）、`@livekit/react-native-webrtc`、`livekit-client`（仅 Web）；`app.json` 加了 `@livekit/react-native-expo-plugin`（`android.audioType=communication`）和 `CAMERA / MODIFY_AUDIO_SETTINGS / BLUETOOTH_CONNECT / WAKE_LOCK` 权限，iOS 补了相机/麦克风文案。
+- **代码**（`app/src/shared/call/`）：`engine.ts` / `engine.web.ts`（权限、音频会话、扬声器切换，Web 空实现）、`call-video.tsx` / `call-video.web.tsx`（远端/本地画面）、`call-context.tsx`（`CallProvider` / `useCall`，来电轮询、拨号、接听、挂断、静音、免提、视频开关、房间事件）、`call-overlay.tsx`（`CallHost` 全屏浮层：来电/去电/语音通话/视频通话）、`call-member-sheet.tsx`（群聊选人弹层）。
+- **入口**：私信页顶栏两个按钮（语音/视频）；群聊页顶栏电话按钮 → `CallMemberSheet`（`GET /api/call/members`）。
+- **GET /api/call/members**：私信联系人（`direct_messages` 里的对端）+ 群聊最近发言人（`messages`）按最近互动排在前面，其余活跃用户兜底，不含自己，最多 40 人。
+- **坑**：`CallProvider` 的 `helpers` 用 `useMemo(..., [])` 缓存，闭包里的 `uid` 永远是首次渲染的 0（登录状态异步恢复）→ `startCall` 一直弹「登录后才能通话」。已改成 `uidRef`。
+- **实测**（本地 `php -S 127.0.0.1:8090` + 双 Chrome CDP `.cache/cdp-call1.mjs`）：A（demo）群聊发起语音 → 成员弹层出现阿特拉斯 → 去电界面 → B（atlas）来电弹层「邀请你进行语音通话」→ 接听 → 双方通话中（计时、静音/听筒/挂断）→ 挂断 → 双方回到空闲，记录 `已结束 outgoing=true duration=7s`。
+- **待验证**：Android 真机上 LiveKit 原生模块的构建与通话（CI 正在构建）；推送改动后看 Actions 结果。

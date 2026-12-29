@@ -195,7 +195,7 @@ function CallCtrl({
   light?: boolean;
 }) {
   return (
-    <Pressable onPress={onPress} style={styles.ctrlWrap} hitSlop={6}>
+    <Pressable onPress={onPress} style={styles.ctrlWrap} hitSlop={6} accessibilityLabel={label}>
       <View
         style={[
           styles.ctrlBtn,
@@ -229,7 +229,7 @@ function BigBtn({
   rotate?: boolean;
 }) {
   return (
-    <Pressable onPress={onPress} style={styles.bigWrap} hitSlop={6}>
+    <Pressable onPress={onPress} style={styles.bigWrap} hitSlop={6} accessibilityLabel={label}>
       <View style={[styles.bigBtn, { backgroundColor: color }]}>
         <Ionicons
           name={icon as any}

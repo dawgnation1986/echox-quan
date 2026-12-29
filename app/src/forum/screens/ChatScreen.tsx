@@ -139,7 +139,7 @@ export function ChatScreen() {
         onBack={() => navigation.goBack()}
         right={
           user && call.enabled ? (
-            <Press onPress={() => setCallOpen(true)} hitSlop={8} style={styles.hdrCallBtn}>
+            <Press onPress={() => setCallOpen(true)} hitSlop={8} style={styles.hdrCallBtn} accessibilityLabel="发起通话">
               <Ionicons name="call-outline" size={20} color={colors.ink} />
             </Press>
           ) : undefined

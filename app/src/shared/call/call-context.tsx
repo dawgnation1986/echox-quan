@@ -108,6 +108,8 @@ export function CallProvider({ children }: { children: React.ReactNode }) {
   stateRef.current = state;
   const enabledRef = useRef(enabled);
   enabledRef.current = enabled;
+  const uidRef = useRef(uid);
+  uidRef.current = uid;
   const toastRef = useRef(toast);
   toastRef.current = toast;
 
@@ -420,7 +422,7 @@ export function CallProvider({ children }: { children: React.ReactNode }) {
     }
 
     async function startCall(peer: CallPeer, type: 1 | 2) {
-      if (!uid) {
+      if (!uidRef.current) {
         toastRef.current.show('登录后才能通话');
         return;
       }

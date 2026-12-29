@@ -117,10 +117,10 @@ export function DMScreen() {
         right={
           user && other && call.enabled ? (
             <View style={styles.hdrCallRow}>
-              <Press onPress={() => void call.startCall(other as any, 1)} hitSlop={8} style={styles.hdrCallBtn}>
+              <Press onPress={() => void call.startCall(other as any, 1)} hitSlop={8} style={styles.hdrCallBtn} accessibilityLabel="语音通话">
                 <Ionicons name="call-outline" size={19} color={t.text} />
               </Press>
-              <Press onPress={() => void call.startCall(other as any, 2)} hitSlop={8} style={styles.hdrCallBtn}>
+              <Press onPress={() => void call.startCall(other as any, 2)} hitSlop={8} style={styles.hdrCallBtn} accessibilityLabel="视频通话">
                 <Ionicons name="videocam-outline" size={21} color={t.text} />
               </Press>
             </View>
