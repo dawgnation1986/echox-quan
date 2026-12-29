@@ -108,6 +108,7 @@ function red_packet_tip_insert(PDO $pdo, array $packet, int $claimerId): void
 function api_red_packet_create(): void
 {
     $user = require_user();
+    pay_guard($user);
     $uid = (int)$user['id'];
     $scene = (string)input('scene', 'group') === 'dm' ? 'dm' : 'group';
     $toId = $scene === 'dm' ? int_input('to_id') : 0;

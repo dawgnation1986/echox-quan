@@ -193,6 +193,7 @@ function api_coupon_list(): void
 function api_coupon_buy(): void
 {
     $user = require_user();
+    pay_guard($user);
     $uid = (int)$user['id'];
     $couponId = int_input('coupon_id');
     $stmt = db()->prepare('SELECT * FROM coupons WHERE id = ? AND status = 1 AND purchasable = 1 LIMIT 1');

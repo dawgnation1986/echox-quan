@@ -14,6 +14,7 @@ CREATE TABLE `users` (
   `username` varchar(32) COLLATE utf8mb4_unicode_ci NOT NULL,
   `email` varchar(120) COLLATE utf8mb4_unicode_ci NOT NULL DEFAULT '',
   `password` varchar(255) COLLATE utf8mb4_unicode_ci NOT NULL,
+  `pay_password` varchar(255) COLLATE utf8mb4_unicode_ci NOT NULL DEFAULT '',
   `nickname` varchar(40) COLLATE utf8mb4_unicode_ci NOT NULL DEFAULT '',
   `avatar` varchar(255) COLLATE utf8mb4_unicode_ci NOT NULL DEFAULT '',
   `bio` varchar(200) COLLATE utf8mb4_unicode_ci NOT NULL DEFAULT '',

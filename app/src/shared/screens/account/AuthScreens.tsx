@@ -21,17 +21,36 @@ export function LoginScreen() {
   const { login } = useAuth();
   const [account, setAccount] = useState('');
   const [password, setPassword] = useState('');
+  const [code, setCode] = useState('');
+  const [captcha, setCaptcha] = useState<{ key: string; image: string } | null>(null);
   const [loading, setLoading] = useState(false);
+
+  const refreshCaptcha = useCallback(async () => {
+    try {
+      const data = await Api.captcha();
+      setCaptcha(data);
+      setCode('');
+    } catch {
+      toast.show('验证码加载失败，请稍后重试');
+    }
+  }, [toast]);
+
+  useEffect(() => {
+    refreshCaptcha();
+  }, [refreshCaptcha]);
 
   const submit = async () => {
     if (!account.trim() || !password) return toast.show('请输入账号和密码');
+    if (!captcha) return toast.show('请先获取验证码');
+    if (!code.trim()) return toast.show('请输入图形验证码');
     setLoading(true);
     try {
-      await login(account.trim(), password);
+      await login(account.trim(), password, captcha.key, code.trim());
       toast.show('登录成功');
       navigation.goBack();
     } catch (error) {
       toast.show(error instanceof ApiError ? error.message : '登录失败');
+      refreshCaptcha();
     } finally {
       setLoading(false);
     }
@@ -55,6 +74,25 @@ export function LoginScreen() {
             <Glass style={styles.card}>
               <Field label="账号" value={account} onChangeText={setAccount} placeholder="用户名或邮箱" />
               <Field label="密码" value={password} onChangeText={setPassword} placeholder="请输入密码" secure />
+              <Field
+                label="图形验证码"
+                value={code}
+                onChangeText={setCode}
+                placeholder="输入右侧 4 位数字"
+                maxLength={4}
+                keyboardType="number-pad"
+                right={
+                  <Press onPress={refreshCaptcha} hitSlop={6}>
+                    <View style={styles.captcha}>
+                      {captcha ? (
+                        <Image source={{ uri: captcha.image }} style={styles.captchaImg} contentFit="contain" />
+                      ) : (
+                        <Text style={styles.captchaLoading}>加载中</Text>
+                      )}
+                    </View>
+                  </Press>
+                }
+              />
               <Btn label="登录" onPress={submit} loading={loading} style={{ marginTop: 4 }} />
             </Glass>
           </FadeIn>
@@ -183,8 +221,9 @@ export function RegisterScreen() {
                 label="图形验证码"
                 value={code}
                 onChangeText={setCode}
-                placeholder="输入右侧 4 位字符"
+                placeholder="输入右侧 4 位数字"
                 maxLength={4}
+                keyboardType="number-pad"
                 right={
                   <Press onPress={refreshCaptcha} hitSlop={6}>
                     <View style={styles.captcha}>

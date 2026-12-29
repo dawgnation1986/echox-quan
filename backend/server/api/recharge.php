@@ -127,6 +127,7 @@ function api_recharge_config(): void
 function api_recharge_create(): void
 {
     $user = require_user();
+    pay_guard($user);
     if (app_config('recharge_enabled', '1') !== '1') {
         json_fail('充值通道暂时关闭，请稍后再试');
     }

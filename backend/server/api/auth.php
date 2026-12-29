@@ -5,31 +5,34 @@
 
 function api_captcha(): void
 {
-    $chars = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
+    // 数字图片验证码：4 位纯数字，登录 / 注册 / 支付共用
     $code = '';
     for ($i = 0; $i < 4; $i++) {
-        $code .= $chars[random_int(0, strlen($chars) - 1)];
+        $code .= (string)random_int(0, 9);
     }
     $key = bin2hex(random_bytes(16));
     db()->prepare('DELETE FROM captchas WHERE expires_at < NOW()')->execute();
     db()->prepare('INSERT INTO captchas (ckey, code, expires_at) VALUES (?, ?, ?)')
         ->execute([$key, $code, date('Y-m-d H:i:s', time() + 300)]);
 
-    $svg = '<svg xmlns="http://www.w3.org/2000/svg" width="120" height="44" viewBox="0 0 120 44">'
-        . '<rect width="120" height="44" rx="10" fill="#eef4ff"/>';
-    for ($i = 0; $i < 5; $i++) {
-        $svg .= '<line x1="' . random_int(0, 40) . '" y1="' . random_int(0, 44) . '" x2="' . random_int(80, 120)
-            . '" y2="' . random_int(0, 44) . '" stroke="#bfd4fb" stroke-width="1"/>';
+    $svg = '<svg xmlns="http://www.w3.org/2000/svg" width="108" height="42" viewBox="0 0 108 42">'
+        . '<rect width="108" height="42" rx="9" fill="#eef4ff"/>';
+    for ($i = 0; $i < 4; $i++) {
+        $svg .= '<line x1="' . random_int(0, 36) . '" y1="' . random_int(0, 42) . '" x2="' . random_int(72, 108)
+            . '" y2="' . random_int(0, 42) . '" stroke="#bfd4fb" stroke-width="1"/>';
     }
-    $x = 12;
+    for ($i = 0; $i < 14; $i++) {
+        $svg .= '<circle cx="' . random_int(2, 106) . '" cy="' . random_int(2, 40) . '" r="1" fill="#93b4f5"/>';
+    }
+    $x = 14;
     foreach (str_split($code) as $i => $ch) {
-        $rotate = random_int(-16, 16);
-        $y = random_int(28, 33);
-        $colors = ['#2563eb', '#1d4ed8', '#3b82f6', '#0f172a'];
-        $svg .= '<text x="' . $x . '" y="' . $y . '" fill="' . $colors[$i % 4] . '" font-size="' . random_int(21, 25)
-            . '" font-family="Manrope, Arial" font-weight="700" transform="rotate(' . $rotate . ' ' . $x . ' ' . $y . ')">'
+        $rotate = random_int(-14, 14);
+        $y = random_int(27, 32);
+        $colors = ['#1d4ed8', '#0f172a', '#2563eb', '#1e3a8a'];
+        $svg .= '<text x="' . $x . '" y="' . $y . '" fill="' . $colors[$i % 4] . '" font-size="' . random_int(22, 26)
+            . '" font-family="Menlo, Consolas, Arial" font-weight="800" transform="rotate(' . $rotate . ' ' . $x . ' ' . $y . ')">'
             . $ch . '</text>';
-        $x += 25 + random_int(0, 4);
+        $x += 22 + random_int(0, 3);
     }
     $svg .= '</svg>';
 
@@ -49,6 +52,55 @@ function captcha_check(string $key, string $code): bool
     $row = $stmt->fetch();
     db()->prepare('DELETE FROM captchas WHERE ckey = ?')->execute([$key]);
     return $row && strcasecmp($row['code'], $code) === 0;
+}
+
+/** 图形验证码校验：不过直接返回失败（登录 / 注册 / 支付统一用这个） */
+function captcha_require(): void
+{
+    if (!captcha_check((string)input('captcha_key'), (string)input('captcha_code'))) {
+        json_fail('图形验证码错误或已过期');
+    }
+}
+
+/** 支付密码校验：用户设置过支付密码就必须带上且正确，没设置则跳过 */
+function pay_password_verify(array $user): void
+{
+    $hash = trim((string)($user['pay_password'] ?? ''));
+    if ($hash === '') {
+        return;
+    }
+    $input = (string)input('pay_password');
+    if ($input === '') {
+        json_fail('请输入支付密码');
+    }
+    if (!password_verify($input, $hash)) {
+        json_fail('支付密码错误');
+    }
+}
+
+/** 支付前置校验：数字图片验证码 + 支付密码（已设置时） */
+function pay_guard(array $user): void
+{
+    captcha_require();
+    pay_password_verify($user);
+}
+
+/** 设置 / 修改支付密码：需要验证登录密码，支付密码为 6 位数字 */
+function api_pay_password_set(): void
+{
+    $user = require_user();
+    $loginPassword = (string)input('login_password');
+    $payPassword = trim((string)input('pay_password'));
+    if (!preg_match('/^\d{6}$/', $payPassword)) {
+        json_fail('支付密码需为 6 位数字');
+    }
+    if ($loginPassword === '' || !password_verify($loginPassword, (string)$user['password'])) {
+        json_fail('登录密码不正确');
+    }
+    $had = trim((string)($user['pay_password'] ?? '')) !== '';
+    db()->prepare('UPDATE users SET pay_password = ? WHERE id = ?')
+        ->execute([password_hash($payPassword, PASSWORD_DEFAULT), (int)$user['id']]);
+    json_ok(['has_pay_password' => true], $had ? '支付密码已修改' : '支付密码已设置');
 }
 
 function api_register(): void
@@ -151,6 +203,7 @@ function api_login(): void
     if ($account === '' || $password === '') {
         json_fail('请输入账号和密码');
     }
+    captcha_require();
     $stmt = db()->prepare('SELECT * FROM users WHERE username = ? OR email = ? LIMIT 1');
     $stmt->execute([$account, $account]);
     $user = $stmt->fetch();

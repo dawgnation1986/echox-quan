@@ -12,6 +12,7 @@ import { RootStackParamList } from '../../shared/navigation';
 import { colors, shadow } from '../../shared/theme/theme';
 import { useTheme } from '../../shared/theme/theme-mode';
 import { Backdrop, Btn, Empty, Loader, Press, TopBar, useToast } from '../../shared/components/ui';
+import { askPayAuth } from '../../shared/components/PayAuth';
 
 type Nav = NativeStackNavigationProp<RootStackParamList>;
 type Route = RouteProp<RootStackParamList, 'GiftPicker'>;
@@ -65,9 +66,11 @@ export function GiftPickerScreen() {
 
   const confirmSend = async () => {
     if (!picked || sending) return;
+    const pay = await askPayAuth({ subject: '赠送礼物', amount: goodsPriceText(picked) });
+    if (!pay) return;
     setSending(true);
     try {
-      await Api.sendGift(toId, picked.id, note.trim() || '送你一份心意');
+      await Api.sendGift(toId, picked.id, note.trim() || '送你一份心意', pay);
       toast.show('礼物已送出');
       setPicked(null);
       navigation.goBack();

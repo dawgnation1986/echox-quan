@@ -93,6 +93,8 @@ export function AgentSettingsScreen() {
   const [openSection, setOpenSection] = useState('');
   const [saved, saveConfig, loaded] = useModelConfig();
   const [draft, setDraft] = useState<ModelConfig>({ ...DEFAULT_MODEL_CONFIG });
+  // 进页面时自动探测模型能力也会改写 draft，这部分不算用户改动；用 baseline 当「干净基准」比较
+  const [baseline, setBaseline] = useState<ModelConfig | null>(null);
   const [testing, setTesting] = useState(false);
   const [saving, setSaving] = useState(false);
   const [remoteModels, setRemoteModels] = useState<RemoteModel[]>([]);
@@ -101,11 +103,13 @@ export function AgentSettingsScreen() {
   const fetchedKeyRef = useRef('');
 
   useEffect(() => {
-    if (loaded) setDraft({ ...saved });
+    if (!loaded) return;
+    setDraft({ ...saved });
+    setBaseline({ ...saved });
   }, [loaded, saved]);
 
   const patch = (part: Partial<ModelConfig>) => setDraft((prev) => ({ ...prev, ...part }));
-  const dirty = loaded && JSON.stringify(draft) !== JSON.stringify(saved);
+  const dirty = !!loaded && !!baseline && JSON.stringify(draft) !== JSON.stringify(baseline);
   const bypassRef = useRef(false);
 
   const cardChrome = {
@@ -226,26 +230,34 @@ export function AgentSettingsScreen() {
     }
   };
 
+  const applyProbeCap = (
+    modelId: string,
+    cap: NonNullable<ModelConfig['capabilities']>,
+    contextWindow: number | undefined,
+    silent: boolean,
+  ) => {
+    const apply = (prev: ModelConfig): ModelConfig => {
+      if (prev.model !== modelId) return prev;
+      if (prev.contextWindow === contextWindow && prev.capabilities?.source === cap.source) return prev;
+      return { ...prev, contextWindow: contextWindow || prev.contextWindow, capabilities: cap };
+    };
+    setDraft(apply);
+    // 进页面静默探测能力不算用户改动：基准同步更新，否则什么没干也会提示有未保存修改
+    if (silent) setBaseline((prev) => (prev ? apply(prev) : prev));
+  };
+
   const selectOrProbe = async (modelId: string, list: RemoteModel[], silent: boolean): Promise<RemoteModel | null> => {
     const found = list.find((m) => m.id === modelId);
     if (found && found.contextWindow && found.tools !== undefined && found.vision !== undefined && found.reasoning !== undefined) {
-      setDraft((prev) => {
-        if (prev.model !== modelId) return prev;
-        const cap = { model: found.id, contextWindow: found.contextWindow, maxOutputTokens: found.maxOutputTokens, tools: found.tools, vision: found.vision, reasoning: found.reasoning, source: found.source };
-        if (prev.contextWindow === found.contextWindow && prev.capabilities?.source === found.source) return prev;
-        return { ...prev, contextWindow: found.contextWindow || prev.contextWindow, capabilities: cap };
-      });
+      const cap = { model: found.id, contextWindow: found.contextWindow, maxOutputTokens: found.maxOutputTokens, tools: found.tools, vision: found.vision, reasoning: found.reasoning, source: found.source };
+      applyProbeCap(modelId, cap, found.contextWindow, silent);
       return found;
     }
     try {
       const extra = await resolveModelCapabilities(draft.baseUrl, draft.apiKey, modelId);
       const merged: RemoteModel = { ...(found || {}), ...extra, id: modelId, contextWindow: extra.contextWindow || found?.contextWindow };
-      setDraft((prev) => {
-        if (prev.model !== modelId) return prev;
-        const cap = { model: modelId, contextWindow: merged.contextWindow, maxOutputTokens: merged.maxOutputTokens, tools: merged.tools, vision: merged.vision, reasoning: merged.reasoning, source: merged.source };
-        if (prev.contextWindow === merged.contextWindow && prev.capabilities?.source === merged.source) return prev;
-        return { ...prev, contextWindow: merged.contextWindow || prev.contextWindow, capabilities: cap };
-      });
+      const cap = { model: modelId, contextWindow: merged.contextWindow, maxOutputTokens: merged.maxOutputTokens, tools: merged.tools, vision: merged.vision, reasoning: merged.reasoning, source: merged.source };
+      applyProbeCap(modelId, cap, merged.contextWindow, silent);
       if (!silent && !merged.contextWindow) toast.show('接口未返回该模型上下文长度，可手动选择' );
       return merged;
     } catch {

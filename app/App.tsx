@@ -13,6 +13,7 @@ import { ToastProvider } from './src/shared/components/ui';
 import { CallProvider } from './src/shared/call/call-context';
 import { CallHost } from './src/shared/call/call-overlay';
 import { FeatureBootstrap } from './src/shared/components/FeatureGate';
+import { PayAuthHost } from './src/shared/components/PayAuth';
 import { VoiceLayerHost } from './src/shared/voice/voice-layer';
 import { UpdateGate } from './src/shared/lib/update';
 
@@ -34,6 +35,7 @@ export default function App() {
                 <SplashOverlay />
                 <VoiceLayerHost />
                 <CallHost />
+                <PayAuthHost />
               </CallProvider>
             </ToastProvider>
           </AuthProvider>

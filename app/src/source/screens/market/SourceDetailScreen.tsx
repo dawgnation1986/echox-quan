@@ -31,6 +31,7 @@ import { Avatar, Backdrop, Empty, FadeIn, Glass, Loader, Press, TopBar, useToast
 import { RichText } from '../../../shared/components/rich-text';
 import { MessageImages } from '../../../shared/components/message-images';
 import { MessageComposer } from '../../../shared/components/message-composer';
+import { askPayAuth } from '../../../shared/components/PayAuth';
 import { formatCount, formatSize, timeAgo } from '../../../shared/lib/utils';
 import { saveArchiveToLocal } from '../../../shared/lib/storage';
 
@@ -163,9 +164,11 @@ export function SourceDetailScreen() {
       setBuyOpen(false);
       return navigation.navigate('Login');
     }
+    const pay = await askPayAuth({ subject: '购买源码', amount: priceLabel });
+    if (!pay) return;
     setBuying(true);
     try {
-      const data = await Api.buySource(source.id, coupon?.id ?? 0);
+      const data = await Api.buySource(source.id, coupon?.id ?? 0, pay);
       setSource({ ...source, purchased: true });
       applyUser({
         ...user,

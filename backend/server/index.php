@@ -92,6 +92,7 @@ $routes = [
     ['POST', '/me/update', 'api_me_update'],
     ['POST', '/me/avatar', 'api_me_avatar'],
     ['POST', '/me/password', 'api_me_password'],
+    ['POST', '/me/pay-password', 'api_pay_password_set'],
     ['POST', '/me/signin', 'api_me_signin'],
     ['GET', '/vip', 'api_vip_info'],
 

@@ -2896,9 +2896,10 @@ function RenameDialog({
   onSave: () => void;
 }) {
   const { t } = useTheme();
+  const keyboardHeight = useKeyboardHeight();
   return (
     <Modal visible transparent animationType="fade" statusBarTranslucent onRequestClose={onCancel}>
-      <View style={styles.dialogMask}>
+      <View style={[styles.dialogMask, { paddingBottom: keyboardHeight }]}>
         <Pressable style={StyleSheet.absoluteFill} onPress={onCancel} />
         <View style={[styles.dialogCard, { backgroundColor: t.card }]}>
           <Text style={[styles.dialogTitle, { color: t.text }]}>重命名任务</Text>
@@ -3020,10 +3021,14 @@ function SheetModal({
   const { t } = useTheme();
   const insets = useSafeAreaInsets();
   const { height } = Dimensions.get('window');
+  const keyboardHeight = useKeyboardHeight();
   const { mounted, anim } = useOverlayAnim(visible);
   if (!mounted) return null;
   const translateY = anim.interpolate({ inputRange: [0, 1], outputRange: [height, 0], extrapolate: 'clamp' });
   const opacity = anim.interpolate({ inputRange: [0, 1], outputRange: [0, 1], extrapolate: 'clamp' });
+  // 弹层在独立 Modal 窗口里，根容器的键盘 padding 管不到它；这里自己顶上去，输入框才不会被键盘盖住
+  const sheetMaxHeight = Math.max(220, Math.min(height * 0.88, height - keyboardHeight - 36));
+  const sheetPadBottom = keyboardHeight > 0 ? keyboardHeight + 10 : Math.max(insets.bottom, 8) + 12;
   return (
     <Modal visible transparent animationType="none" statusBarTranslucent onRequestClose={onClose}>
       <View style={styles.overlayRoot}>
@@ -3035,8 +3040,8 @@ function SheetModal({
             styles.sheetCard,
             {
               backgroundColor: t.bg,
-              maxHeight: height * 0.88,
-              paddingBottom: Math.max(insets.bottom, 8) + 12,
+              maxHeight: sheetMaxHeight,
+              paddingBottom: sheetPadBottom,
               transform: [{ translateY }],
             },
           ]}

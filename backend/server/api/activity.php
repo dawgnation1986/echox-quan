@@ -240,6 +240,7 @@ function activity_pick_prize(int $activityId): ?array
 function api_activity_draw(int $id): void
 {
     $user = require_user();
+    pay_guard($user);
     $uid = (int)$user['id'];
 
     $stmt = db()->prepare('SELECT * FROM activities WHERE id = ? LIMIT 1');

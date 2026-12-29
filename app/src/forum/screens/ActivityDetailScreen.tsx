@@ -22,6 +22,7 @@ import { RootStackParamList } from '../../shared/navigation';
 import { colors } from '../../shared/theme/theme';
 import { useTheme } from '../../shared/theme/theme-mode';
 import { Backdrop, Btn, Loader, Press, TopBar, useToast } from '../../shared/components/ui';
+import { askPayAuth } from '../../shared/components/PayAuth';
 import { timeAgo } from '../../shared/lib/utils';
 
 type Nav = NativeStackNavigationProp<RootStackParamList>;
@@ -83,10 +84,12 @@ export function ActivityDetailScreen() {
 
   const draw = async (eggIndex = -1) => {
     if (drawing || !activity || unavailable) return;
+    const pay = await askPayAuth({ subject: '活动抽奖' });
+    if (!pay) return;
     setDrawing(true);
     if (eggIndex >= 0) setCracked(eggIndex);
     try {
-      const data = await Api.activityDraw(activity.id);
+      const data = await Api.activityDraw(activity.id, pay);
       if (activity.kind === 'wheel') {
         await spinWheel(Math.max(0, data.prize.index));
       }

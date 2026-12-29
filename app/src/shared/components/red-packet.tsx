@@ -233,7 +233,7 @@ export function RedPacketSendModal({
       );
       onClose();
     } catch (err: any) {
-      toast.show(err?.message || '发红包失败');
+      if (!err?.silent) toast.show(err?.message || '发红包失败');
     } finally {
       setBusy(false);
     }

@@ -356,6 +356,7 @@ function user_self(array $row): array
 {
     $base = user_brief($row);
     $base['email'] = $row['email'] ?? '';
+    $base['has_pay_password'] = trim((string)($row['pay_password'] ?? '')) !== '';
     $base['created_at'] = $row['created_at'] ?? '';
     $base['sign_streak'] = (int)($row['sign_streak'] ?? 0);
     $base['last_signin'] = $row['last_signin'] ?? null;

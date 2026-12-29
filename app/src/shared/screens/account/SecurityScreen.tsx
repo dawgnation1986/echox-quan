@@ -6,6 +6,7 @@ import { ScrollView, StyleSheet, Switch, Text, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { useBalancePrivacy } from '../../lib/balance-privacy';
+import { useAuth } from '../../lib/auth';
 import { RootStackParamList } from '../../navigation';
 import { colors, radius } from '../../theme/theme';
 import { useTheme } from '../../theme/theme-mode';
@@ -38,6 +39,7 @@ export function SecurityScreen() {
   const { t } = useTheme();
   const soft = t.mode === 'soft';
   const { hideByDefault, setHideByDefault } = useBalancePrivacy();
+  const { user } = useAuth();
   const cardChrome = {
     backgroundColor: t.card,
     borderRadius: t.radius.card,
@@ -73,6 +75,31 @@ export function SecurityScreen() {
                 thumbColor="#ffffff"
               />
             </View>
+          </View>
+        </FadeIn>
+
+        <FadeIn delay={30}>
+          <Text style={[styles.groupTitle, { color: t.muted }]}>支付密码</Text>
+          <View style={[styles.card, cardChrome, soft ? t.cardShadow : null]}>
+            <Press onPress={() => navigation.navigate('PayPassword')}>
+              <View style={styles.row}>
+                <View style={[styles.rowIcon, { backgroundColor: t.sunken }]}>
+                  <Ionicons name="keypad-outline" size={17} color={t.body} />
+                </View>
+                <View style={{ flex: 1 }}>
+                  <Text style={[styles.rowTitle, { color: t.text }]}>支付密码</Text>
+                  <Text style={[styles.rowDesc, { color: t.faint }]}>
+                    {user?.has_pay_password
+                      ? '已设置 · 每次支付前需输入 6 位支付密码'
+                      : '未设置 · 可设置 6 位数字支付密码，支付前多一道验证'}
+                  </Text>
+                </View>
+                <Text style={[styles.payState, { color: user?.has_pay_password ? t.accent : t.faint }]}>
+                  {user?.has_pay_password ? '修改' : '去设置'}
+                </Text>
+                <Ionicons name="chevron-forward" size={15} color={t.faint} />
+              </View>
+            </Press>
           </View>
         </FadeIn>
 
@@ -139,6 +166,7 @@ const styles = StyleSheet.create({
   row: { flexDirection: 'row', alignItems: 'center', gap: 12, paddingVertical: 13 },
   rowIcon: { width: 34, height: 34, borderRadius: 11, alignItems: 'center', justifyContent: 'center' },
   rowTitle: { fontSize: 13.5, fontWeight: '700' },
+  payState: { fontSize: 11.5, fontWeight: '700' },
   rowDesc: { fontSize: 10.5, lineHeight: 15, marginTop: 3 },
   divider: { height: StyleSheet.hairlineWidth, marginLeft: 46 },
   footnote: { fontSize: 10.5, lineHeight: 16, textAlign: 'center', marginHorizontal: 16, marginTop: 4 },

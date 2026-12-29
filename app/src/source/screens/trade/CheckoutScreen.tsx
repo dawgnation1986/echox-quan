@@ -12,6 +12,7 @@ import { useAuth } from '../../../shared/lib/auth';
 import { RootStackParamList } from '../../../shared/navigation';
 import { colors, radius, shadow } from '../../../shared/theme/theme';
 import { Backdrop, Btn, Empty, Loader, Press, TopBar, useToast } from '../../../shared/components/ui';
+import { askPayAuth } from '../../../shared/components/PayAuth';
 
 type Nav = NativeStackNavigationProp<RootStackParamList>;
 type Route = RouteProp<RootStackParamList, 'Checkout'>;
@@ -83,13 +84,15 @@ export function CheckoutScreen() {
 
   const doSubmit = async () => {
     if (!user || !selected) return;
+    const pay = await askPayAuth({ subject: goods.name, amount: moneyText });
+    if (!pay) return;
     setSubmitting(true);
     try {
       const data = await Api.buyGoods(goods.id, {
         quantity,
         address_id: selected.id,
         coupon_id: coupon?.id ?? 0,
-      });
+      }, pay);
       setConfirmOpen(false);
       setDone({ order_id: data.order_id, order_no: data.order_no, amount: data.amount, currency: data.currency });
       await refresh();

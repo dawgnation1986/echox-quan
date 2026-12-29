@@ -55,6 +55,7 @@ import { PublishScreen } from '../source/screens/publish/PublishScreen';
 import { RankScreen } from '../forum/screens/RankScreen';
 import { RechargeScreen } from './screens/wallet/RechargeScreen';
 import { SecurityScreen } from './screens/account/SecurityScreen';
+import { PayPasswordScreen } from './screens/account/PayPasswordScreen';
 import { SettingsScreen } from './screens/account/SettingsScreen';
 import { ShopScreen } from '../source/screens/trade/ShopScreen';
 import { SourceDetailScreen } from '../source/screens/market/SourceDetailScreen';
@@ -105,6 +106,7 @@ export type RootStackParamList = {
   Purchases: undefined;
   Settings: undefined;
   Security: undefined;
+  PayPassword: undefined;
   Notifications: undefined;
   NoticeDetail: { id: number; item?: NoticeItem };
   AdminPanel: undefined;
@@ -332,6 +334,7 @@ export function AppNavigator() {
         <Stack.Screen name="Purchases" component={withFeature('shop.orders', PurchasesScreen)} />
         <Stack.Screen name="Settings" component={SettingsScreen} />
         <Stack.Screen name="Security" component={withFeature('user.security', SecurityScreen)} />
+        <Stack.Screen name="PayPassword" component={withFeature('user.security', PayPasswordScreen)} />
         <Stack.Screen name="Notifications" component={withFeature('msg.notifications', NotificationsScreen)} options={{ animation: 'fade_from_bottom' }} />
         <Stack.Screen name="NoticeDetail" component={withFeature('msg.notifications', NoticeDetailScreen)} />
         <Stack.Screen name="AdminPanel" component={withFeature('admin.panel', AdminPanelScreen)} />

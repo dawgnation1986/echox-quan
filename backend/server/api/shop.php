@@ -36,6 +36,7 @@ function api_goods_list(): void
 function api_goods_buy(int $goodsId): void
 {
     $user = require_user();
+    pay_guard($user);
     $quantity = max(1, min(5, int_input('quantity', 1)));
     $stmt = db()->prepare('SELECT * FROM goods WHERE id = ? AND status = 1 LIMIT 1');
     $stmt->execute([$goodsId]);

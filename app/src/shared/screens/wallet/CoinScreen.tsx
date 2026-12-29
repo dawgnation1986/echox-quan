@@ -20,6 +20,7 @@ import { RootStackParamList } from '../../navigation';
 import { colors, radius } from '../../theme/theme';
 import { useTheme } from '../../theme/theme-mode';
 import { Backdrop, Btn, Empty, FadeIn, Loader, Press, TopBar, useToast } from '../../components/ui';
+import { askPayAuth } from '../../components/PayAuth';
 import { formatCount, timeAgo } from '../../lib/utils';
 
 type Nav = NativeStackNavigationProp<RootStackParamList>;
@@ -134,9 +135,11 @@ export function CoinScreen() {
       return toast.show(`单次兑换不少于 ￥${wallet.exchange_min}`);
     }
     if (exchangeAmount > Number(wallet.balance)) return toast.show('余额不足');
+    const pay = await askPayAuth({ subject: '兑换回生点', amount: `￥${exchangeAmount.toFixed(2)}` });
+    if (!pay) return;
     setExchanging(true);
     try {
-      const data = await Api.exchange(exchangeAmount);
+      const data = await Api.exchange(exchangeAmount, pay);
       toast.show(`兑换成功，回生点 +${data.coin}`);
       setAmount('');
       await load();

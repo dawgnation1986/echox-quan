@@ -373,6 +373,7 @@ export type User = {
   role?: 'user' | 'admin' | 'super' | 'service';
   role_label?: string;
   email?: string;
+  has_pay_password?: boolean;
   created_at?: string;
   sign_streak?: number;
   signed_today?: boolean;
@@ -1039,11 +1040,21 @@ export function couponDiscount(c: Coupon | null, base: number): number {
 
 /* ------------------------------------------------------------------ api */
 
+/** 支付前置校验载荷：数字图像验证码 + 支付密码（已设置时必填） */
+export type PayAuth = {
+  captcha_key: string;
+  captcha_code: string;
+  pay_password?: string;
+};
+
 export const Api = {
   wallet: () => request<WalletInfo>('/wallet'),
 
-  exchange: (amount: number) =>
-    request<{ balance: string; coin: number }>('/wallet/exchange', { method: 'POST', body: { amount } }),
+  exchange: (amount: number, pay?: PayAuth) =>
+    request<{ balance: string; coin: number }>('/wallet/exchange', {
+      method: 'POST',
+      body: { amount, ...(pay || {}) },
+    }),
   captcha: () => request<{ key: string; image: string }>('/auth/captcha', { method: 'POST' }),
 
   register: (payload: {
@@ -1056,8 +1067,11 @@ export const Api = {
     captcha_code: string;
   }) => request<{ token: string; user: User }>('/auth/register', { method: 'POST', body: payload }),
 
-  login: (account: string, password: string) =>
-    request<{ token: string; user: User }>('/auth/login', { method: 'POST', body: { account, password } }),
+  login: (account: string, password: string, captchaKey: string, captchaCode: string) =>
+    request<{ token: string; user: User }>('/auth/login', {
+      method: 'POST',
+      body: { account, password, captcha_key: captchaKey, captcha_code: captchaCode },
+    }),
 
   logout: () => request('/auth/logout', { method: 'POST' }),
 
@@ -1074,6 +1088,12 @@ export const Api = {
 
   changePassword: (old_password: string, new_password: string) =>
     request('/me/password', { method: 'POST', body: { old_password, new_password } }),
+
+  setPayPassword: (login_password: string, pay_password: string) =>
+    request<{ has_pay_password: boolean }>('/me/pay-password', {
+      method: 'POST',
+      body: { login_password, pay_password },
+    }),
 
   signin: () =>
     request<{ coin: number; vip_bonus: number; week_bonus?: number; week_days?: number; streak: number; user: User }>(
@@ -1173,10 +1193,10 @@ export const Api = {
   callHistory: () => request<{ list: any[] }>('/call/history'),
   callVoice: (id: number) => request<CallInfo>('/call/voice', { method: 'POST', body: { id } }),
 
-  sendRedPacket: (scene: 'dm' | 'group', amount: string, greeting: string, toId = 0, cover = 'default') =>
+  sendRedPacket: (scene: 'dm' | 'group', amount: string, greeting: string, toId = 0, cover = 'default', pay?: PayAuth) =>
     request<{ id: number; message_id: number; balance: string }>('/redpackets', {
       method: 'POST',
-      body: { scene, to_id: toId, amount, greeting, cover },
+      body: { scene, to_id: toId, amount, greeting, cover, ...(pay || {}) },
     }),
 
   openRedPacket: (id: number) =>
@@ -1185,10 +1205,10 @@ export const Api = {
       { method: 'POST' },
     ),
 
-  sendGift: (toId: number, goodsId: number, note: string) =>
+  sendGift: (toId: number, goodsId: number, note: string, pay?: PayAuth) =>
     request<{ gift_id: number; message_id: number; coin?: number }>('/gifts', {
       method: 'POST',
-      body: { to_id: toId, goods_id: goodsId, note },
+      body: { to_id: toId, goods_id: goodsId, note, ...(pay || {}) },
     }),
 
   giftDetail: (id: number) => request<{ gift: GiftInfo }>(`/gifts/${id}`),
@@ -1201,7 +1221,7 @@ export const Api = {
 
   purchases: () => request<{ list: PurchaseItem[]; orders: Order[] }>('/purchases'),
 
-  buySource: (id: number, couponId = 0) =>
+  buySource: (id: number, couponId = 0, pay?: PayAuth) =>
     request<{
       order_id: number;
       coin: number;
@@ -1211,7 +1231,7 @@ export const Api = {
       price?: number | string;
       discount?: number;
       coupon_discount?: string;
-    }>(`/sources/${id}/buy`, { method: 'POST', body: { coupon_id: couponId } }),
+    }>(`/sources/${id}/buy`, { method: 'POST', body: { coupon_id: couponId, ...(pay || {}) } }),
 
   userDetail: (id: number) => request<{ user: User }>(`/users/${id}`),
   userWebsites: (id: number) => request<{ list: Site[] }>(`/users/${id}/websites`),
@@ -1285,8 +1305,11 @@ export const Api = {
     amount?: number;
     pay_method?: string;
     credit_type?: 'coin' | 'balance';
-  }) =>
-    request<{ order: RechargeOrder; pay_url: string }>('/recharge/orders', { method: 'POST', body: payload }),
+  }, pay?: PayAuth) =>
+    request<{ order: RechargeOrder; pay_url: string }>('/recharge/orders', {
+      method: 'POST',
+      body: { ...payload, ...(pay || {}) },
+    }),
 
   rechargeOrders: () =>
     request<{ list: RechargeOrder[]; total: number; has_more: boolean; coin: number }>('/recharge/orders'),
@@ -1331,7 +1354,7 @@ export const Api = {
   goods: (category = '') =>
     request<{ list: Goods[]; categories: string[] }>(`/goods?category=${encodeURIComponent(category)}`),
 
-  buyGoods: (id: number, payload: { quantity: number; address_id: number; coupon_id?: number }) =>
+  buyGoods: (id: number, payload: { quantity: number; address_id: number; coupon_id?: number }, pay?: PayAuth) =>
     request<{
       order_id: number;
       order_no: string;
@@ -1342,16 +1365,16 @@ export const Api = {
       balance?: string;
     }>(`/goods/${id}/buy`, {
       method: 'POST',
-      body: payload,
+      body: { ...payload, ...(pay || {}) },
     }),
 
   coupons: () =>
     request<{ list: Coupon[]; usable: number; shop: Coupon[]; coin: number; balance: string }>('/coupons'),
 
-  buyCoupon: (couponId: number) =>
+  buyCoupon: (couponId: number, pay?: PayAuth) =>
     request<{ user_coupon_id: number; coin: number; balance: string }>('/coupons/buy', {
       method: 'POST',
-      body: { coupon_id: couponId },
+      body: { coupon_id: couponId, ...(pay || {}) },
     }),
 
   messages: (afterId = 0) =>
@@ -1412,7 +1435,8 @@ export const Api = {
 
   activityRecords: () => request<{ list: ActivityRecord[]; total: number }>('/activities/records'),
 
-  activityDraw: (id: number) => request<DrawResult>(`/activities/${id}/draw`, { method: 'POST' }),
+  activityDraw: (id: number, pay?: PayAuth) =>
+    request<DrawResult>(`/activities/${id}/draw`, { method: 'POST', body: { ...(pay || {}) } }),
 
   adminEntry: () =>
     request<{ admin_url: string; role: string; role_label: string; is_super: boolean; denied: string[] }>(

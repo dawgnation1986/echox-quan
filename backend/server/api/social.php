@@ -318,6 +318,7 @@ function api_purchase_list(): void
 function api_source_buy(int $id): void
 {
     $user = require_user();
+    pay_guard($user);
     $uid = (int)$user['id'];
     $stmt = db()->prepare('SELECT * FROM sources WHERE id = ? AND status = 1 LIMIT 1');
     $stmt->execute([$id]);

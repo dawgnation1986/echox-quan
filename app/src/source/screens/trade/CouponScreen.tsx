@@ -13,6 +13,7 @@ import { CouponTicket } from '../../components/coupon-card';
 import { colors } from '../../../shared/theme/theme';
 import { useTheme } from '../../../shared/theme/theme-mode';
 import { Backdrop, Btn, Empty, FadeIn, Loader, Press, TopBar, useToast } from '../../../shared/components/ui';
+import { askPayAuth } from '../../../shared/components/PayAuth';
 
 type Nav = NativeStackNavigationProp<RootStackParamList>;
 
@@ -63,9 +64,11 @@ export function CouponScreen() {
 
   const buy = async (item: Coupon) => {
     if (!user) return navigation.navigate('Login');
+    const pay = await askPayAuth({ subject: '购买优惠券', amount: item.buy_currency === 'balance' ? `￥${Number(item.price).toFixed(2)}` : `${item.price} 回生点` });
+    if (!pay) return;
     setBuying(item.coupon_id);
     try {
-      const data = await Api.buyCoupon(item.coupon_id);
+      const data = await Api.buyCoupon(item.coupon_id, pay);
       toast.show('购买成功，已放入卡包');
       applyUser({ ...user, coin: data.coin, balance: Number(data.balance) });
       setTab('mine');

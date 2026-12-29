@@ -20,7 +20,7 @@ type AuthContextValue = {
   stats: Stats | null;
   /** 账号被封禁：保留登录态好让「我的」页面能显示封禁提示 */
   banned: boolean;
-  login: (account: string, password: string) => Promise<void>;
+  login: (account: string, password: string, captchaKey: string, captchaCode: string) => Promise<void>;
   register: (payload: RegisterPayload) => Promise<void>;
   logout: () => Promise<void>;
   refresh: () => Promise<void>;
@@ -76,9 +76,9 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   }, []);
 
   const login = useCallback(
-    async (account: string, password: string) => {
+    async (account: string, password: string, captchaKey: string, captchaCode: string) => {
       try {
-        const data = await Api.login(account, password);
+        const data = await Api.login(account, password, captchaKey, captchaCode);
         await setToken(data.token);
         applyUser(data.user);
         setStats(null);

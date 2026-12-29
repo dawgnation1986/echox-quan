@@ -119,6 +119,7 @@ function gift_refund_locked(array $gift): void
 function api_gift_send(): void
 {
     $user = require_user();
+    pay_guard($user);
     $uid = (int)$user['id'];
     $toId = int_input('to_id');
     $goodsId = int_input('goods_id');

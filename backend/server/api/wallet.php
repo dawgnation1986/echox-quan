@@ -141,6 +141,7 @@ function api_wallet(): void
 function api_wallet_exchange(): void
 {
     $user = require_user();
+    pay_guard($user);
     if (app_config('wallet_exchange_enabled', '1') !== '1') {
         json_fail('兑换通道暂时关闭');
     }

@@ -22,6 +22,7 @@ import { MessageImages } from '../../shared/components/message-images';
 import { MessageComposer } from '../../shared/components/message-composer';
 import { VoiceBubble } from '../../shared/components/voice-bubble';
 import { RedPacketBubble, RedPacketModal, RedPacketSendModal, RedPacketTip } from '../../shared/components/red-packet';
+import { askPayAuth } from '../../shared/components/PayAuth';
 import { timeAgo } from '../../shared/lib/utils';
 
 type Nav = NativeStackNavigationProp<RootStackParamList>;
@@ -274,7 +275,9 @@ export function ChatScreen() {
         balance={user?.cash ?? ''}
         onClose={() => setRedSendOpen(false)}
         onSent={async (amount, greeting, cover) => {
-          await Api.sendRedPacket('group', amount, greeting, 0, cover);
+          const pay = await askPayAuth({ subject: '发红包', amount: `￥${amount}` });
+          if (!pay) throw Object.assign(new Error('已取消支付'), { silent: true });
+          await Api.sendRedPacket('group', amount, greeting, 0, cover, pay);
           await load();
           refresh();
           setTimeout(() => scrollRef.current?.scrollToEnd({ animated: true }), 80);

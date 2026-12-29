@@ -157,6 +157,7 @@ return [
         ],
         'users' => [
             'role' => 'upgrade_20261214_roles.sql',
+            'pay_password' => 'upgrade_20261229_pay_password.sql',
             'balance' => 'upgrade_20261214_wallet.sql',
             'invite_code' => 'upgrade_20261216_invite_signin.sql',
             'invited_by' => 'upgrade_20261216_invite_signin.sql',

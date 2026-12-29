@@ -23,6 +23,7 @@ import { PAY_SUPPORTED, openCheckout, payPlatformHint, payStatus, retryPay } fro
 import { colors, radius, shadow } from '../../theme/theme';
 import { useTheme } from '../../theme/theme-mode';
 import { Btn, Empty, FadeIn, Loader, Press, TopBar, useToast } from '../../components/ui';
+import { askPayAuth } from '../../components/PayAuth';
 import { formatCount, timeAgo } from '../../lib/utils';
 
 type Nav = NativeStackNavigationProp<RootStackParamList>;
@@ -188,6 +189,8 @@ export function RechargeScreen() {
         return toast.show(`充值金额需在 ${min} - ${max} 元之间`);
       }
     }
+    const pay = await askPayAuth({ subject: '账户充值', amount: `￥${payAmount.toFixed(2)}` });
+    if (!pay) return;
     setSubmitting(true);
     try {
       const data = await Api.createRecharge({
@@ -195,7 +198,7 @@ export function RechargeScreen() {
         amount: activePackage ? undefined : customAmount,
         pay_method: payMethod,
         credit_type: activePackage ? activePackage.credit_type : creditType,
-      });
+      }, pay);
       setResult(data.order);
       await syncOrders().catch(() => undefined);
       if (data.order.status === 1) {
