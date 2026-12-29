@@ -829,3 +829,10 @@ git -c http.proxy=http://127.0.0.1:7897 -c http.sslBackend=openssl push origin H
 - **实测**：本地 API（init 无验证码拒/成功/重复 init 拒；修改缺原密码拒/错原密码拒/新旧相同拒/正确成功）；CDP `cdp-pay.mjs force`：演示账号（无支付密码）兑换 1 元 → 安全验证 → 设置支付密码 → 确认 → 自动进入请输入支付密码 ¥1.00 → 输 123456 → 兑换成功（流水 +5，库里 pay_password 已写）。tsc 0 错。
 - **上线波折**：00:30 SSH 断（banner 超时）期间先用 FTP 把后端传上去了，但 16MB 的 web.html 走 FTP 极慢（约 1KB/s）失败，导致生产出现「新后端 + 旧网页」登录被拒（旧网页不带验证码）——立刻用 git 38f0957 的旧版 10 个 PHP 回滚生产后端恢复旧行为（验证码 120 宽、登录不验图码）。之后 SSH 恢复但大文件直传多次 EOF；改用 **768KB 分片上传 + 远端 cat 合并 + mv 原子替换**（`.cache/upload_chunked.py`），58 秒传完 web.html(11,526,660) 与 web.html.gz(4,738,652)，再把新后端（auth/index/bootstrap + 8 个支付接口）全部补传并 `php -l` 通过。生产核验：验证码 SVG 宽 108 为 4 位数字；`/api/auth/login` 无验证码返回「图形验证码错误或已过期」；`/api/me/pay-password/init` 未登录 401；web.html 大小 11526660。
 - **CI**：run 75（`ad3a74b`）成功出包 **v1.1.75**，但不含本轮 expo-image 修图码与强制设置；最新提交会触发下一版（v1.1.76）请以新包为准。
+
+
+### 补充（01:00–01:15）：网页端支付验证与确认弹层叠层修复 + 安全检测提示
+- **问题**：网页端在「确认购买 / 确认兑换」等确认弹窗里点确认后，`askPayAuth` 的 Modal 与底层确认弹窗同时开着；RN Web 下底层弹窗（先挂载的 portal）盖在支付验证上面，出现「安全验证键盘上面还浮着确认兑换框」。APP 端每个 Modal 是独立窗口、后开的在顶层，一般不会叠（但本次统一处理，两端都不依赖这个差异）。
+- **修复**：进入支付验证前先收起底层弹窗，取消时再恢复：`SourceDetailScreen.confirmBuy`（`setBuyOpen(false)` → 取消后 `setBuyOpen(true)`）；`CheckoutScreen.doSubmit`（`setConfirmOpen(false)` → 取消或失败后 `setConfirmOpen(true)`）；`ChatScreen` / `DMScreen` 红包 `onSent` 里先 `setRedSendOpen(false)` 再 `askPayAuth`（取消抛 silent 错误不再提示）。礼物/券是页面层遮罩不是 RN Modal，不受影响。
+- **安全检测提示**：`PayAuth` 顶部加一行检测结果：`apiBase()` 为 https（或本机 127.0.0.1/localhost 开发）→ 绿色「安全检测通过 · 加密连接 · 应用内安全键盘」；否则琥珀色「安全检测提醒：当前连接未加密，请注意支付环境」。
+- **实测 CDP**：源码详情点「购买源码 · 18 回生点」→ 购买弹窗 → 点「确认购买」→ 只剩「安全验证」+ 安全检测通过（`confirmBuyStillShown=false`）→ 点 X 取消 → 确认弹窗恢复、验证码层消失；截图 `pay-14-buy-modal / pay-15-payauth-over / pay-16-after-cancel`。`npx tsc --noEmit` 0 错；web 重建 11,527,572 字节并补传生产。

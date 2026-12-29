@@ -275,6 +275,7 @@ export function ChatScreen() {
         balance={user?.cash ?? ''}
         onClose={() => setRedSendOpen(false)}
         onSent={async (amount, greeting, cover) => {
+          setRedSendOpen(false);
           const pay = await askPayAuth({ subject: '发红包', amount: `￥${amount}` });
           if (!pay) throw Object.assign(new Error('已取消支付'), { silent: true });
           await Api.sendRedPacket('group', amount, greeting, 0, cover, pay);

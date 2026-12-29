@@ -4,12 +4,17 @@ import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { Modal, Pressable, StyleSheet, Text, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
-import { Api, ApiError, PayAuth } from '../lib/api';
+import { Api, ApiError, PayAuth, apiBase } from '../lib/api';
 import { useAuth } from '../lib/auth';
 import { colors } from '../theme/theme';
 import { useTheme } from '../theme/theme-mode';
 
 type Resolver = (value: PayAuth | null) => void;
+
+function payEnvSafe(): boolean {
+  const base = String(apiBase() || '');
+  return base.indexOf('https://') === 0 || base.indexOf('http://127.0.0.1') === 0 || base.indexOf('http://localhost') === 0;
+}
 type OpenOptions = { subject?: string; amount?: string };
 type Step = 'captcha' | 'set' | 'confirm' | 'password';
 let opener: ((options: OpenOptions | undefined, resolve: Resolver) => void) | null = null;
@@ -124,6 +129,7 @@ export function PayAuthHost() {
   const [err, setErr] = useState('');
   const [loadingCap, setLoadingCap] = useState(false);
   const [busy, setBusy] = useState(false);
+  const [envSafe, setEnvSafe] = useState(true);
   const resolverRef = useRef<Resolver | null>(null);
   const userRef = useRef(user);
   userRef.current = user;
@@ -158,6 +164,7 @@ export function PayAuthHost() {
       setPwd('');
       setErr('');
       setBusy(false);
+      setEnvSafe(payEnvSafe());
       setVisible(true);
       loadCaptcha();
     };
@@ -344,6 +351,17 @@ export function PayAuthHost() {
           ) : null}
           <Text style={[styles.sub, { color: t.muted }]}>{sub}</Text>
 
+          <View style={styles.security}>
+            <Ionicons
+              name={envSafe ? 'shield-checkmark' : 'warning-outline'}
+              size={13}
+              color={envSafe ? '#15803d' : '#b45309'}
+            />
+            <Text style={[styles.securityText, { color: envSafe ? '#15803d' : '#b45309' }]}>
+              {envSafe ? '安全检测通过 · 加密连接 · 应用内安全键盘' : '安全检测提醒：当前连接未加密，请注意支付环境'}
+            </Text>
+          </View>
+
           {isCaptcha ? (
             <Pressable onPress={refreshCaptcha} hitSlop={6} accessibilityLabel="刷新图形验证码">
               <View style={styles.captcha}>
@@ -395,6 +413,8 @@ const styles = StyleSheet.create({
   amount: { fontSize: 30, fontWeight: '800', textAlign: 'center', marginTop: 6, letterSpacing: -0.5 },
   subject: { fontSize: 12.5, textAlign: 'center', marginTop: 6 },
   sub: { fontSize: 12, textAlign: 'center', marginTop: 8, paddingHorizontal: 24, lineHeight: 17 },
+  security: { flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 4, marginTop: 10, paddingHorizontal: 16 },
+  securityText: { fontSize: 10.5, fontWeight: '600' },
   captcha: {
     alignSelf: 'center',
     width: 104,

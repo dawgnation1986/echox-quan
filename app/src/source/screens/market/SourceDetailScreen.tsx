@@ -164,8 +164,12 @@ export function SourceDetailScreen() {
       setBuyOpen(false);
       return navigation.navigate('Login');
     }
+    setBuyOpen(false);
     const pay = await askPayAuth({ subject: '购买源码', amount: priceLabel });
-    if (!pay) return;
+    if (!pay) {
+      setBuyOpen(true);
+      return;
+    }
     setBuying(true);
     try {
       const data = await Api.buySource(source.id, coupon?.id ?? 0, pay);

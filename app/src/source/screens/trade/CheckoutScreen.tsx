@@ -84,8 +84,12 @@ export function CheckoutScreen() {
 
   const doSubmit = async () => {
     if (!user || !selected) return;
+    setConfirmOpen(false);
     const pay = await askPayAuth({ subject: goods.name, amount: moneyText });
-    if (!pay) return;
+    if (!pay) {
+      setConfirmOpen(true);
+      return;
+    }
     setSubmitting(true);
     try {
       const data = await Api.buyGoods(goods.id, {
@@ -98,6 +102,7 @@ export function CheckoutScreen() {
       await refresh();
     } catch (error) {
       toast.show(error instanceof ApiError ? error.message : '兑换失败');
+      setConfirmOpen(true);
     } finally {
       setSubmitting(false);
     }
