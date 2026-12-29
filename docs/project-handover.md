@@ -717,4 +717,4 @@ git -c http.proxy=http://127.0.0.1:7897 -c http.sslBackend=openssl push origin H
 - **GET /api/call/members**：私信联系人（`direct_messages` 里的对端）+ 群聊最近发言人（`messages`）按最近互动排在前面，其余活跃用户兜底，不含自己，最多 40 人。
 - **坑**：`CallProvider` 的 `helpers` 用 `useMemo(..., [])` 缓存，闭包里的 `uid` 永远是首次渲染的 0（登录状态异步恢复）→ `startCall` 一直弹「登录后才能通话」。已改成 `uidRef`。
 - **实测**（本地 `php -S 127.0.0.1:8090` + 双 Chrome CDP `.cache/cdp-call1.mjs`）：A（demo）群聊发起语音 → 成员弹层出现阿特拉斯 → 去电界面 → B（atlas）来电弹层「邀请你进行语音通话」→ 接听 → 双方通话中（计时、静音/听筒/挂断）→ 挂断 → 双方回到空闲，记录 `已结束 outgoing=true duration=7s`。
-- **待验证**：Android 真机上 LiveKit 原生模块的构建与通话（CI 正在构建）；推送改动后看 Actions 结果。
+- **构建结果**：GitHub Actions run 69 成功（2026-12-29 20:53），LiveKit / webrtc 原生模块编译通过，Release **v1.1.69**（`echox-1.1.69-10169.apk`，70.18MB，含 arm64-v8a + armeabi-v7a）。真机上还需实测麦克风/摄像头与扬声器切换。
