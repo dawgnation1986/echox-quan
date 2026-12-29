@@ -33,14 +33,30 @@
         "MANAGE_EXTERNAL_STORAGE",
         "READ_EXTERNAL_STORAGE",
         "WRITE_EXTERNAL_STORAGE",
-        "com.termux.permission.RUN_COMMAND"
+        "com.termux.permission.RUN_COMMAND",
+        "CAMERA",
+        "MODIFY_AUDIO_SETTINGS",
+        "BLUETOOTH_CONNECT",
+        "WAKE_LOCK"
       ]
     },
     "ios": {
       "supportsTablet": false,
-      "bundleIdentifier": "com.echox.quan"
+      "bundleIdentifier": "com.echox.quan",
+      "infoPlist": {
+        "NSCameraUsageDescription": "允许 Echox 使用摄像头进行视频通话。",
+        "NSMicrophoneUsageDescription": "允许 Echox 使用麦克风进行语音通话与语音消息。"
+      }
     },
     "plugins": [
+      [
+        "@livekit/react-native-expo-plugin",
+        {
+          "android": {
+            "audioType": "communication"
+          }
+        }
+      ],
       [
         "expo-image-picker",
         {

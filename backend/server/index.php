@@ -222,6 +222,7 @@ $routes = [
     ['POST', '/call/cancel', 'api_call_cancel'],
     ['POST', '/call/end', 'api_call_end'],
     ['GET', '/call/history', 'api_call_history'],
+    ['GET', '/call/members', 'api_call_members'],
     ['POST', '/forum/topics/{id}/edit', 'api_forum_topic_update'],
     ['POST', '/forum/topics/{id}/delete', 'api_forum_topic_delete'],
     ['POST', '/forum/topics/{id}/favorite', 'api_forum_topic_favorite'],

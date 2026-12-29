@@ -14,6 +14,7 @@ import { colors, radius, shadow } from '../../shared/theme/theme';
 import { isEmojiOnly } from '../../shared/lib/emoji';
 import { UserBadges } from '../../shared/components/user-badge';
 import { useTheme } from '../../shared/theme/theme-mode';
+import { useCall } from '../../shared/call/call-context';
 import { Avatar, Backdrop, Empty, Loader, Press, TopBar, useToast } from '../../shared/components/ui';
 import { RichText } from '../../shared/components/rich-text';
 import { MessageImages } from '../../shared/components/message-images';
@@ -33,6 +34,7 @@ export function DMScreen() {
   const toast = useToast();
   const { user, refresh } = useAuth();
   const { t } = useTheme();
+  const call = useCall();
   const { id } = route.params;
   const [messages, setMessages] = useState<DMMessage[]>([]);
   const [other, setOther] = useState<User | null>(null);
@@ -108,7 +110,23 @@ export function DMScreen() {
   return (
     <View style={[styles.root, { backgroundColor: t.bg }]}>
       <Backdrop />
-      <TopBar title={nickname} subtitle="私信" onBack={() => navigation.goBack()} />
+      <TopBar
+        title={nickname}
+        subtitle="私信"
+        onBack={() => navigation.goBack()}
+        right={
+          user && other && call.enabled ? (
+            <View style={styles.hdrCallRow}>
+              <Press onPress={() => void call.startCall(other as any, 1)} hitSlop={8} style={styles.hdrCallBtn}>
+                <Ionicons name="call-outline" size={19} color={t.text} />
+              </Press>
+              <Press onPress={() => void call.startCall(other as any, 2)} hitSlop={8} style={styles.hdrCallBtn}>
+                <Ionicons name="videocam-outline" size={21} color={t.text} />
+              </Press>
+            </View>
+          ) : undefined
+        }
+      />
       <KeyboardAvoidingView behavior="padding" style={{ flex: 1 }}>
         {!user ? (
           <Empty
@@ -265,6 +283,8 @@ export function DMScreen() {
 }
 
 const styles = StyleSheet.create({
+  hdrCallRow: { flexDirection: 'row', alignItems: 'center', gap: 4 },
+  hdrCallBtn: { width: 36, height: 36, borderRadius: 18, alignItems: 'center', justifyContent: 'center' },
   root: { flex: 1, backgroundColor: colors.bg },
   row: { flexDirection: 'row', alignItems: 'flex-start', gap: 10 },
   rowMine: { justifyContent: 'flex-end' },

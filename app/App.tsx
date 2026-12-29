@@ -10,6 +10,8 @@ import { AgreementGate } from './src/shared/screens/system/AgreementScreen';
 import { SplashOverlay } from './src/shared/components/splash';
 import { ThemeProvider } from './src/shared/theme/theme-mode';
 import { ToastProvider } from './src/shared/components/ui';
+import { CallProvider } from './src/shared/call/call-context';
+import { CallHost } from './src/shared/call/call-overlay';
 import { VoiceLayerHost } from './src/shared/voice/voice-layer';
 import { UpdateGate } from './src/shared/lib/update';
 
@@ -21,13 +23,16 @@ export default function App() {
           <AuthProvider>
             <ToastProvider>
               <StatusBar style="dark" />
-              <AgreementGate>
-                <AppNavigator />
-                <UpdateGate />
-                <NotificationWatcher />
-              </AgreementGate>
-              <SplashOverlay />
-              <VoiceLayerHost />
+              <CallProvider>
+                <AgreementGate>
+                  <AppNavigator />
+                  <UpdateGate />
+                  <NotificationWatcher />
+                </AgreementGate>
+                <SplashOverlay />
+                <VoiceLayerHost />
+                <CallHost />
+              </CallProvider>
             </ToastProvider>
           </AuthProvider>
         </ThemeProvider>

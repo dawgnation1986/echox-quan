@@ -8,6 +8,8 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { Api, ApiError, ChatMessage, ChatStats, RedPacketInfo } from '../../shared/lib/api';
 import { useAuth } from '../../shared/lib/auth';
+import { useCall } from '../../shared/call/call-context';
+import { CallMemberSheet } from '../../shared/call/call-member-sheet';
 import { useKeyboardHeight } from '../../shared/lib/keyboard';
 import { RootStackParamList } from '../../shared/navigation';
 import { colors, radius, shadow } from '../../shared/theme/theme';
@@ -28,6 +30,8 @@ export function ChatScreen() {
   const insets = useSafeAreaInsets();
   const toast = useToast();
   const { user, refresh } = useAuth();
+  const call = useCall();
+  const [callOpen, setCallOpen] = useState(false);
   const [messages, setMessages] = useState<ChatMessage[]>([]);
   const [notice, setNotice] = useState('');
   const [stats, setStats] = useState<ChatStats | null>(null);
@@ -129,7 +133,18 @@ export function ChatScreen() {
   return (
     <View style={styles.root}>
       <Backdrop />
-      <TopBar title="社区群聊" subtitle={subtitle} onBack={() => navigation.goBack()} />
+      <TopBar
+        title="社区群聊"
+        subtitle={subtitle}
+        onBack={() => navigation.goBack()}
+        right={
+          user && call.enabled ? (
+            <Press onPress={() => setCallOpen(true)} hitSlop={8} style={styles.hdrCallBtn}>
+              <Ionicons name="call-outline" size={20} color={colors.ink} />
+            </Press>
+          ) : undefined
+        }
+      />
       <KeyboardAvoidingView behavior="padding" style={{ flex: 1 }}>
         {loading ? (
           <Loader text="进入群聊" />
@@ -288,11 +303,14 @@ export function ChatScreen() {
             : undefined
         }
       />
+
+      <CallMemberSheet visible={callOpen} onClose={() => setCallOpen(false)} />
     </View>
   );
 }
 
 const styles = StyleSheet.create({
+  hdrCallBtn: { width: 36, height: 36, borderRadius: 18, alignItems: 'center', justifyContent: 'center' },
   root: { flex: 1, backgroundColor: colors.bg },
   notice: {
     flexDirection: 'row',

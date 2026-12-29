@@ -637,6 +637,34 @@ export type VoiceMessage = {
 /** 发送语音时提交的载荷 */
 export type VoicePayload = { path: string; duration: number };
 
+export type CallStatus = 'ringing' | 'active' | 'ended' | 'declined' | 'canceled' | 'missed';
+
+export type CallPeer = {
+  id: number;
+  nickname: string;
+  username?: string;
+  avatar?: string;
+  vip_level?: number;
+  level?: number;
+};
+
+export type CallInfo = {
+  id: number;
+  room: string;
+  type: 1 | 2;
+  status: CallStatus;
+  role: 'caller' | 'callee';
+  peer: CallPeer;
+  url: string;
+  token: string;
+  started_at: string | null;
+  ended_at: string | null;
+  duration: number;
+  created_at: string;
+  ring_timeout: number;
+};
+
+
 export type ChatMessage = {
   id: number;
   content: string;
@@ -1127,6 +1155,21 @@ export const Api = {
 
   dmSend: (userId: number, content: string, images: string[] = [], voice: VoicePayload | null = null) =>
     request<{ id: number }>(`/dm/${userId}/messages`, { method: 'POST', body: { content, images, voice } }),
+
+  callConfig: () => request<{ enabled: boolean; url: string; ring_timeout: number }>('/call/config'),
+  callCreate: (to: number, type: 1 | 2) =>
+    request<CallInfo>('/call/create', { method: 'POST', body: { to, type } }),
+  callIncoming: () => request<{ call: CallInfo | null }>('/call/incoming'),
+  callStatus: (id: number) => request<{ call: CallInfo | null }>(`/call/status?id=${id}`),
+  callAccept: (id: number) => request<CallInfo>('/call/accept', { method: 'POST', body: { id } }),
+  callDecline: (id: number) =>
+    request<{ id: number; status: string }>('/call/decline', { method: 'POST', body: { id } }),
+  callCancel: (id: number) =>
+    request<{ id: number; status: string; duration?: number }>('/call/cancel', { method: 'POST', body: { id } }),
+  callEnd: (id: number) =>
+    request<{ id: number; status: string; duration?: number }>('/call/end', { method: 'POST', body: { id } }),
+  callMembers: () => request<{ list: CallPeer[] }>('/call/members'),
+  callHistory: () => request<{ list: any[] }>('/call/history'),
 
   sendRedPacket: (scene: 'dm' | 'group', amount: string, greeting: string, toId = 0, cover = 'default') =>
     request<{ id: number; message_id: number; balance: string }>('/redpackets', {
