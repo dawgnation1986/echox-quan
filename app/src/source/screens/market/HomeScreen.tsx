@@ -32,6 +32,8 @@ import { CommunityScreen } from '../../../forum/screens/CommunityScreen';
 import { ForumTabBar, ForumTabKey } from '../../../forum/components/ForumTabBar';
 import { useForumSkin } from '../../../shared/lib/forum-skin';
 import { HomeModeTabs, type HomeContentMode } from '../../../shared/components/HomeModeTabs';
+import { UnavailablePane } from '../../../shared/components/FeatureGate';
+import { areFeaturesLoaded, useFeatures } from '../../../shared/lib/features';
 import { setHomeMode } from '../../../shared/lib/home-mode';
 
 type Nav = NativeStackNavigationProp<RootStackParamList>;
@@ -117,6 +119,20 @@ export function HomeScreen() {
   const [content, setContent] = useState<HomeContentMode>('community');
   const [communityTab, setCommunityTab] = useState<ForumTabKey>('home');
   const [skin] = useForumSkin();
+  const flags = useFeatures();
+  const sourceOn = flags['home.source'] !== false;
+  const communityOn = flags['home.community'] !== false;
+  const quickOn = flags['home.quick'] !== false;
+  const bellOn = flags['msg.notifications'] !== false;
+  const shopEntryOn = flags['shop.goods'] !== false;
+  const shortcutFlags: Record<string, string> = {
+    rank: 'home.rank',
+    shop: 'home.shop',
+    activities: 'home.activities',
+    websites: 'home.websites',
+    chat: 'home.chat',
+  };
+  const visibleShortcuts = shortcuts.filter((item) => flags[shortcutFlags[item.key]] !== false);
   const shellAnim = useRef(new Animated.Value(1)).current;
   const contentAnim = useRef(new Animated.Value(1)).current;
   const contentRef = useRef<HomeContentMode>('community');
@@ -124,6 +140,22 @@ export function HomeScreen() {
   useEffect(() => {
     setHomeMode(shell);
   }, [shell]);
+
+  // 首次拉到功能开关后：如果默认社区被关闭而源码还开着，直接落到源码页
+  const flagInitRef = useRef(false);
+  useEffect(() => {
+    if (flagInitRef.current || !areFeaturesLoaded()) return;
+    flagInitRef.current = true;
+    if (!communityOn && sourceOn) {
+      setShell('source');
+      setCommunityTab('home');
+      shellAnim.setValue(0);
+      setHomeMode('source');
+      contentRef.current = 'source';
+      setContent('source');
+      contentAnim.setValue(0);
+    }
+  }, [flags, communityOn, sourceOn, shellAnim, contentAnim]);
 
   const changeContent = useCallback(
     (next: HomeContentMode) => {
@@ -457,25 +489,29 @@ export function HomeScreen() {
               </Text>
             </View>
           </Press>
-          <Press onPress={() => navigation.navigate('Shop')} hitSlop={10}>
-            <View style={styles.headerIcon}>
-              <Ionicons name="gift-outline" size={21} color={t.text} />
-            </View>
-          </Press>
-          <Press
-            onPress={() => (user ? navigation.navigate('Notifications') : navigation.navigate('Login'))}
-            hitSlop={10}
-            accessibilityLabel="消息通知"
-          >
-            <View style={styles.headerIcon}>
-              <Ionicons name="notifications-outline" size={21} color={t.text} />
-              {user && unread > 0 ? (
-                <View style={[styles.badge, { backgroundColor: t.danger, borderColor: t.bg }]}>
-                  <Text style={styles.badgeText}>{unread > 99 ? '99+' : unread}</Text>
-                </View>
-              ) : null}
-            </View>
-          </Press>
+          {shopEntryOn ? (
+            <Press onPress={() => navigation.navigate('Shop')} hitSlop={10}>
+              <View style={styles.headerIcon}>
+                <Ionicons name="gift-outline" size={21} color={t.text} />
+              </View>
+            </Press>
+          ) : null}
+          {bellOn ? (
+            <Press
+              onPress={() => (user ? navigation.navigate('Notifications') : navigation.navigate('Login'))}
+              hitSlop={10}
+              accessibilityLabel="消息通知"
+            >
+              <View style={styles.headerIcon}>
+                <Ionicons name="notifications-outline" size={21} color={t.text} />
+                {user && unread > 0 ? (
+                  <View style={[styles.badge, { backgroundColor: t.danger, borderColor: t.bg }]}>
+                    <Text style={styles.badgeText}>{unread > 99 ? '99+' : unread}</Text>
+                  </View>
+                ) : null}
+              </View>
+            </Press>
+          ) : null}
         </View>
       </View>
 
@@ -495,6 +531,8 @@ export function HomeScreen() {
           <View style={[styles.topBar, { backgroundColor: t.bg, borderBottomColor: t.line }]}>
             {/* 顶部切换：源码社区 | 社区（只切内容区，底部栏不变） */}
             <HomeModeTabs value="source" onChange={changeContent} />
+            {sourceOn ? (
+              <>
             {/* 搜索 */}
         <View
           style={[
@@ -547,8 +585,11 @@ export function HomeScreen() {
             );
           })}
         </ScrollView>
+              </>
+            ) : null}
       </View>
 
+      {sourceOn ? (
       <ScrollView
         ref={scrollRef}
         contentContainerStyle={{ paddingTop: 10, paddingBottom: 112 }}
@@ -601,14 +642,16 @@ export function HomeScreen() {
         ) : null}
 
         {/* 快捷入口 */}
-        <View style={styles.shortcuts}>
-          {shortcuts.map((item) => (
-            <Press key={item.key} onPress={() => openShortcut(item.key)} style={styles.shortcut}>
-              <Ionicons name={item.icon} size={22} color={t.body} />
-              <Text style={[styles.shortcutLabel, { color: t.muted }]}>{item.label}</Text>
-            </Press>
-          ))}
-        </View>
+        {quickOn && visibleShortcuts.length > 0 ? (
+          <View style={styles.shortcuts}>
+            {visibleShortcuts.map((item) => (
+              <Press key={item.key} onPress={() => openShortcut(item.key)} style={styles.shortcut}>
+                <Ionicons name={item.icon} size={22} color={t.body} />
+                <Text style={[styles.shortcutLabel, { color: t.muted }]}>{item.label}</Text>
+              </Press>
+            ))}
+          </View>
+        ) : null}
 
         {/* 搜到的用户 */}
         {searching && userHits.length > 0 ? (
@@ -708,6 +751,9 @@ export function HomeScreen() {
           <Text style={[styles.endText, { color: t.faint }]}>已经到底了</Text>
         ) : null}
           </ScrollView>
+      ) : (
+        <UnavailablePane />
+      )}
         </Animated.View>
 
         <Animated.View
@@ -722,13 +768,20 @@ export function HomeScreen() {
             },
           ]}
         >
-          <CommunityScreen
-            active={content === 'community'}
-            tab={communityTab}
-            onTabChange={setCommunityTab}
-            showBar={false}
-            topTabs={<HomeModeTabs value="community" onChange={changeContent} />}
-          />
+          {communityOn ? (
+            <CommunityScreen
+              active={content === 'community'}
+              tab={communityTab}
+              onTabChange={setCommunityTab}
+              showBar={false}
+              topTabs={<HomeModeTabs value="community" onChange={changeContent} />}
+            />
+          ) : (
+            <View style={styles.blockedWrap}>
+              <HomeModeTabs value="community" onChange={changeContent} />
+              <UnavailablePane />
+            </View>
+          )}
         </Animated.View>
       </View>
 
@@ -810,6 +863,7 @@ const styles = StyleSheet.create({
   headerBar: { zIndex: 3 },
   layerWrap: { flex: 1, overflow: 'hidden' },
   pageLayer: { flex: 1 },
+  blockedWrap: { flex: 1 },
   brandPress: { flex: 1, flexDirection: 'row', alignItems: 'center', gap: 10 },
   brandTitleBox: { height: 21, justifyContent: 'center' },
   brandTitleOverlay: { position: 'absolute', left: 0, top: 0 },

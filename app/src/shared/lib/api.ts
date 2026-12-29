@@ -1375,6 +1375,8 @@ export const Api = {
       '/feedback',
     ),
 
+  features: () => request<{ features: Record<string, boolean> }>('/features'),
+
   notifications: (page = 1, per = 20, category = 'all') =>
     request<{
       list: NoticeItem[];

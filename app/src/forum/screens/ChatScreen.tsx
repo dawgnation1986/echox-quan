@@ -9,6 +9,7 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Api, ApiError, ChatMessage, ChatStats, RedPacketInfo } from '../../shared/lib/api';
 import { useAuth } from '../../shared/lib/auth';
 import { useCall } from '../../shared/call/call-context';
+import { useFeature } from '../../shared/lib/features';
 import { CallMemberSheet } from '../../shared/call/call-member-sheet';
 import { useKeyboardHeight } from '../../shared/lib/keyboard';
 import { RootStackParamList } from '../../shared/navigation';
@@ -31,6 +32,10 @@ export function ChatScreen() {
   const toast = useToast();
   const { user, refresh } = useAuth();
   const call = useCall();
+  const voiceCallOn = useFeature('call.voice');
+  const videoCallOn = useFeature('call.video');
+  const pickerOn = useFeature('call.member_picker');
+  const showCall = voiceCallOn || videoCallOn || pickerOn;
   const [callOpen, setCallOpen] = useState(false);
   const [messages, setMessages] = useState<ChatMessage[]>([]);
   const [notice, setNotice] = useState('');
@@ -138,7 +143,7 @@ export function ChatScreen() {
         subtitle={subtitle}
         onBack={() => navigation.goBack()}
         right={
-          user && call.enabled ? (
+          user && call.enabled && showCall ? (
             <Press onPress={() => setCallOpen(true)} hitSlop={8} style={styles.hdrCallBtn} accessibilityLabel="发起通话">
               <Ionicons name="call-outline" size={20} color={colors.ink} />
             </Press>

@@ -15,6 +15,7 @@ import { isEmojiOnly } from '../../shared/lib/emoji';
 import { UserBadges } from '../../shared/components/user-badge';
 import { useTheme } from '../../shared/theme/theme-mode';
 import { useCall } from '../../shared/call/call-context';
+import { useFeature } from '../../shared/lib/features';
 import { Avatar, Backdrop, Empty, Loader, Press, TopBar, useToast } from '../../shared/components/ui';
 import { RichText } from '../../shared/components/rich-text';
 import { MessageImages } from '../../shared/components/message-images';
@@ -35,6 +36,8 @@ export function DMScreen() {
   const { user, refresh } = useAuth();
   const { t } = useTheme();
   const call = useCall();
+  const voiceOn = useFeature('call.voice');
+  const videoOn = useFeature('call.video');
   const { id } = route.params;
   const [messages, setMessages] = useState<DMMessage[]>([]);
   const [other, setOther] = useState<User | null>(null);
@@ -115,14 +118,18 @@ export function DMScreen() {
         subtitle="私信"
         onBack={() => navigation.goBack()}
         right={
-          user && other && call.enabled ? (
+          user && other && call.enabled && (voiceOn || videoOn) ? (
             <View style={styles.hdrCallRow}>
-              <Press onPress={() => void call.startCall(other as any, 1)} hitSlop={8} style={styles.hdrCallBtn} accessibilityLabel="语音通话">
-                <Ionicons name="call-outline" size={19} color={t.text} />
-              </Press>
-              <Press onPress={() => void call.startCall(other as any, 2)} hitSlop={8} style={styles.hdrCallBtn} accessibilityLabel="视频通话">
-                <Ionicons name="videocam-outline" size={21} color={t.text} />
-              </Press>
+              {voiceOn ? (
+                <Press onPress={() => void call.startCall(other as any, 1)} hitSlop={8} style={styles.hdrCallBtn} accessibilityLabel="语音通话">
+                  <Ionicons name="call-outline" size={19} color={t.text} />
+                </Press>
+              ) : null}
+              {videoOn ? (
+                <Press onPress={() => void call.startCall(other as any, 2)} hitSlop={8} style={styles.hdrCallBtn} accessibilityLabel="视频通话">
+                  <Ionicons name="videocam-outline" size={21} color={t.text} />
+                </Press>
+              ) : null}
             </View>
           ) : undefined
         }

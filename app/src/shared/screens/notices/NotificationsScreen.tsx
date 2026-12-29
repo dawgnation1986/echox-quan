@@ -11,6 +11,7 @@ import { RootStackParamList } from '../../navigation';
 import { noticeMeta as meta } from '../../lib/notice-meta';
 import { colors } from '../../theme/theme';
 import { useTheme } from '../../theme/theme-mode';
+import { useFeature } from '../../lib/features';
 import { Backdrop, Btn, Empty, Loader, Press, TopBar, useToast } from '../../components/ui';
 import { timeAgo } from '../../lib/utils';
 
@@ -138,6 +139,16 @@ export function NotificationsScreen() {
   const [loadingMore, setLoadingMore] = useState(false);
   const [cat, setCat] = useState('all');
   const [counts, setCounts] = useState<Record<string, number>>({});
+  const tabsOn = useFeature('msg.notify_tabs');
+
+  // 通知分类被后台关闭时退回「全部」
+  useEffect(() => {
+    if (!tabsOn && cat !== 'all') {
+      setCat('all');
+      setList([]);
+      setLoading(true);
+    }
+  }, [tabsOn, cat]);
 
   const load = useCallback(
     async (target = 1) => {
@@ -273,6 +284,7 @@ export function NotificationsScreen() {
           ) : undefined
         }
       />
+      {tabsOn ? (
       <View style={[styles.tabs, { borderBottomColor: t.line }]}>
         {CATS.map((one) => {
           const active = one.key === cat;
@@ -298,6 +310,7 @@ export function NotificationsScreen() {
           );
         })}
       </View>
+      ) : null}
       <ScrollView
         contentContainerStyle={{ padding: 16, paddingBottom: insets.bottom + 40 }}
         refreshControl={<RefreshControl refreshing={refreshing} onRefresh={onRefresh} tintColor={t.faint} />}

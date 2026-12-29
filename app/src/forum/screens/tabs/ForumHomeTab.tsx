@@ -19,6 +19,7 @@ import { CACHE_TTL, readCache, writeCache } from '../../../shared/lib/cache';
 import { useForumSkin } from '../../../shared/lib/forum-skin';
 import { RootStackParamList } from '../../../shared/navigation';
 import { useTheme } from '../../../shared/theme/theme-mode';
+import { useFeatures } from '../../../shared/lib/features';
 import { ForumApi } from '../../api';
 import { HomeBanner } from '../../components/HomeBanner';
 import { QuickEntries, QuickEntryKey } from '../../components/QuickEntries';
@@ -53,6 +54,9 @@ export function ForumHomeTab({
   const { user } = useAuth();
   const [skin] = useForumSkin();
   const soft = t.mode === 'soft';
+  const flags = useFeatures();
+  const bannerOn = flags['home.banner'] !== false;
+  const quickOn = flags['home.quick'] !== false;
 
   const [nodes, setNodes] = useState<ForumNode[]>([]);
   const [banners, setBanners] = useState<ForumBanner[]>([]);
@@ -255,16 +259,20 @@ export function ForumHomeTab({
           </Press>
         ) : null}
 
-        <View style={styles.bannerWrap}>
-          <HomeBanner
-            banners={banners}
-            onOpen={(banner) => openForumLink(banner.link, navigation, onOpenTab)}
-          />
-        </View>
+        {bannerOn ? (
+          <View style={styles.bannerWrap}>
+            <HomeBanner
+              banners={banners}
+              onOpen={(banner) => openForumLink(banner.link, navigation, onOpenTab)}
+            />
+          </View>
+        ) : null}
 
-        <View style={styles.quickWrap}>
-          <QuickEntries onPress={onQuick} />
-        </View>
+        {quickOn ? (
+          <View style={styles.quickWrap}>
+            <QuickEntries onPress={onQuick} />
+          </View>
+        ) : null}
 
         <ScrollView
           horizontal

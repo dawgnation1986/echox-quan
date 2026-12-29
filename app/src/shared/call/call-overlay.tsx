@@ -6,6 +6,7 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Avatar } from '../components/ui';
 import { formatCallDuration, useCall } from './call-context';
 import { CallVideo } from './call-video';
+import { useFeature } from '../lib/features';
 
 /**
  * 来电 / 拨号 / 通话中 全屏浮层（挂在 App 根部，盖在所有页面之上）：
@@ -28,6 +29,9 @@ export function CallHost() {
     restore,
   } = useCall();
   const insets = useSafeAreaInsets();
+  const minimizeOn = useFeature('call.minimize');
+  const switchVoiceOn = useFeature('call.switch_voice');
+  const flipOn = useFeature('call.flip');
   const pulse = useRef(new Animated.Value(0)).current;
   const { phase } = state;
 
@@ -118,16 +122,20 @@ export function CallHost() {
               zOrder={1}
               style={styles.pipVideo}
             />
-            <Pressable style={styles.pipFlip} onPress={flipCamera} hitSlop={8} accessibilityLabel="翻转摄像头">
-              <Ionicons name="camera-reverse" size={16} color="#ffffff" />
-            </Pressable>
+            {flipOn ? (
+              <Pressable style={styles.pipFlip} onPress={flipCamera} hitSlop={8} accessibilityLabel="翻转摄像头">
+                <Ionicons name="camera-reverse" size={16} color="#ffffff" />
+              </Pressable>
+            ) : null}
           </View>
         ) : null}
 
         <View style={[styles.videoTop, { paddingTop: insets.top + 12 }]} pointerEvents="box-none">
-          <Pressable style={styles.miniBtn} onPress={minimize} hitSlop={6} accessibilityLabel="最小化">
-            <Ionicons name="chevron-down" size={20} color="#ffffff" />
-          </Pressable>
+          {minimizeOn ? (
+            <Pressable style={styles.miniBtn} onPress={minimize} hitSlop={6} accessibilityLabel="最小化">
+              <Ionicons name="chevron-down" size={20} color="#ffffff" />
+            </Pressable>
+          ) : null}
           <View style={styles.videoTopPill} pointerEvents="none">
             <Ionicons name="videocam" size={14} color="#ffffff" />
             <Text style={styles.videoTopName} numberOfLines={1}>
@@ -150,7 +158,7 @@ export function CallHost() {
             active={!state.camOn}
             onPress={toggleCam}
           />
-          <CallCtrl icon="call-outline" label="切语音" onPress={switchToVoice} />
+          {switchVoiceOn ? <CallCtrl icon="call-outline" label="切语音" onPress={switchToVoice} /> : null}
           <CallCtrl
             icon={state.speaker ? 'volume-high' : 'volume-low'}
             label={state.speaker ? '扬声器' : '听筒'}
@@ -167,14 +175,16 @@ export function CallHost() {
   if (active) {
     return (
       <View style={[styles.root, styles.darkBg]}>
-        <Pressable
-          style={[styles.voiceMiniBtn, { top: insets.top + 12 }]}
-          onPress={minimize}
-          hitSlop={8}
-          accessibilityLabel="最小化"
-        >
-          <Ionicons name="chevron-down" size={22} color="#ffffff" />
-        </Pressable>
+        {minimizeOn ? (
+          <Pressable
+            style={[styles.voiceMiniBtn, { top: insets.top + 12 }]}
+            onPress={minimize}
+            hitSlop={8}
+            accessibilityLabel="最小化"
+          >
+            <Ionicons name="chevron-down" size={22} color="#ffffff" />
+          </Pressable>
+        ) : null}
         <View style={[styles.centerBody, { paddingTop: insets.top + 72 }]}>
           <Avatar uri={peer?.avatar} name={name} size={116} />
           <Text style={styles.darkName}>{name}</Text>

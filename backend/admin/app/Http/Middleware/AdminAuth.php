@@ -34,6 +34,7 @@ class AdminAuth
         'broadcast' => 'broadcast',
         'releases' => 'releases',
         'settings' => 'settings',
+        'features' => 'settings',
         'admins' => 'admins',
         'roles' => 'admins',
         'logs' => 'logs',

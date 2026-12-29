@@ -11,6 +11,7 @@ use App\Http\Controllers\Admin\LevelController;
 use App\Http\Controllers\Admin\ActivityController;
 use App\Http\Controllers\Admin\CouponController;
 use App\Http\Controllers\Admin\DashboardController;
+use App\Http\Controllers\Admin\FeatureController;
 use App\Http\Controllers\Admin\PayController;
 use App\Http\Controllers\Admin\RechargeController;
 use App\Http\Controllers\Admin\ServiceController;
@@ -142,6 +143,10 @@ Route::prefix('admin')->middleware('admin.auth')->name('admin.')->group(function
     Route::get('/releases', [SystemController::class, 'releases'])->name('releases');
     Route::post('/releases', [SystemController::class, 'releaseStore'])->name('releases.store');
     Route::post('/releases/{id}/delete', [SystemController::class, 'releaseDelete'])->name('releases.delete')->whereNumber('id');
+
+    Route::get('/features', [FeatureController::class, 'index'])->name('features');
+    Route::post('/features/save', [FeatureController::class, 'save'])->name('features.save');
+    Route::post('/features/reset', [FeatureController::class, 'reset'])->name('features.reset');
 
     Route::get('/settings', [SystemController::class, 'settings'])->name('settings');
     Route::post('/settings', [SystemController::class, 'settingsSave'])->name('settings.save');

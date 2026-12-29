@@ -14,6 +14,7 @@ import {
   systemOverlayAvailable,
 } from './engine';
 import { startCallRing, stopCallRing } from './ringtone';
+import { isFeatureOn } from '../lib/features';
 import { Room, RoomEvent, Track } from 'livekit-client';
 import type { Participant, TrackPublication } from 'livekit-client';
 import React, {
@@ -426,6 +427,11 @@ export function CallProvider({ children }: { children: React.ReactNode }) {
 
     function onIncoming(call: CallInfo) {
       if (stateRef.current.phase !== 'idle' || callRef.current) return;
+      // 后台关闭了对应通话类型：自动拒接，不打扰用户
+      if (!isFeatureOn(Number(call.type) === 2 ? 'call.video' : 'call.voice')) {
+        Api.callDecline(call.id).catch(() => undefined);
+        return;
+      }
       localEndRef.current = false;
       startedAtRef.current = 0;
       callRef.current = call;
@@ -450,7 +456,7 @@ export function CallProvider({ children }: { children: React.ReactNode }) {
           // 忽略
         }
       }
-      startCallRing();
+      if (isFeatureOn('call.ring')) startCallRing();
       startStatusPoll(call.id, 'incoming');
       const timeoutSec = call.ring_timeout || 45;
       ringTimerRef.current = setTimeout(
@@ -482,6 +488,10 @@ export function CallProvider({ children }: { children: React.ReactNode }) {
       }
       if (!enabledRef.current) {
         toastRef.current.show('语音通话暂未开启');
+        return;
+      }
+      if (!isFeatureOn(type === 2 ? 'call.video' : 'call.voice')) {
+        toastRef.current.show('抱歉，该功能暂未开放');
         return;
       }
       localEndRef.current = false;
@@ -639,6 +649,10 @@ export function CallProvider({ children }: { children: React.ReactNode }) {
     }
 
     async function switchToVoice() {
+      if (!isFeatureOn('call.switch_voice')) {
+        toastRef.current.show('抱歉，该功能暂未开放');
+        return;
+      }
       const call = callRef.current;
       if (!call || stateRef.current.phase !== 'active' || stateRef.current.type !== 2) return;
       try {
@@ -651,6 +665,7 @@ export function CallProvider({ children }: { children: React.ReactNode }) {
     }
 
     async function flipCamera() {
+      if (!isFeatureOn('call.flip')) return;
       const room = roomRef.current;
       if (!room) return;
       const pub = room.localParticipant.getTrackPublication(Track.Source.Camera);
@@ -671,6 +686,7 @@ export function CallProvider({ children }: { children: React.ReactNode }) {
     }
 
     function minimize() {
+      if (!isFeatureOn('call.minimize')) return;
       if (stateRef.current.phase !== 'active') return;
       setState((prev) => ({ ...prev, minimized: true }));
       const peer = stateRef.current.peer;
@@ -721,7 +737,7 @@ export function CallProvider({ children }: { children: React.ReactNode }) {
   }, [callActive]);
 
   // 语音通话（未开扬声器）贴耳熄屏
-  const proximityOn = state.phase === 'active' && state.type === 1 && !state.speaker;
+  const proximityOn = state.phase === 'active' && state.type === 1 && !state.speaker && isFeatureOn('call.proximity');
   useEffect(() => {
     setCallProximity(proximityOn);
     return () => {

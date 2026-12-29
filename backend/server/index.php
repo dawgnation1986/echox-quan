@@ -14,6 +14,7 @@ require __DIR__ . '/api/shop.php';
 require __DIR__ . '/api/social.php';
 require __DIR__ . '/api/voice.php';
 require __DIR__ . '/api/call.php';
+require __DIR__ . '/api/features.php';
 require __DIR__ . '/api/service_chat.php';
 require __DIR__ . '/api/misc.php';
 require __DIR__ . '/api/pay.php';
@@ -74,6 +75,7 @@ $routes = [
     ['POST', '/sources/{id}', 'api_source_update'],
     ['DELETE', '/sources/{id}', 'api_source_delete'],
     ['GET', '/files/source', 'api_source_file'],
+    ['GET', '/features', 'api_features'],
     ['POST', '/sources/{id}/download', 'api_source_download'],
     ['GET', '/sources/{id}/comments', 'api_comment_list'],
     ['POST', '/sources/{id}/comments', 'api_comment_create'],

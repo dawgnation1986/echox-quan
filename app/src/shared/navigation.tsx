@@ -72,6 +72,7 @@ import { colors, shadow } from './theme/theme';
 import { useTheme } from './theme/theme-mode';
 import { useHomeMode } from './lib/home-mode';
 import { Press } from './components/ui';
+import { withFeature } from './components/FeatureGate';
 
 export type RootStackParamList = {
   Tabs: NavigatorScreenParams<TabParamList> | undefined;
@@ -273,9 +274,9 @@ function Tabs() {
       }}
     >
       <Tab.Screen name="Home" component={HomeScreen} />
-      <Tab.Screen name="Tools" component={ToolsScreen} />
-      <Tab.Screen name="Publish" component={PublishScreen} />
-      <Tab.Screen name="Agent" component={AgentScreen} />
+      <Tab.Screen name="Tools" component={withFeature('tools.menu', ToolsScreen)} />
+      <Tab.Screen name="Publish" component={withFeature('source.publish', PublishScreen)} />
+      <Tab.Screen name="Agent" component={withFeature('tools.agent', AgentScreen)} />
       <Tab.Screen name="Profile" component={ProfileScreen} />
     </Tab.Navigator>
   );
@@ -298,67 +299,67 @@ export function AppNavigator() {
         }}
       >
         <Stack.Screen name="Tabs" component={Tabs} />
-        <Stack.Screen name="SourceDetail" component={SourceDetailScreen} />
+        <Stack.Screen name="SourceDetail" component={withFeature('source.detail', SourceDetailScreen)} />
         <Stack.Screen name="Login" component={LoginScreen} options={{ animation: 'fade_from_bottom' }} />
-        <Stack.Screen name="Register" component={RegisterScreen} />
-        <Stack.Screen name="MySources" component={MySourcesScreen} />
-        <Stack.Screen name="Favorites" component={FavoritesScreen} />
-        <Stack.Screen name="Downloads" component={DownloadsScreen} />
-        <Stack.Screen name="Websites" component={WebsitesScreen} />
-        <Stack.Screen name="Shop" component={ShopScreen} />
-        <Stack.Screen name="Checkout" component={CheckoutScreen} />
-        <Stack.Screen name="Orders" component={OrdersScreen} />
-        <Stack.Screen name="OrderDetail" component={OrderDetailScreen} />
-        <Stack.Screen name="CustomerService" component={CustomerServiceScreen} />
-        <Stack.Screen name="ServiceSessions" component={ServiceSessionsScreen} />
-        <Stack.Screen name="Coin" component={CoinScreen} />
-        <Stack.Screen name="Coupons" component={CouponScreen} />
-        <Stack.Screen name="Recharge" component={RechargeScreen} />
+        <Stack.Screen name="Register" component={withFeature('auth.register', RegisterScreen)} />
+        <Stack.Screen name="MySources" component={withFeature('source.my', MySourcesScreen)} />
+        <Stack.Screen name="Favorites" component={withFeature('source.favorite', FavoritesScreen)} />
+        <Stack.Screen name="Downloads" component={withFeature('tools.download', DownloadsScreen)} />
+        <Stack.Screen name="Websites" component={withFeature('home.websites', WebsitesScreen)} />
+        <Stack.Screen name="Shop" component={withFeature('shop.goods', ShopScreen)} />
+        <Stack.Screen name="Checkout" component={withFeature('shop.goods', CheckoutScreen)} />
+        <Stack.Screen name="Orders" component={withFeature('shop.orders', OrdersScreen)} />
+        <Stack.Screen name="OrderDetail" component={withFeature('shop.orders', OrderDetailScreen)} />
+        <Stack.Screen name="CustomerService" component={withFeature('support.service', CustomerServiceScreen)} />
+        <Stack.Screen name="ServiceSessions" component={withFeature('support.service_sessions', ServiceSessionsScreen)} />
+        <Stack.Screen name="Coin" component={withFeature('wallet.coin', CoinScreen)} />
+        <Stack.Screen name="Coupons" component={withFeature('shop.coupons', CouponScreen)} />
+        <Stack.Screen name="Recharge" component={withFeature('wallet.recharge', RechargeScreen)} />
         <Stack.Screen name="Addresses" component={AddressesScreen} />
         <Stack.Screen name="AddressEdit" component={AddressEditScreen} />
-        <Stack.Screen name="Rank" component={RankScreen} />
-        <Stack.Screen name="Feedback" component={FeedbackScreen} />
-        <Stack.Screen name="Chat" component={ChatScreen} />
-        <Stack.Screen name="Conversations" component={ConversationsScreen} />
+        <Stack.Screen name="Rank" component={withFeature('home.rank', RankScreen)} />
+        <Stack.Screen name="Feedback" component={withFeature('support.feedback', FeedbackScreen)} />
+        <Stack.Screen name="Chat" component={withFeature('home.chat', ChatScreen)} />
+        <Stack.Screen name="Conversations" component={withFeature('msg.dm', ConversationsScreen)} />
         <Stack.Screen
           name="DM"
-          component={DMScreen}
+          component={withFeature('msg.dm', DMScreen)}
           options={({ route }) => ({ title: route.params.nickname || '私信' })}
         />
-        <Stack.Screen name="Gift" component={GiftScreen} />
-        <Stack.Screen name="GiftPicker" component={GiftPickerScreen} />
+        <Stack.Screen name="Gift" component={withFeature('msg.gift', GiftScreen)} />
+        <Stack.Screen name="GiftPicker" component={withFeature('msg.gift', GiftPickerScreen)} />
         <Stack.Screen name="Follows" component={FollowsScreen} />
-        <Stack.Screen name="Purchases" component={PurchasesScreen} />
+        <Stack.Screen name="Purchases" component={withFeature('shop.orders', PurchasesScreen)} />
         <Stack.Screen name="Settings" component={SettingsScreen} />
-        <Stack.Screen name="Security" component={SecurityScreen} />
-        <Stack.Screen name="Notifications" component={NotificationsScreen} options={{ animation: 'fade_from_bottom' }} />
-        <Stack.Screen name="NoticeDetail" component={NoticeDetailScreen} />
-        <Stack.Screen name="AdminPanel" component={AdminPanelScreen} />
-        <Stack.Screen name="Activities" component={ActivityScreen} />
-        <Stack.Screen name="ActivityDetail" component={ActivityDetailScreen} />
-        <Stack.Screen name="ActivityRecords" component={ActivityRecordsScreen} />
-        <Stack.Screen name="Invite" component={InviteScreen} />
-        <Stack.Screen name="Express" component={ExpressScreen} />
-        <Stack.Screen name="EditProfile" component={EditProfileScreen} />
+        <Stack.Screen name="Security" component={withFeature('user.security', SecurityScreen)} />
+        <Stack.Screen name="Notifications" component={withFeature('msg.notifications', NotificationsScreen)} options={{ animation: 'fade_from_bottom' }} />
+        <Stack.Screen name="NoticeDetail" component={withFeature('msg.notifications', NoticeDetailScreen)} />
+        <Stack.Screen name="AdminPanel" component={withFeature('admin.panel', AdminPanelScreen)} />
+        <Stack.Screen name="Activities" component={withFeature('home.activities', ActivityScreen)} />
+        <Stack.Screen name="ActivityDetail" component={withFeature('home.activities', ActivityDetailScreen)} />
+        <Stack.Screen name="ActivityRecords" component={withFeature('home.activities', ActivityRecordsScreen)} />
+        <Stack.Screen name="Invite" component={withFeature('user.invite', InviteScreen)} />
+        <Stack.Screen name="Express" component={withFeature('tools.express', ExpressScreen)} />
+        <Stack.Screen name="EditProfile" component={withFeature('user.edit_profile', EditProfileScreen)} />
         <Stack.Screen name="UserProfile" component={UserProfileScreen} />
-        <Stack.Screen name="Vip" component={VipScreen} />
-        <Stack.Screen name="Level" component={LevelScreen} />
+        <Stack.Screen name="Vip" component={withFeature('user.vip', VipScreen)} />
+        <Stack.Screen name="Level" component={withFeature('user.level', LevelScreen)} />
         <Stack.Screen name="Legal" component={LegalScreen} />
         <Stack.Screen name="Debug" component={DebugScreen} />
         <Stack.Screen name="ForumTopic" component={ForumTopicScreen} />
         <Stack.Screen name="ForumNode" component={ForumNodeScreen} />
-        <Stack.Screen name="ForumCompose" component={ForumComposeScreen} />
-        <Stack.Screen name="ForumSearch" component={ForumSearchScreen} />
-        <Stack.Screen name="ForumMyTopics" component={ForumMyTopicsScreen} />
-        <Stack.Screen name="ForumDynamics" component={ForumDynamicsScreen} />
-        <Stack.Screen name="DownloadSettings" component={DownloadSettingsScreen} />
-        <Stack.Screen name="AgentSettings" component={AgentSettingsScreen} />
-        <Stack.Screen name="AgentSkills" component={AgentSkillsScreen} />
-        <Stack.Screen name="AgentFile" component={AgentFileScreen} />
-        <Stack.Screen name="AgentDiff" component={AgentDiffScreen} />
-        <Stack.Screen name="Ssh" component={SshScreen} />
-        <Stack.Screen name="SshTerminal" component={SshTerminalScreen} />
-        <Stack.Screen name="LocalTerminal" component={LocalTerminalScreen} />
+        <Stack.Screen name="ForumCompose" component={withFeature('forum.compose', ForumComposeScreen)} />
+        <Stack.Screen name="ForumSearch" component={withFeature('forum.search', ForumSearchScreen)} />
+        <Stack.Screen name="ForumMyTopics" component={withFeature('forum.my', ForumMyTopicsScreen)} />
+        <Stack.Screen name="ForumDynamics" component={withFeature('forum.dynamics', ForumDynamicsScreen)} />
+        <Stack.Screen name="DownloadSettings" component={withFeature('tools.download', DownloadSettingsScreen)} />
+        <Stack.Screen name="AgentSettings" component={withFeature('tools.agent', AgentSettingsScreen)} />
+        <Stack.Screen name="AgentSkills" component={withFeature('tools.agent_skills', AgentSkillsScreen)} />
+        <Stack.Screen name="AgentFile" component={withFeature('tools.agent', AgentFileScreen)} />
+        <Stack.Screen name="AgentDiff" component={withFeature('tools.agent', AgentDiffScreen)} />
+        <Stack.Screen name="Ssh" component={withFeature('tools.ssh', SshScreen)} />
+        <Stack.Screen name="SshTerminal" component={withFeature('tools.ssh', SshTerminalScreen)} />
+        <Stack.Screen name="LocalTerminal" component={withFeature('tools.terminal', LocalTerminalScreen)} />
       </Stack.Navigator>
     </NavigationContainer>
   );
