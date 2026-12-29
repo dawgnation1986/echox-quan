@@ -179,6 +179,15 @@ function AgentWorkbench() {
   const approvalResolveRef = useRef<((allow: boolean) => void) | null>(null);
   const [storageState, setStorageState] = useState<'checking' | 'need' | 'ready'>('checking');
   const [drawerOpen, setDrawerOpen] = useState(false);
+  // 侧边栏分组折叠（点分组标题那一下）
+  const [collapsedSections, setCollapsedSections] = useState({
+    pinned: false,
+    recent: false,
+    groups: false,
+    tools: false,
+  });
+  const toggleSection = (key: 'pinned' | 'recent' | 'groups' | 'tools') =>
+    setCollapsedSections((prev) => ({ ...prev, [key]: !prev[key] }));
   const [recentThreads, setRecentThreads] = useState<{ ws: string; thread: AgentThread }[]>([]);
   const [attachments, setAttachments] = useState<AgentAttachment[]>([]);
   const [sheet, setSheet] = useState<SheetKind>('task');
@@ -1849,11 +1858,7 @@ function AgentWorkbench() {
             contentContainerStyle={{ paddingBottom: Math.max(insets.bottom, 12) + 14 }}
           >
             {pinnedThreads.length ? (
-              <>
-                <View style={styles.drawerSectionRow}>
-                  <Text style={[styles.drawerSection, { color: t.faint }]}>置顶</Text>
-                  <Ionicons name="chevron-down" size={12} color={t.faint} />
-                </View>
+              <DrawerSection label="置顶" collapsed={collapsedSections.pinned} onToggle={() => toggleSection('pinned')}>
                 {pinnedThreads.map((thread) => {
                   const active = thread.id === activeId;
                   return (
@@ -1881,13 +1886,15 @@ function AgentWorkbench() {
                     </View>
                   );
                 })}
-              </>
+              </DrawerSection>
             ) : null}
 
-            <View style={[styles.drawerSectionRow, pinnedThreads.length ? { marginTop: 12 } : null]}>
-              <Text style={[styles.drawerSection, { color: t.faint }]}>最近</Text>
-              <Ionicons name="chevron-down" size={12} color={t.faint} />
-            </View>
+            <DrawerSection
+              label="最近"
+              collapsed={collapsedSections.recent}
+              onToggle={() => toggleSection('recent')}
+              style={pinnedThreads.length ? { marginTop: 12 } : undefined}
+            >
             {recentCurrent.slice(0, 6).map((thread) => {
               const active = thread.id === activeId;
               return (
@@ -1936,10 +1943,14 @@ function AgentWorkbench() {
               </Press>
             ) : null}
 
-            <View style={[styles.drawerSectionRow, { marginTop: 12 }]}>
-              <Text style={[styles.drawerSection, { color: t.faint }]}>分组</Text>
-              <Ionicons name="chevron-down" size={12} color={t.faint} />
-            </View>
+            </DrawerSection>
+
+            <DrawerSection
+              label="分组"
+              collapsed={collapsedSections.groups}
+              onToggle={() => toggleSection('groups')}
+              style={{ marginTop: 12 }}
+            >
             {workspaces.map((item) => {
               const active = item.name === workspace;
               return (
@@ -1951,9 +1962,14 @@ function AgentWorkbench() {
               );
             })}
 
-            <View style={[styles.drawerSectionRow, { marginTop: 14 }]}>
-              <Text style={[styles.drawerSection, { color: t.faint }]}>工具与设置</Text>
-            </View>
+            </DrawerSection>
+
+            <DrawerSection
+              label="工具与设置"
+              collapsed={collapsedSections.tools}
+              onToggle={() => toggleSection('tools')}
+              style={{ marginTop: 14 }}
+            >
             <View style={[styles.drawerToolsCard, { backgroundColor: t.bg }]}>
               <Press
                 onPress={() => { setDrawerOpen(false); navigation.navigate('AgentSkills'); }}
@@ -2017,6 +2033,8 @@ function AgentWorkbench() {
                 <Ionicons name="chevron-forward" size={15} color={t.faint} />
               </Press>
             </View>
+            </DrawerSection>
+
           </ScrollView>
         </View>
       </DrawerModal>
@@ -3337,6 +3355,42 @@ function StepRow({ step, last }: { step: AgentStep; last: boolean }) {
         </View>
       ) : null}
     </View>
+  );
+}
+
+/** 侧边栏分组：点标题折叠 / 展开（箭头跟着旋转） */
+function DrawerSection({
+  label,
+  collapsed,
+  onToggle,
+  style,
+  children,
+}: {
+  label: string;
+  collapsed: boolean;
+  onToggle: () => void;
+  style?: any;
+  children: React.ReactNode;
+}) {
+  const { t } = useTheme();
+  return (
+    <>
+      <Press
+        onPress={onToggle}
+        hitSlop={8}
+        style={[styles.drawerSectionRow, style]}
+        accessibilityLabel={`${collapsed ? '展开' : '折叠'}${label}`}
+      >
+        <Text style={[styles.drawerSection, { color: t.faint }]}>{label}</Text>
+        <Ionicons
+          name="chevron-down"
+          size={12}
+          color={t.faint}
+          style={{ transform: [{ rotate: collapsed ? '-90deg' : '0deg' }] }}
+        />
+      </Press>
+      {collapsed ? null : children}
+    </>
   );
 }
 

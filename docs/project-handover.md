@@ -787,3 +787,8 @@ git -c http.proxy=http://127.0.0.1:7897 -c http.sslBackend=openssl push origin H
 - **Pro 胶囊修复**（`.cache/call-shots/home5-pro.png`）：`ForumTabBar` pro 分支 `pill` 加 `overflow:'hidden'`、圆角 32、padding 4；`itemInner` 圆角 26、paddingVertical 8；active 背景不再撑出方形；搜索圆钮 58。
 - **实测 CDP**（`.cache/cdp-home1.mjs` / `cdp-home2.mjs`，390×844）：默认社区带 Tab/社区底栏；点 Tab 切源码内容（搜索源码/公告/快捷入口/源码广场，底栏仍 首页/节点/+/消息/我的）；触摸右滑→源码内容、左滑→社区内容；点 Logo→完整源码页（头部 Echox 源码社区 + 源码底栏）；源码外壳点「社区」→社区内容 + 源码底栏；pro 皮肤底栏胶囊正常；无 console 错误。截图 `home1-default / home2-tab-source / home3-source-shell / home4-source-shell-community / home5-pro / home6-swipe-right / home7-swipe-left / home8-logo-source`。
 - **构建与上线**：CI run 71（v1.1.71，付费下载/后台加固/通话切语音/通知分类）与 run 72（v1.1.72，首页切换条/左右滑动/Pro 胶囊）均成功出包；后端与后台文件已传生产。首页切换这版的 `backend/web.html` 本地已重建，但 22:24 起生产 SSH 拒连（无 banner），线上 web 尚未更新，待 SSH 恢复后重传。
+
+## Agent 侧边栏分组折叠生效（2026-12-29 晚 5）
+- `AgentScreen.tsx` 抽屉侧边栏的「置顶 / 最近 / 分组 / 工具与设置」原来只画了 chevron 没交互；新增 `collapsedSections` 状态 + `toggleSection` 与本地组件 `DrawerSection`（点分组标题整行切换，箭头 rotate -90deg，收起时不渲染子项），`accessibilityLabel` 为「折叠X / 展开X」。状态存在页面 state（退出 Agent 页后复位）。
+- `npx tsc --noEmit` 0 错；Agent tab 在 Web 端是隐藏占位，没法用 CDP 截图验证，需装 APK 在安卓上看。
+- 生产带宽只有 10MB：`web.html`（11MB）按用户要求暂缓上传，等空闲再补传；后端/后台/APK 不受影响。
