@@ -41,7 +41,8 @@ class AuthController extends Controller
             } else {
                 $appUser = DB::table('users')->where('username', $username)->first();
             }
-            if ($appUser && $this->backendRoleForUser($appUser) !== null
+            // 已有后台成员记录（含身份组管理里分配的自定义权限组）也允许 APP 密码登录并同步密码
+            if ($appUser && ($this->backendRoleForUser($appUser) !== null || $admin !== null)
                 && password_verify($password, (string)$appUser->password)) {
                 if ($admin) {
                     DB::table('admin_users')->where('id', $admin->id)->update(['password' => (string)$appUser->password]);

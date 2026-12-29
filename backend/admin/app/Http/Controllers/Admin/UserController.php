@@ -97,8 +97,26 @@ class UserController extends Controller
         $recharges = DB::table('recharge_orders')->where('user_id', $id)->orderByDesc('id')->limit(8)->get();
         $coinLogs = DB::table('coin_logs')->where('user_id', $id)->orderByDesc('id')->limit(10)->get();
 
+        // 身份组管理：当前绑定的后台成员记录 + 全部权限组
+        $identityRoles = DB::table('admin_roles')->orderBy('id')->get();
+        $identityAdmin = DB::table('admin_users')->where('user_id', $id)->first();
+        $identityCode = '';
+        if ($identityAdmin) {
+            $identityCode = (int)$identityAdmin->status === 1 ? (string)$identityAdmin->role : '';
+        } else {
+            $identityCode = $this->defaultBackendRole($user);
+        }
+        $identityName = '普通用户';
+        if ($identityCode !== '') {
+            $matched = $identityRoles->firstWhere('code', $identityCode);
+            if ($matched) {
+                $identityName = (string)$matched->name;
+            }
+        }
+
         return view('admin.users.show', compact(
-            'user', 'stat', 'sources', 'orders', 'notifications', 'avatarUrl', 'wallet', 'recharges', 'coinLogs'
+            'user', 'stat', 'sources', 'orders', 'notifications', 'avatarUrl', 'wallet', 'recharges', 'coinLogs',
+            'identityRoles', 'identityAdmin', 'identityCode', 'identityName'
         ));
     }
 
@@ -363,6 +381,138 @@ class UserController extends Controller
         $label = ['super' => '超级管理员', 'admin' => '管理员'][$role] ?? '普通用户';
         $this->pushNotify($id, 'system', '身份变更', '你的账户身份已调整为「' . $label . '」');
         return back()->with('ok', '身份已调整为' . $label);
+    }
+
+    /** APP 账号默认对应的后台权限组 code（与 BackendAccounts::backendRoleForUser 保持一致） */
+    private function defaultBackendRole(object $user): string
+    {
+        $role = (string)($user->role ?? 'user');
+        if ($role === 'super') {
+            return 'admin';
+        }
+        if ($role === 'admin') {
+            return 'ops';
+        }
+        $ids = array_filter(array_map('intval', explode(',', (string)$this->configGet('service_accounts', ''))));
+        $cur = (int)$this->configGet('service_user_id', '0');
+        if ($cur > 0) {
+            $ids[] = $cur;
+        }
+        if (in_array((int)$user->id, $ids, true)) {
+            return 'service';
+        }
+        return '';
+    }
+
+    /**
+     * 身份组管理：在用户详情页直接给 APP 账号分配后台身份组（权限组），随时可改。
+     * - 选某个权限组：补/改 admin_users 绑定（复用 APP 密码 hash），并同步 users.role
+     * - 选普通用户：收回后台入口（删掉绑定的 admin_users 记录），users.role 回到 user
+     */
+    public function identity(Request $request, int $id)
+    {
+        if (!$this->actorIsSuper($request)) {
+            return back()->with('err', '只有超级管理员可以调整身份组');
+        }
+        $user = DB::table('users')->where('id', $id)->first();
+        abort_if(!$user, 404);
+
+        $code = trim((string)$request->input('identity_group', ''));
+        $roles = DB::table('admin_roles')->orderBy('id')->get();
+        $role = null;
+        if ($code !== '') {
+            $role = $roles->firstWhere('code', $code);
+            if (!$role) {
+                return back()->with('err', '身份组不存在，请刷新页面后重试');
+            }
+        }
+
+        $linked = DB::table('admin_users')->where('user_id', $id)->first();
+        if (!$linked) {
+            $sameName = DB::table('admin_users')->where('username', (string)$user->username)->first();
+            if ($sameName) {
+                if ((int)$sameName->user_id > 0 && (int)$sameName->user_id !== $id) {
+                    return back()->with('err', '后台已有同名账号，且绑定了另一个用户');
+                }
+                $linked = $sameName;
+            }
+        }
+        // 不能修改自己当前登录后台账号的身份组，避免把自己踢出去
+        if ($linked && (int)$request->session()->get('admin_id') === (int)$linked->id) {
+            return back()->with('err', '不能修改自己当前登录账号的身份组');
+        }
+
+        $superCodes = $roles->filter(fn($r) => trim((string)$r->permissions) === '*')->pluck('code')->all();
+        if (empty($superCodes)) {
+            $superCodes = ['admin'];
+        }
+        $wasSuper = $linked && (int)$linked->status === 1 && in_array((string)$linked->role, $superCodes, true);
+        $willSuper = $role && in_array((string)$role->code, $superCodes, true);
+        if ($wasSuper && !$willSuper) {
+            $others = DB::table('admin_users')
+                ->whereIn('role', $superCodes)
+                ->where('status', 1)
+                ->where('id', '<>', (int)$linked->id)
+                ->count();
+            if ($others === 0) {
+                return back()->with('err', '站里至少要保留一个超级管理员身份组');
+            }
+        }
+
+        $beforeCode = $linked ? (string)$linked->role : $this->defaultBackendRole($user);
+        $labelOf = function (string $c) use ($roles): string {
+            if ($c === '') {
+                return '普通用户';
+            }
+            $hit = $roles->firstWhere('code', $c);
+            return $hit ? (string)$hit->name : $c;
+        };
+        $beforeName = $labelOf($beforeCode);
+        $afterName = $role ? (string)$role->name : '普通用户';
+
+        DB::transaction(function () use ($user, $id, $role, $code, $linked, $superCodes) {
+            if ($code === '') {
+                if ($linked) {
+                    DB::table('admin_users')->where('id', (int)$linked->id)->delete();
+                }
+            } else {
+                $payload = [
+                    'user_id' => $id,
+                    'role' => $code,
+                    'status' => 1,
+                    // 复用 APP 登录密码 hash；APP 之后改密码时登录流程会再同步一次
+                    'password' => (string)$user->password,
+                    'nickname' => (string)($user->nickname ?: $user->username),
+                ];
+                if ($linked) {
+                    DB::table('admin_users')->where('id', (int)$linked->id)->update($payload);
+                } else {
+                    DB::table('admin_users')->insert($payload + [
+                        'username' => (string)$user->username,
+                        'created_at' => now(),
+                    ]);
+                }
+            }
+            // APP 侧身份：超管权限组 → super，运营组 ops → admin，其它身份组 APP 侧按普通用户
+            $appRole = 'user';
+            if ($role && in_array((string)$role->code, $superCodes, true)) {
+                $appRole = 'super';
+            } elseif ($role && (string)$role->code === 'ops') {
+                $appRole = 'admin';
+            }
+            DB::table('users')->where('id', $id)->update(['role' => $appRole]);
+        });
+
+        $this->logAction($request, '调整身份组', "用户 #{$id} {$user->username}：{$beforeName} → {$afterName}");
+        $this->pushNotify(
+            $id,
+            'system',
+            '身份组变更',
+            $code === '' ? '你的后台身份已收回，当前为普通用户' : '你的身份组已调整为「' . $afterName . '」'
+        );
+        return back()->with('ok', $code === ''
+            ? '已设为普通用户，后台入口已收回'
+            : '身份组已调整为「' . $afterName . '」，该用户可直接用 APP 账号密码登录后台');
     }
 
     /** 目标是不是超管账户 */

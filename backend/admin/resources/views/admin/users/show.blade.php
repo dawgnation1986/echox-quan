@@ -98,13 +98,13 @@
                         <label>增减数量</label>
                         <input type="number" name="delta" placeholder="正数增加 / 负数扣减">
                     </div>
-                    <div class="field" style="flex:1 1 220px;">
+                    <div class="field field-grow">
                         <label>调整原因</label>
                         <input type="text" name="reason" placeholder="例如：活动奖励 / 违规扣除">
                     </div>
                     <button class="btn" type="submit">提交调整</button>
                 </form>
-                <p class="muted" style="margin:10px 0 0;">调整后会自动给该用户发送一条站内通知，余额最低为 0。</p>
+                <p class="muted mt-10">调整后会自动给该用户发送一条站内通知，余额最低为 0。</p>
             </div>
 
             <div class="card">
@@ -126,6 +126,53 @@
                 </form>
                 <p class="muted">余额与回生点分开记账，调整会写入余额流水并通知用户。</p>
             </div>
+
+            @if (!empty($adminIsSuper))
+                <div class="card" id="identity-group">
+                    <div class="card-head">
+                        <h2>身份组管理</h2>
+                        <span class="hint">当前：{{ $identityName }} · <a href="/admin/admins">管理权限组</a></span>
+                    </div>
+                    <form method="post" action="/admin/users/{{ $user->id }}/identity">
+                        @csrf
+                        <div class="idg-grid">
+                            <label class="idg-item {{ $identityCode === '' ? 'is-active' : '' }}">
+                                <input type="radio" name="identity_group" value="" @checked($identityCode === '')>
+                                <span class="idg-text">
+                                    <span class="idg-name">普通用户</span>
+                                    <span class="idg-note">没有后台入口，只能在 APP 里使用</span>
+                                </span>
+                            </label>
+                            @foreach ($identityRoles as $role)
+                                @php
+                                    $isSuperRole = trim((string)$role->permissions) === '*';
+                                    $permCount = $isSuperRole ? 0 : count(array_filter(array_map('trim', explode(',', (string)$role->permissions))));
+                                @endphp
+                                <label class="idg-item {{ $identityCode === $role->code ? 'is-active' : '' }}">
+                                    <input type="radio" name="identity_group" value="{{ $role->code }}" @checked($identityCode === $role->code)>
+                                    <span class="idg-text">
+                                        <span class="idg-name">
+                                            {{ $role->name }}
+                                            <span class="idg-code">{{ $role->code }}</span>
+                                        </span>
+                                        <span class="idg-note">
+                                            @if ($isSuperRole)
+                                                后台全部权限（超级管理员）
+                                            @else
+                                                后台菜单 {{ $permCount }} 项 · 用 APP 账号密码登录后台
+                                            @endif
+                                        </span>
+                                    </span>
+                                </label>
+                            @endforeach
+                        </div>
+                        <div class="idg-foot">
+                            <button class="btn" type="submit">保存身份组</button>
+                            <span class="hint">保存后立即生效：可随时在这里变更，不用再去权限组里单独建管理员</span>
+                        </div>
+                    </form>
+                </div>
+            @endif
 
             <div class="card">
                 <div class="card-head">
@@ -260,7 +307,7 @@
 
             <div class="card">
                 <div class="card-head"><h2>账号操作</h2></div>
-                <form method="post" action="/admin/users/{{ $user->id }}/password" style="margin-bottom:12px;">
+                <form class="mb-12" method="post" action="/admin/users/{{ $user->id }}/password">
                     @csrf
                     <div class="field">
                         <label>重置登录密码</label>
@@ -268,7 +315,7 @@
                     </div>
                     <button class="btn btn-light btn-sm" type="submit">重置密码并踢下线</button>
                 </form>
-                <form method="post" action="/admin/users/{{ $user->id }}/ban" style="margin-bottom:12px;">
+                <form class="mb-12" method="post" action="/admin/users/{{ $user->id }}/ban">
                     @csrf
                     <button class="btn btn-sm {{ (int)$user->status === 1 ? 'btn-danger' : 'btn-soft' }}" type="submit">
                         {{ (int)$user->status === 1 ? '封禁该账号' : '解除封禁' }}

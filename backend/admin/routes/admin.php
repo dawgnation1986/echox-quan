@@ -39,6 +39,7 @@ Route::prefix('admin')->middleware('admin.auth')->name('admin.')->group(function
     Route::post('/users/{id}/avatar', [UserController::class, 'resetAvatar'])->name('users.avatar')->whereNumber('id');
     Route::post('/users/{id}/notify', [UserController::class, 'notify'])->name('users.notify')->whereNumber('id');
     Route::post('/users/{id}/role', [UserController::class, 'role'])->name('users.role')->whereNumber('id');
+    Route::post('/users/{id}/identity', [UserController::class, 'identity'])->name('users.identity')->whereNumber('id');
     Route::post('/users/{id}/delete', [UserController::class, 'destroy'])->name('users.delete')->whereNumber('id');
     Route::post('/users/{id}/service', [ServiceController::class, 'accountAttach'])->name('users.service')->whereNumber('id');
     Route::post('/users/{id}/service/remove', [ServiceController::class, 'accountDetach'])->name('users.service.remove')->whereNumber('id');

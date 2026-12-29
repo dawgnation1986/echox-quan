@@ -729,3 +729,13 @@ git -c http.proxy=http://127.0.0.1:7897 -c http.sslBackend=openssl push origin H
 - **响铃中主叫取消**：来电界面也开 `/call/status` 轮询（`startStatusPoll(id,'incoming')`，2.5s），主叫取消/超时后被叫立即停铃收起来电界面，提示「对方已取消」/「未接来电」。
 - **实测**（`.cache/cdp-call2.mjs` 双 Chrome）：视频来电 3 按钮渲染 → 语音接听双方切语音（无摄像头按钮）→ 最小化出现小卡片、点开还原 → 挂断提示；视频接听双端视频（静音/关摄像头/翻转/最小化都在）→ 翻转点击、关摄像头切「开摄像头」；主叫取消后 2.6s 内被叫弹「对方已取消」且来电界面消失；`/call/history` 记录 type 1/2/1 正确；无 console 错误。
 - **未做（微信有但这次没做）**：后台/锁屏来电（需推送/前台服务）、系统级悬浮窗（需悬浮窗权限）、距离感应熄屏、视频通话中切换语音、多人通话。
+
+## 后台用户详情「身份组管理」（2026-12-29）
+
+- 位置：Laravel 后台用户详情页（`resources/views/admin/users/show.blade.php`）左栏「余额调整」和「发送站内通知」之间，仅超级管理员可见（`$adminIsSuper`）。
+- 交互：单选 普通用户（无后台入口）/ 各 `admin_roles` 权限组（显示 code 与权限项数），保存走 `POST /admin/users/{id}/identity`（`UserController::identity`，只有超管 `actorIsSuper` 可调）。
+- 逻辑：选权限组 → 按 `user_id` 找绑定记录；没有就复用同名 `admin_users`（user_id 必须为 0）或新建；写入 `role=code, status=1, password=users.password, nickname`（复用 APP 密码 hash）。选普通用户 → 删掉绑定的 `admin_users` 记录。同步 `users.role`：超管组（permissions='*'）→ super，`ops` → admin，其它 → user。
+- 保护：不能改自己当前登录后台账号绑定的身份组；不能取消最后一个超级管理员；同名后台账号已绑定别的用户时拒绝；原有 `blockedBySuper` 保留。
+- 登录兼容：`AuthController::login` 的 APP 密码兜底放宽为「`backendRoleForUser !== null` 或 `admin_users` 已有该账号记录」，这样自定义权限组也能用 APP 密码登录后台，并在登录时把 `admin_users.password` 同步成 APP 最新 hash。
+- 样式：`public/assets/admin.css` 新增 `.idg-grid / .idg-item / .idg-text / .idg-name / .idg-code / .idg-note / .idg-foot` 与 `.field-grow / .mt-10 / .mb-12`；show.blade.php 里的内联 `style="..."` 已全部清掉（grep 0）。
+- 实测（本地 8091）：u17 啾啾 普通用户 → ops（admin_users 新增 role=ops，users.role=admin）→ admin（users.role=super）→ 普通用户（记录删除，role=user）；自己改自己被拦「不能修改自己当前登录账号的身份组」；临时自定义组 editor（comments）用 APP 密码登录成功、/admin/comments 200、/admin/users 403；改 APP 密码后登录自动同步 admin_users.password。已部署生产并 `view:clear`。

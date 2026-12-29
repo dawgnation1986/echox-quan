@@ -1238,3 +1238,65 @@ input[type="file"]::file-selector-button:hover { background: var(--blue-dark); }
 @media (max-width: 720px) {
     .dk-summary { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 }
+
+/* ---------------- 用户详情 · 身份组管理 ---------------- */
+.idg-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(215px, 1fr));
+    gap: 8px;
+    margin-bottom: 12px;
+}
+.idg-item {
+    display: flex;
+    align-items: flex-start;
+    gap: 9px;
+    border: 1px solid var(--line);
+    border-radius: 10px;
+    padding: 10px 12px;
+    background: #fff;
+    cursor: pointer;
+    transition: border-color .15s ease, background .15s ease;
+}
+.idg-item:hover { border-color: #c7d7fb; }
+.idg-item.is-active,
+.idg-item:has(input:checked) {
+    border-color: #9db9fb;
+    background: var(--blue-soft);
+}
+.idg-item input {
+    margin: 2px 0 0;
+    width: 14px;
+    height: 14px;
+    accent-color: var(--blue);
+    flex: 0 0 auto;
+}
+.idg-text { display: flex; flex-direction: column; gap: 3px; min-width: 0; }
+.idg-name {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    flex-wrap: wrap;
+    font-size: 12.5px;
+    font-weight: 700;
+    color: var(--ink);
+}
+.idg-code {
+    font-size: 10.5px;
+    font-weight: 500;
+    color: var(--muted);
+    background: #eef2f8;
+    border-radius: 5px;
+    padding: 1px 6px;
+}
+.idg-item.is-active .idg-code,
+.idg-item:has(input:checked) .idg-code {
+    background: #dbe7ff;
+    color: var(--blue-dark);
+}
+.idg-note { font-size: 11px; color: var(--muted); line-height: 1.45; }
+.idg-foot { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+
+/* 用户详情小工具类 */
+.field-grow { flex: 1 1 220px; }
+.mt-10 { margin-top: 10px; }
+.mb-12 { margin-bottom: 12px; }
