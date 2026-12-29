@@ -836,3 +836,5 @@ git -c http.proxy=http://127.0.0.1:7897 -c http.sslBackend=openssl push origin H
 - **修复**：进入支付验证前先收起底层弹窗，取消时再恢复：`SourceDetailScreen.confirmBuy`（`setBuyOpen(false)` → 取消后 `setBuyOpen(true)`）；`CheckoutScreen.doSubmit`（`setConfirmOpen(false)` → 取消或失败后 `setConfirmOpen(true)`）；`ChatScreen` / `DMScreen` 红包 `onSent` 里先 `setRedSendOpen(false)` 再 `askPayAuth`（取消抛 silent 错误不再提示）。礼物/券是页面层遮罩不是 RN Modal，不受影响。
 - **安全检测提示**：`PayAuth` 顶部加一行检测结果：`apiBase()` 为 https（或本机 127.0.0.1/localhost 开发）→ 绿色「安全检测通过 · 加密连接 · 应用内安全键盘」；否则琥珀色「安全检测提醒：当前连接未加密，请注意支付环境」。
 - **实测 CDP**：源码详情点「购买源码 · 18 回生点」→ 购买弹窗 → 点「确认购买」→ 只剩「安全验证」+ 安全检测通过（`confirmBuyStillShown=false`）→ 点 X 取消 → 确认弹窗恢复、验证码层消失；截图 `pay-14-buy-modal / pay-15-payauth-over / pay-16-after-cancel`。`npx tsc --noEmit` 0 错；web 重建 11,527,572 字节并补传生产。
+
+- **最终上线**：最新 web.html(11,527,572) 与 gz 已分片传生产并核对；CI run 77（`ecf845a`）成功出包 **v1.1.77**（70.47MB，含 expo-image 图码修复、首次强制设支付密码、修改验原密码、叠层修复、安全检测）；v1.1.75/76 不含这些修复，以 v1.1.77 为准。
