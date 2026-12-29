@@ -15,7 +15,7 @@ import { Backdrop, Btn, FadeIn, Field, Press, TopBar, useToast } from '../../com
 import { NumKeypad, PayPinBoxes } from '../../components/PayAuth';
 
 type Nav = NativeStackNavigationProp<RootStackParamList>;
-type PinField = 'pay' | 'confirm' | null;
+type PinField = 'old' | 'pay' | 'confirm' | null;
 
 export function PayPasswordScreen() {
   const navigation = useNavigation<Nav>();
@@ -25,6 +25,7 @@ export function PayPasswordScreen() {
   const { user, applyUser } = useAuth();
   const keyboardHeight = useKeyboardHeight();
   const [loginPassword, setLoginPassword] = useState('');
+  const [oldPay, setOldPay] = useState('');
   const [payPassword, setPayPassword] = useState('');
   const [confirm, setConfirm] = useState('');
   const [activeField, setActiveField] = useState<PinField>(null);
@@ -38,7 +39,11 @@ export function PayPasswordScreen() {
   };
 
   const onKey = (digit: string) => {
-    if (activeField === 'pay') {
+    if (activeField === 'old') {
+      const next = (oldPay + digit).slice(0, 6);
+      setOldPay(next);
+      if (next.length === 6) setActiveField(payPassword.length === 6 ? null : 'pay');
+    } else if (activeField === 'pay') {
       const next = (payPassword + digit).slice(0, 6);
       setPayPassword(next);
       if (next.length === 6) setActiveField(confirm.length === 6 ? null : 'confirm');
@@ -50,22 +55,33 @@ export function PayPasswordScreen() {
   };
 
   const onDelete = () => {
-    if (activeField === 'pay') setPayPassword((v) => v.slice(0, -1));
+    if (activeField === 'old') setOldPay((v) => v.slice(0, -1));
+    else if (activeField === 'pay') setPayPassword((v) => v.slice(0, -1));
     else if (activeField === 'confirm') setConfirm((v) => v.slice(0, -1));
   };
 
   const submit = async () => {
     if (saving) return;
-    if (!loginPassword) return toast.show('请输入登录密码');
+    if (hasPay) {
+      if (!/^\d{6}$/.test(oldPay)) return toast.show('请输入 6 位原支付密码');
+    } else if (!loginPassword) {
+      return toast.show('请输入登录密码');
+    }
     if (!/^\d{6}$/.test(payPassword)) return toast.show('支付密码需为 6 位数字');
     if (payPassword !== confirm) return toast.show('两次输入的支付密码不一致');
-    if (payPassword === loginPassword) return toast.show('支付密码不能和登录密码相同');
+    if (!hasPay && payPassword === loginPassword) return toast.show('支付密码不能和登录密码相同');
+    if (hasPay && payPassword === oldPay) return toast.show('新支付密码不能和原支付密码相同');
     setSaving(true);
     try {
-      await Api.setPayPassword(loginPassword, payPassword);
+      await Api.setPayPassword(
+        hasPay
+          ? { old_pay_password: oldPay, pay_password: payPassword }
+          : { login_password: loginPassword, pay_password: payPassword },
+      );
       if (user) applyUser({ ...user, has_pay_password: true });
       toast.show(hasPay ? '支付密码已修改' : '支付密码已设置');
       setLoginPassword('');
+      setOldPay('');
       setPayPassword('');
       setConfirm('');
       setActiveField(null);
@@ -76,6 +92,15 @@ export function PayPasswordScreen() {
       setSaving(false);
     }
   };
+
+  const padTitle =
+    activeField === 'old'
+      ? '输入原支付密码'
+      : activeField === 'pay'
+        ? hasPay
+          ? '输入新的支付密码'
+          : '输入 6 位支付密码'
+        : '再次输入支付密码';
 
   return (
     <View style={[styles.root, { backgroundColor: t.bg, paddingBottom: keyboardHeight }]}>
@@ -97,7 +122,7 @@ export function PayPasswordScreen() {
               </Text>
               <Text style={[styles.statusDesc, { color: t.faint }]}>
                 {hasPay
-                  ? '每次购买源码、商城下单、充值、发红包等支付前，都要输入图形验证码和 6 位支付密码'
+                  ? '每次购买源码、商城下单、充值、发红包等支付前，都要输入图形验证码和 6 位支付密码；修改时需要先验证原支付密码'
                   : '设置后，购买源码、商城下单、充值、发红包等支付前都要输入图形验证码和 6 位支付密码'}
               </Text>
             </View>
@@ -106,16 +131,30 @@ export function PayPasswordScreen() {
 
         <FadeIn delay={60}>
           <View style={[styles.card, { backgroundColor: t.card, borderColor: t.line }]}>
-            <Field
-              label="登录密码"
-              value={loginPassword}
-              onChangeText={setLoginPassword}
-              placeholder="验证是本人操作"
-              secure
-              onFocus={() => setActiveField(null)}
-            />
+            {hasPay ? (
+              <>
+                <Text style={[styles.label, { color: t.muted }]}>原支付密码</Text>
+                <Press onPress={() => openPad('old')} hitSlop={4}>
+                  <PayPinBoxes length={6} digits={oldPay} masked />
+                </Press>
+                <Text style={[styles.padHint, { color: t.faint }]}>
+                  {activeField === 'old' ? '正在使用应用内数字键盘输入…' : '点方格弹出应用内数字键盘，输入原支付密码'}
+                </Text>
+              </>
+            ) : (
+              <Field
+                label="登录密码"
+                value={loginPassword}
+                onChangeText={setLoginPassword}
+                placeholder="验证是本人操作"
+                secure
+                onFocus={() => setActiveField(null)}
+              />
+            )}
 
-            <Text style={[styles.label, { color: t.muted }]}>支付密码</Text>
+            <Text style={[styles.label, { color: t.muted, marginTop: hasPay ? 16 : 4 }]}>
+              {hasPay ? '新支付密码' : '支付密码'}
+            </Text>
             <Press onPress={() => openPad('pay')} hitSlop={4}>
               <PayPinBoxes length={6} digits={payPassword} masked />
             </Press>
@@ -123,7 +162,9 @@ export function PayPasswordScreen() {
               {activeField === 'pay' ? '正在使用应用内数字键盘输入…' : '点方格弹出应用内数字键盘，输入 6 位数字'}
             </Text>
 
-            <Text style={[styles.label, { color: t.muted, marginTop: 14 }]}>确认支付密码</Text>
+            <Text style={[styles.label, { color: t.muted, marginTop: 14 }]}>
+              {hasPay ? '确认新支付密码' : '确认支付密码'}
+            </Text>
             <Press onPress={() => openPad('confirm')} hitSlop={4}>
               <PayPinBoxes length={6} digits={confirm} masked />
             </Press>
@@ -131,7 +172,7 @@ export function PayPasswordScreen() {
             <Btn label={hasPay ? '修改支付密码' : '设置支付密码'} onPress={submit} loading={saving} style={{ marginTop: 18 }} />
             <Press onPress={() => navigation.navigate('Legal', { doc: 'privacy' })} hitSlop={6} style={styles.tipRow}>
               <Ionicons name="lock-closed-outline" size={13} color={t.faint} />
-              <Text style={[styles.tip, { color: t.faint }]}>支付密码只保存加密后的结果，忘记时可用登录密码重新设置</Text>
+              <Text style={[styles.tip, { color: t.faint }]}>支付密码只保存加密后的结果，忘记时可通过客服或重新登录验证后重设</Text>
             </Press>
           </View>
         </FadeIn>
@@ -140,9 +181,7 @@ export function PayPasswordScreen() {
       {activeField ? (
         <View style={[styles.padWrap, { backgroundColor: t.bg, borderTopColor: t.line, paddingBottom: Math.max(insets.bottom, 8) }]}>
           <View style={styles.padHead}>
-            <Text style={[styles.padTitle, { color: t.muted }]}>
-              {activeField === 'pay' ? '输入 6 位支付密码' : '再次输入 6 位支付密码'}
-            </Text>
+            <Text style={[styles.padTitle, { color: t.muted }]}>{padTitle}</Text>
             <Press onPress={() => setActiveField(null)} hitSlop={8}>
               <Text style={[styles.padClose, { color: t.accent }]}>收起键盘</Text>
             </Press>

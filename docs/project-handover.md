@@ -820,3 +820,12 @@ git -c http.proxy=http://127.0.0.1:7897 -c http.sslBackend=openssl push origin H
   - API（php -r 脚本，本地 8090）：验证码 SVG 里数字与库里一致；登录错验证码拒绝、对验证码成功；`/me` has_pay_password false→设置（错登录密码/格式错均拒）→true；`/wallet/exchange` 无验证码拒 / 无支付密码拒 / 错支付密码拒 / 全对通过校验进入业务校验（单次兑换不少于 1.00 元）；验证码一次性；goods/source/recharge/coupon/redpackets/gifts/activity 全部无验证码拒。测试后清空 demo 支付密码与 captchas。
   - Web CDP（`.cache/cdp-pay.mjs`，390×844）：登录页显示「图形验证码」、解 SVG 数字填表提交登录成功进入「体验官」个人页；`payflow`：设支付密码→我的→明细进钱包→输入 1 元→确认兑换→弹「安全验证」4 格+数字键盘（`document.activeElement` 不是 INPUT，无系统键盘）→输图码→「请输入支付密码」¥1.00 + 兑换回生点 + 6 格键盘→错密码 000000 被拒（无兑换记录）→重来输 123456 → 兑换成功（流水「余额兑换 1.00 元 → 5 回生点」）。截图 `.cache/call-shots/pay-1..8*.png`（pay-5/6 为两步弹层样式）。`npx tsc --noEmit` 0 错；`backend/web.html` 已重建（11.0MB / gz 约 4.6MB）。
 - **部署状态**：提交待推送；生产 SSH 在 00:40 左右又开始无 banner → 后端 11 个 PHP + 升级 SQL + web.html 暂未上传。注意后端与 `web.html` 必须一起上（旧 web 登录不带验证码，新后端会拒登录）。
+
+
+### 补充（00:30–00:45）：支付验证码 APP 端显示修复 + 强制设置支付密码 + 修改需验证原密码
+- **APP 支付验证码不显示原因**：`PayAuth.tsx` 用了 `react-native` 的 `Image` 展示 `data:image/svg+xml`，原生端不认 SVG；改 `expo-image` 的 `Image`（`contentFit="contain"`），与登录/注册页一致。
+- **首次支付强制设置支付密码**：`PayAuthHost` 流程改为 安全验证（4 位数字图码）→ 未设置支付密码时「设置支付密码」6 位 → 「确认支付密码」6 位 → 两次一致调新接口 `POST /api/me/pay-password/init`（验图形验证码 + 6 位数字，已设置过直接拒）→ 成功后 `has_pay_password=true` → 自动换一张新验证码进入「请输入支付密码」→ 输入 6 位返回给支付接口验证通过。全程自绘数字键盘、无系统键盘；两次不一致提示「两次输入的支付密码不一致，请重新设置」。
+- **修改支付密码要验证原密码**：`api_pay_password_set` 已设置过时必须带 `old_pay_password` 并校验（否则「请输入原支付密码」/「原支付密码不正确」），新旧不能相同；首次设置仍需登录密码。`PayPasswordScreen` 已设置状态显示「原支付密码 / 新支付密码 / 确认新支付密码」三组应用内键盘格子，不显示登录密码框。
+- **实测**：本地 API（init 无验证码拒/成功/重复 init 拒；修改缺原密码拒/错原密码拒/新旧相同拒/正确成功）；CDP `cdp-pay.mjs force`：演示账号（无支付密码）兑换 1 元 → 安全验证 → 设置支付密码 → 确认 → 自动进入请输入支付密码 ¥1.00 → 输 123456 → 兑换成功（流水 +5，库里 pay_password 已写）。tsc 0 错。
+- **上线波折**：00:30 SSH 断（banner 超时）期间先用 FTP 把后端传上去了，但 16MB 的 web.html 走 FTP 极慢（约 1KB/s）失败，导致生产出现「新后端 + 旧网页」登录被拒（旧网页不带验证码）——立刻用 git 38f0957 的旧版 10 个 PHP 回滚生产后端恢复旧行为（验证码 120 宽、登录不验图码）。之后 SSH 恢复但大文件直传多次 EOF；改用 **768KB 分片上传 + 远端 cat 合并 + mv 原子替换**（`.cache/upload_chunked.py`），58 秒传完 web.html(11,526,660) 与 web.html.gz(4,738,652)，再把新后端（auth/index/bootstrap + 8 个支付接口）全部补传并 `php -l` 通过。生产核验：验证码 SVG 宽 108 为 4 位数字；`/api/auth/login` 无验证码返回「图形验证码错误或已过期」；`/api/me/pay-password/init` 未登录 401；web.html 大小 11526660。
+- **CI**：run 75（`ad3a74b`）成功出包 **v1.1.75**，但不含本轮 expo-image 修图码与强制设置；最新提交会触发下一版（v1.1.76）请以新包为准。

@@ -85,22 +85,58 @@ function pay_guard(array $user): void
     pay_password_verify($user);
 }
 
-/** 设置 / 修改支付密码：需要验证登录密码，支付密码为 6 位数字 */
+/** 设置 / 修改支付密码：首次设置验登录密码；已设置过则必须验原支付密码 */
 function api_pay_password_set(): void
 {
     $user = require_user();
-    $loginPassword = (string)input('login_password');
     $payPassword = trim((string)input('pay_password'));
     if (!preg_match('/^\d{6}$/', $payPassword)) {
         json_fail('支付密码需为 6 位数字');
     }
-    if ($loginPassword === '' || !password_verify($loginPassword, (string)$user['password'])) {
-        json_fail('登录密码不正确');
-    }
     $had = trim((string)($user['pay_password'] ?? '')) !== '';
+    if ($had) {
+        $old = (string)input('old_pay_password');
+        if ($old === '') {
+            json_fail('请输入原支付密码');
+        }
+        if (!password_verify($old, (string)$user['pay_password'])) {
+            json_fail('原支付密码不正确');
+        }
+    } else {
+        $loginPassword = (string)input('login_password');
+        if ($loginPassword === '' || !password_verify($loginPassword, (string)$user['password'])) {
+            json_fail('登录密码不正确');
+        }
+    }
+    if ($had && isset($old) && $old !== '' && password_verify($payPassword, (string)$user['pay_password'])) {
+        json_fail('新支付密码不能和原支付密码相同');
+    }
+    if (password_verify($payPassword, (string)$user['password'])) {
+        json_fail('支付密码不能和登录密码相同');
+    }
     db()->prepare('UPDATE users SET pay_password = ? WHERE id = ?')
         ->execute([password_hash($payPassword, PASSWORD_DEFAULT), (int)$user['id']]);
     json_ok(['has_pay_password' => true], $had ? '支付密码已修改' : '支付密码已设置');
+}
+
+/** 首次强制设置支付密码（支付弹层里用）：验图形验证码，不要求登录密码 */
+function api_pay_password_init(): void
+{
+    $user = require_user();
+    if (trim((string)($user['pay_password'] ?? '')) !== '') {
+        json_fail('支付密码已设置，请直接验证或到安全中心修改');
+    }
+    captcha_require();
+    $payPassword = trim((string)input('pay_password'));
+    if (!preg_match('/^\d{6}$/', $payPassword)) {
+        json_fail('支付密码需为 6 位数字');
+    }
+    if (password_verify($payPassword, (string)$user['password'])) {
+        json_fail('支付密码不能和登录密码相同');
+    }
+    db()->prepare('UPDATE users SET pay_password = ? WHERE id = ?')
+        ->execute([password_hash($payPassword, PASSWORD_DEFAULT), (int)$user['id']]);
+    json_ok(['has_pay_password' => true], '支付密码已设置');
 }
 
 function api_register(): void

@@ -1089,10 +1089,13 @@ export const Api = {
   changePassword: (old_password: string, new_password: string) =>
     request('/me/password', { method: 'POST', body: { old_password, new_password } }),
 
-  setPayPassword: (login_password: string, pay_password: string) =>
-    request<{ has_pay_password: boolean }>('/me/pay-password', {
+  setPayPassword: (payload: { login_password?: string; old_pay_password?: string; pay_password: string }) =>
+    request<{ has_pay_password: boolean }>('/me/pay-password', { method: 'POST', body: payload }),
+
+  initPayPassword: (pay_password: string, captchaKey: string, captchaCode: string) =>
+    request<{ has_pay_password: boolean }>('/me/pay-password/init', {
       method: 'POST',
-      body: { login_password, pay_password },
+      body: { pay_password, captcha_key: captchaKey, captcha_code: captchaCode },
     }),
 
   signin: () =>
