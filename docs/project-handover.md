@@ -884,3 +884,25 @@ git -c http.proxy=http://127.0.0.1:7897 -c http.sslBackend=openssl push origin H
 - 已上传生产 admin 6 个文件并 `view:clear`，`route:list` 有 4 条 admin/plugins 路由，生产 `/admin/plugins` 未登录 302 登录页。
 ### 插件语法（给用户说明）
 - 单文件 HTML：HTML5 + 内联/外链 CSS + 原生浏览器 JS；不能用 TS/JSX/npm 依赖/React、不能调 APP 原生能力；`localStorage` 可用（WebView 开启 domStorage），可发公开 https 请求（CORS `*`，但拿不到 APP 登录态 token）；建议资源内联或 data URI，体积上限约 1MB；viewPort 用移动端 meta。运行环境 `InAppWebView html` 模式 `baseUrl=https://echox.local/`。
+
+
+## TSX 云模块（小程序式）+ 工具页「我的模块」按最近使用排序（2026-12-30 晚）
+### 思路落地（用户选定：TSX + 轻量运行时 / 本地编译后台上传 / 工具页启用+停用都显示 / 基础桥接）
+- **插件 SDK（仓根 `plugin-sdk/`）**：
+  - `runtime.js`（约 16KB，零依赖）：迷你 VDOM（`h` / `Fragment` / `useState` / `useEffect` / `useRef` / `useMemo` + 轻量 keyed diff、style 对象、onXxx 事件、value/checked 受控）+ `defineModule`（`{name, css, render}`）+ `mount` + 宿主桥接 `window.echox`（toast / copy / getUser / getTheme / close / setTitle；APP 内走 `ReactNativeWebView.postMessage`，浏览器预览时 toast/复制用本地模拟）。
+  - `echox-plugin.d.ts`：TSX 类型声明（module '@echox/plugin' 导出 hooks/defineModule，JSX IntrinsicElements 放宽 any，window.echox 全局声明）。
+  - `examples/todo.tsx`：TSX 示例「待办清单」（添加/勾选/筛选/删除/清理已完成/复制清单/localStorage 持久化/echox.toast/copy）。
+- **构建脚本 `scripts/build-plugin.mjs`**：直接用 `app/node_modules/typescript`（5.9.3）`transpileModule`（target ES2019、CommonJS、jsx React + `jsxFactory:__echox.h`、`jsxFragmentFactory:__echox.Fragment`），零新依赖；把 runtime + 编译结果 + 基础样式拼成自包含 HTML；压缩 require 垫片（仅允许 `@echox/plugin`）；用法 `node scripts/build-plugin.mjs <entry.tsx> [--out x.html] [--title]`；语法错误带行列报错退出 1。示例产物约 25KB。
+- **APP 侧**：
+  - `plugins/store.ts`：`InstalledPlugin` 加 `last_used_at`；`touchPlugin(key)`（3s 节流）；`sortPluginsForTools(list)`：启用的在前、停用置后；同组按 `last_used_at` 倒序，没用过按 `installed_at` 倒序。
+  - `InAppWebView` 新增 `injectedJavaScriptBeforeContentLoaded`（注入 `window.__ECHOX_USER__` 当前用户 id/nickname/username/avatar/vip_level 与 `window.__ECHOX_THEME__`）与 `onMessage` 回调。
+  - `PluginRunScreen`：打开插件即 `touchPlugin`（工具页排序实时变化）；`onMessage` 处理基础桥接：toast → 宿主 `toast.show`；copy → `expo-clipboard` 写入 + toast「已复制」；close → 返回上一页；setTitle → 顶栏标题改掉（默认显示插件名 + 版本/作者）；刷新按钮仍只 remount WebView。
+  - `ToolsScreen`：顶部新增「我的模块」区块（在「下载与本地目录」上方）：已下载模块直接列出，启用的图标彩色、显示「最近使用 · x 分钟前 / x 小时前 / 昨天…」或「尚未使用 · 点一下直接打开」，点击直达运行；停用的整行降透明度（opacity .58）+「已停用」标签 + 底部「点进去可重新启用或删除」，点击进详情页；右上「插件商店 / 管理」入口；空态引导去商店。样式放 StyleSheet（新增 entryRowDivider / moduleOff / moduleTitleRow / moduleTag / moduleTagText / recentUsedLabel）。
+- **后台**：插件管理页说明补充 TSX 构建方式与 `window.echox` 桥接 API。
+- **云端示例**：编译后的待办清单作为第 5 个插件发布到本地与生产 `plugins` 表（key=todo，「待办清单（TSX）」，25.9KB；生产 `/api/plugins` 返回 5 个）。
+### 验证
+- 无头 Chrome 直接打开编译产物（`.cache/cdp-tsx.mjs`）：首屏渲染、输入「写周报/买牛奶」点添加、计数变 1/2 项待完成、点击条目变划线完成、筛选已完成只剩「买牛奶」、刷新页面 localStorage 恢复「买牛奶,写周报」——全过；截图 `tsx-1-empty/2-two-items/3-toggled.png`。（修了一个运行时 bug：`rerender` 把 `patchNode` 返回的 DOM 当根 vnode 存了，第二帧起丢失 `_dom`；改为 `patchNode(old, next, dom); rootVNode = next;`。）
+- Web CDP（`.cache/cdp-tools-plugins.mjs`）预置 3 个已装模块（todo 最近 5 分钟、notepad 2 小时、pomodoro 停用但 1 分钟前）→ 工具页顺序为 待办清单 → 随手便签 → 番茄专注钟（已停用置灰置后），文案「最近使用 · 5 分钟前 / 2 小时前」「已停用 · 点进去可重新启用或删除」，点待办清单进入运行页显示标题/版本/Web 端提示；截图 `tools-modules-1.png`。
+- `npx tsc --noEmit` 0 错；`backend/web.html`（约 11.6MB）重建并分片上传生产；生产插件接口返回 5 个（含 todo 25.9KB）；后台插件页文案已上传并 view:clear。
+### 待验证（需 APK）
+- 真机 WebView 内 TSX 产物运行、`window.echox` 桥接（toast/复制/关闭/改标题/读取用户）、工具页「我的模块」最近使用排序刷新；CI 触发 v1.1.79。

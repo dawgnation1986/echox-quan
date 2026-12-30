@@ -29,8 +29,23 @@ import {
   ArchiveItem,
 } from '../../shared/lib/storage';
 import { formatBytes } from '../../agent/tools';
+import { sortPluginsForTools, useInstalledPlugins } from '../../plugins/store';
 
 type Nav = NativeStackNavigationProp<RootStackParamList>;
+
+function recentUsedLabel(ts?: number): string {
+  if (!ts) return '';
+  const diff = Math.max(0, Date.now() - ts);
+  const min = Math.floor(diff / 60000);
+  if (min < 1) return '刚刚';
+  if (min < 60) return `${min} 分钟前`;
+  const hour = Math.floor(min / 60);
+  if (hour < 24) return `${hour} 小时前`;
+  const day = Math.floor(hour / 24);
+  if (day < 7) return `${day} 天前`;
+  const d = new Date(ts);
+  return `${d.getMonth() + 1} 月 ${d.getDate()} 日`;
+}
 
 /* ------------------------------ 纯 JS 文本工具 ------------------------------ */
 
@@ -249,6 +264,8 @@ export function ToolsScreen() {
   const soft = t.mode === 'soft';
   const mode = useDownloadMode();
   const isApp = Platform.OS !== 'web';
+  const installedPlugins = useInstalledPlugins();
+  const myPlugins = useMemo(() => sortPluginsForTools(Object.values(installedPlugins)), [installedPlugins]);
 
   const [archives, setArchives] = useState<ArchiveItem[]>([]);
   const [sourceLabel, setSourceLabel] = useState('');
@@ -340,6 +357,80 @@ export function ToolsScreen() {
             <Ionicons name="construct-outline" size={14} color={t.accent} />
             <Text style={[styles.toolBadgeText, { color: t.accent }]}>Toolbox</Text>
           </View>
+        </View>
+
+        {/* 我的模块：已下载的插件模块直接展示，按最近使用排序（启用的在前，停用的置灰置后） */}
+        <View style={styles.sectionRow}>
+          <Text style={[styles.sectionLabel, { color: t.faint }]}>我的模块</Text>
+          <Press onPress={() => navigation.navigate('PluginStore')} hitSlop={6}>
+            <Text style={[styles.sectionHint, { color: t.accent }]}>插件商店 / 管理</Text>
+          </Press>
+        </View>
+        <View style={[styles.card, cardChrome]}>
+          {myPlugins.length ? (
+            myPlugins.map((item, idx) => {
+              const on = item.enabled;
+              return (
+                <Press
+                  key={item.key}
+                  onPress={() =>
+                    on ? navigation.navigate('PluginRun', { key: item.key }) : navigation.navigate('PluginDetail', { key: item.key })
+                  }
+                  hitSlop={3}
+                >
+                  <View
+                    style={[
+                      styles.entryRow,
+                      idx > 0 && styles.entryRowDivider,
+                      idx > 0 && { borderTopColor: t.line },
+                      !on && styles.moduleOff,
+                    ]}
+                  >
+                    <View style={[styles.entryIcon, { backgroundColor: `${item.color || '#2563eb'}1f` }]}>
+                      <Ionicons
+                        name={(item.icon || 'extension-puzzle-outline') as any}
+                        size={17}
+                        color={on ? item.color || t.accent : t.faint}
+                      />
+                    </View>
+                    <View style={{ flex: 1 }}>
+                      <View style={styles.moduleTitleRow}>
+                        <Text style={[styles.entryTitle, { color: on ? t.text : t.faint }]} numberOfLines={1}>
+                          {item.name}
+                        </Text>
+                        {!on ? (
+                          <View style={[styles.moduleTag, { backgroundColor: t.sunken }]}>
+                            <Text style={[styles.moduleTagText, { color: t.faint }]}>已停用</Text>
+                          </View>
+                        ) : null}
+                      </View>
+                      <Text style={[styles.entrySub, { color: t.faint }]} numberOfLines={1}>
+                        {on
+                          ? item.last_used_at
+                            ? `最近使用 · ${recentUsedLabel(item.last_used_at)}`
+                            : '尚未使用 · 点一下直接打开'
+                          : '点进去可重新启用或删除'}
+                      </Text>
+                    </View>
+                    <Ionicons name={on ? 'chevron-forward' : 'settings-outline'} size={16} color={t.faint} />
+                  </View>
+                </Press>
+              );
+            })
+          ) : (
+            <Press onPress={() => navigation.navigate('PluginStore')} hitSlop={4}>
+              <View style={styles.entryRow}>
+                <View style={[styles.entryIcon, { backgroundColor: t.accentSoft }]}>
+                  <Ionicons name="extension-puzzle-outline" size={17} color={t.accent} />
+                </View>
+                <View style={{ flex: 1 }}>
+                  <Text style={[styles.entryTitle, { color: t.text }]}>还没有下载模块</Text>
+                  <Text style={[styles.entrySub, { color: t.faint }]}>去插件商店逛逛，下载后模块会直接出现在这里</Text>
+                </View>
+                <Ionicons name="chevron-forward" size={16} color={t.faint} />
+              </View>
+            </Press>
+          )}
         </View>
 
         {/* 下载与本地目录 */}
@@ -637,7 +728,12 @@ const styles = StyleSheet.create({
   toolDesc: { fontSize: 10.5, marginTop: 2, lineHeight: 15 },
 
   entryRow: { flexDirection: 'row', alignItems: 'center', gap: 10, paddingVertical: 4 },
-  entryIcon: { width: 34, height: 34, borderRadius: 12, alignItems: 'center', justifyContent: 'center' },
+
+  entryRowDivider: { borderTopWidth: StyleSheet.hairlineWidth, marginTop: 4, paddingTop: 12 },
+  moduleOff: { opacity: 0.58 },
+  moduleTitleRow: { flexDirection: 'row', alignItems: 'center', gap: 6 },
+  moduleTag: { borderRadius: 6, paddingHorizontal: 5, paddingVertical: 1 },
+  moduleTagText: { fontSize: 9.5, fontWeight: '700' },  entryIcon: { width: 34, height: 34, borderRadius: 12, alignItems: 'center', justifyContent: 'center' },
   entryTitle: { fontSize: 13, fontWeight: '700' },
   entrySub: { fontSize: 10.5, marginTop: 2 },
 

@@ -10,7 +10,7 @@
             <span class="hint">共 {{ $stats['total'] }} 个 · 已上架 <strong>{{ $stats['on'] }}</strong> 个 · 已下架 {{ $stats['off'] }} 个</span>
         </div>
         <p class="muted">
-            插件就是一份完整的 HTML 文件：HTML + 内联 CSS + 原生 JS，由 APP 内置 WebView 加载运行。保存并上架后，APP 的「插件商店」刷新即可看到；用户下载后存在本机，启用 / 停用 / 删除即时生效，不需要发版或重启 APP。
+            插件是一份完整的单文件 HTML（HTML + CSS + 原生 JS），由 APP 内置 WebView 加载运行；也支持用 <code>TSX</code> 写模块：源码放在 <code>plugin-sdk/</code>，本地运行 <code>node scripts/build-plugin.mjs 入口.tsx</code> 编译出单文件 HTML 后再在这里上传（不需要后台编译）。保存并上架后，APP 的「插件商店」刷新即可看到，用户下载后直接出现在「工具 → 我的模块」并按最近使用排序；启用 / 停用 / 删除即时生效，不用发版或重启 APP。模块里可用 <code>window.echox</code>：toast / copy / getUser / getTheme / close / setTitle。
         </p>
         <div class="plugin-tools">
             <a class="btn btn-light" href="/admin/plugins">新建插件</a>

@@ -6,6 +6,10 @@ export type InAppWebViewProps = {
   url?: string;
   /** 直接渲染云端下发的 HTML 模块（插件商店用） */
   html?: string;
+  /** 页面脚本执行前注入（如插件宿主桥接的用户信息） */
+  injectedJavaScriptBeforeContentLoaded?: string;
+  /** 页面通过 window.ReactNativeWebView.postMessage 发回的消息（字符串） */
+  onMessage?: (data: string) => void;
   onScheme?: (url: string) => void;
   onNavState?: (canGoBack: boolean) => void;
 };
@@ -14,7 +18,7 @@ export type InAppWebViewProps = {
 const APP_SCHEME = /^(weixin|wechat|alipays|alipay|mqq|mqqapi|mqqwpa|upwallet|unionpay|uppay|bankabc|ccb|cmb|icbc|spdb|bocom|psbc|cebbank|pingan|bestpay|wxpay|openapp):/i;
 
 /** 内置收银台 WebView：保留在 APP 内完成支付，遇到 App 协议时调用外部应用 */
-export function InAppWebView({ url, html, onScheme, onNavState }: InAppWebViewProps) {
+export function InAppWebView({ url, html, injectedJavaScriptBeforeContentLoaded, onMessage, onScheme, onNavState }: InAppWebViewProps) {
   const handleRequest = (req: WebViewNavigation): boolean => {
     const target = req.url || '';
     if (/^https?:\/\//i.test(target)) return true;
@@ -37,6 +41,8 @@ export function InAppWebView({ url, html, onScheme, onNavState }: InAppWebViewPr
       setSupportMultipleWindows={false}
       allowsBackForwardNavigationGestures
       onShouldStartLoadWithRequest={handleRequest}
+      injectedJavaScriptBeforeContentLoaded={injectedJavaScriptBeforeContentLoaded}
+      onMessage={(event) => onMessage?.(String(event?.nativeEvent?.data ?? ''))}
       onNavigationStateChange={(state) => onNavState?.(!!state.canGoBack)}
       startInLoadingState
       style={styles.web}

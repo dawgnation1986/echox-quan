@@ -7,6 +7,8 @@ export type InstalledPlugin = PluginMeta & {
   html: string;
   enabled: boolean;
   installed_at: number;
+  /** 最近一次打开运行的时间（工具页按这个倒序排） */
+  last_used_at?: number;
 };
 
 const KEY = 'echox:plugins:installed:v1';
@@ -64,6 +66,26 @@ export async function setPluginEnabled(key: string, enabled: boolean): Promise<v
   const item = cur[key];
   if (!item) return;
   await write({ ...cur, [key]: { ...item, enabled } });
+}
+
+/** 记录一次使用（打开插件时调用）：工具页按最近使用排序 */
+export async function touchPlugin(key: string): Promise<void> {
+  const cur = await read();
+  const item = cur[key];
+  if (!item) return;
+  const now = Date.now();
+  if (item.last_used_at && now - item.last_used_at < 3000) return;
+  await write({ ...cur, [key]: { ...item, last_used_at: now } });
+}
+
+/** 工具页「我的模块」排序：启用的在前、停用的置后；同组按最近使用倒序，没用过的按安装时间倒序 */
+export function sortPluginsForTools(list: InstalledPlugin[]): InstalledPlugin[] {
+  return list.slice().sort((a, b) => {
+    if (a.enabled !== b.enabled) return a.enabled ? -1 : 1;
+    const usedDiff = (b.last_used_at || 0) - (a.last_used_at || 0);
+    if (usedDiff !== 0) return usedDiff;
+    return (b.installed_at || 0) - (a.installed_at || 0);
+  });
 }
 
 export async function removePlugin(key: string): Promise<void> {
