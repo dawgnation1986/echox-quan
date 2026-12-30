@@ -71,6 +71,25 @@ function api_pay_password_verify(): void
     json_ok(['ok' => true]);
 }
 
+/** 敏感操作（如清理应用数据）前的身份确认：只校验登录密码，不改任何数据 */
+function api_verify_password(): void
+{
+    $user = require_user();
+    $hash = trim((string)($user['password'] ?? ''));
+    if ($hash === '') {
+        json_fail('该账号未设置登录密码');
+    }
+    $password = (string)input('password');
+    if ($password === '') {
+        json_fail('请输入登录密码');
+    }
+    if (!password_verify($password, $hash)) {
+        usleep(300000);
+        json_fail('登录密码不正确');
+    }
+    json_ok(['ok' => true]);
+}
+
 function captcha_check(string $key, string $code): bool
 {
     if ($key === '' || $code === '') {

@@ -908,6 +908,37 @@ class EchoxNativeModule : Module() {
       }
     }
 
+    AsyncFunction("deleteAppDataItem") { name: String, promise: Promise ->
+      try {
+        val ctx = context
+        val clean = name.trim()
+        if (clean.isEmpty() || clean == "." || clean == ".." || clean.contains("/") || clean.contains("\\")) {
+          promise.resolve(org.json.JSONObject().put("ok", false).put("error", "路径不合法").toString())
+          return@AsyncFunction
+        }
+        if (Regex("^(RKStorage|.*\\.db|.*\\.sqlite3?|databases?|shared_prefs)$", RegexOption.IGNORE_CASE).matches(clean)) {
+          promise.resolve(org.json.JSONObject().put("ok", false).put("error", "该数据受保护，不能删除").toString())
+          return@AsyncFunction
+        }
+        val target = File(ctx.filesDir, clean)
+        if (!target.exists()) {
+          promise.resolve(org.json.JSONObject().put("ok", true).put("freed", 0L).put("removed", false).toString())
+          return@AsyncFunction
+        }
+        val filesCanonical = ctx.filesDir.canonicalFile
+        val targetCanonical = target.canonicalFile
+        if (targetCanonical.path == filesCanonical.path || !targetCanonical.path.startsWith(filesCanonical.path + File.separator)) {
+          promise.resolve(org.json.JSONObject().put("ok", false).put("error", "路径不合法").toString())
+          return@AsyncFunction
+        }
+        val freed = dirBytes(target)
+        deleteRecursiveQuiet(target)
+        promise.resolve(org.json.JSONObject().put("ok", true).put("freed", freed).put("removed", !target.exists()).toString())
+      } catch (e: Exception) {
+        promise.resolve(org.json.JSONObject().put("ok", false).put("error", e.message ?: "删除失败").toString())
+      }
+    }
+
     OnDestroy {
       closeLocalShell()
       disconnectInternal()
@@ -1030,6 +1061,48 @@ class EchoxNativeModule : Module() {
     return org.json.JSONObject().put("bytes", info[0]).put("count", info[1])
   }
 
+  /** 列目录下第一层子项（文件 / 目录）及占用、文件数，按大小倒序 */
+  private fun jsonDirChildren(dir: File?): org.json.JSONArray {
+    val arr = org.json.JSONArray()
+    if (dir == null || !dir.isDirectory) return arr
+    val items = mutableListOf<org.json.JSONObject>()
+    try {
+      val kids = dir.listFiles() ?: return arr
+      for (k in kids) {
+        val info = dirInfo(k)
+        items.add(
+          org.json.JSONObject()
+            .put("name", k.name)
+            .put("bytes", info[0])
+            .put("count", info[1])
+            .put("dir", k.isDirectory)
+        )
+      }
+    } catch (_: Exception) {
+    }
+    items.sortByDescending { it.optLong("bytes", 0L) }
+    for (it in items) arr.put(it)
+    return arr
+  }
+
+  /** 列目录下第一层文件大小（数据库 / 偏好设置这类平面目录） */
+  private fun jsonFileSizes(dir: File?): org.json.JSONArray {
+    val arr = org.json.JSONArray()
+    if (dir == null || !dir.isDirectory) return arr
+    try {
+      val kids = dir.listFiles() ?: return arr
+      val items = mutableListOf<org.json.JSONObject>()
+      for (k in kids) {
+        val bytes = if (k.isFile) k.length() else dirBytes(k)
+        items.add(org.json.JSONObject().put("name", k.name).put("bytes", bytes).put("dir", k.isDirectory))
+      }
+      items.sortByDescending { it.optLong("bytes", 0L) }
+      for (it in items) arr.put(it)
+    } catch (_: Exception) {
+    }
+    return arr
+  }
+
   /** 存储空间统计：私有缓存 / WebView 缓存 / 数据库 / 公共目录 EchoxDownload 各子目录 / 安装包 / 整机剩余 */
   private fun storageReportInternal(): String {
     val ctx = context
@@ -1060,8 +1133,10 @@ class EchoxNativeModule : Module() {
     val externalCacheBytes = try { dirBytes(ctx.externalCacheDir) } catch (_: Exception) { 0L }
     val codeCacheBytes = try { dirBytes(ctx.codeCacheDir) } catch (_: Exception) { 0L }
     val filesBytes = dirBytes(ctx.filesDir)
-    val dbBytes = try { dirBytes(ctx.getDatabasePath("echox_probe").parentFile) } catch (_: Exception) { 0L }
-    val prefsBytes = if (dataDir != null) dirBytes(File(dataDir, "shared_prefs")) else 0L
+    val dbDir = try { ctx.getDatabasePath("echox_probe").parentFile } catch (_: Exception) { null }
+    val prefsDir = if (dataDir != null) File(dataDir, "shared_prefs") else null
+    val dbBytes = dirBytes(dbDir)
+    val prefsBytes = dirBytes(prefsDir)
     val webviewTotal = dirBytes(webviewDir)
 
     val root = File(Environment.getExternalStorageDirectory().absolutePath, "Download/EchoxDownload")
@@ -1090,6 +1165,9 @@ class EchoxNativeModule : Module() {
       .put("files", filesBytes)
       .put("databases", dbBytes)
       .put("prefs", prefsBytes)
+      .put("filesItems", jsonDirChildren(ctx.filesDir))
+      .put("dbFiles", jsonFileSizes(dbDir))
+      .put("prefsFiles", jsonFileSizes(prefsDir))
 
     val echox = org.json.JSONObject()
       .put("accessible", root.canRead())

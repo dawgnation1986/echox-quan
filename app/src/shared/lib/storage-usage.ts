@@ -4,7 +4,7 @@ import { Platform } from 'react-native';
 
 import { clearApiLogs } from './api';
 import { clearDataCache } from './cache';
-import { nativeClearStorageCache, nativeFs, nativeStorageReport } from './native';
+import { nativeClearStorageCache, nativeDeleteAppDataItem, nativeFs, nativeStorageReport } from './native';
 
 /**
  * 存储空间统计与清理（Android 原生统计 + 公共目录 EchoxDownload 文件管理）。
@@ -13,9 +13,25 @@ import { nativeClearStorageCache, nativeFs, nativeStorageReport } from './native
  *   source   EchoxDownload/Source Code 下已下载的源码压缩包
  *   plugins  EchoxDownload/Plugins 下已安装的插件模块文件
  *   agent    EchoxDownload/Agent（工作区文件、技能、配置等）
- *   appData  私有数据库 / SharedPreferences / files（登录态、设置、消息缓存等）
+ *   appData  应用文档目录（filesDir）+ 私有数据库 + 偏好设置；可在「应用数据」详情页细分查看 / 清理
  *   required APK 安装包 + WebView 的本地数据（localStorage / IndexedDB 等，非缓存部分）
  */
+
+/** 应用数据里的一项（文档目录子项 / 数据库 / 偏好设置） */
+export type AppDataItem = {
+  /** 唯一 key：files:<name> / db:<name> / prefs:<name> */
+  key: string;
+  /** 原生文件 / 目录名 */
+  name: string;
+  label: string;
+  bytes: number;
+  count: number;
+  dir: boolean;
+  kind: 'legacy' | 'apk' | 'image' | 'dir' | 'file' | 'db' | 'prefs';
+  /** 是否允许清理：登录数据、设置项（数据库 / 偏好设置 / 受保护命名）一律 false */
+  deletable: boolean;
+  hint: string;
+};
 
 export type StorageUsage = {
   total: number;
@@ -27,12 +43,137 @@ export type StorageUsage = {
   source: { bytes: number; count: number };
   plugins: { bytes: number; count: number };
   agent: { bytes: number; count: number; userBytes: number };
-  appData: { bytes: number };
+  appData: {
+    bytes: number;
+    files: number;
+    databases: number;
+    prefs: number;
+    items: AppDataItem[];
+    cleanableBytes: number;
+    cleanableCount: number;
+    protectedBytes: number;
+  };
   required: { bytes: number };
   echoxDir: { total: number; accessible: boolean; root: string };
 };
 
 export type StorageLoadResult = { ok: boolean; error?: string; usage?: StorageUsage };
+
+/** 受保护的命名（登录数据 / 数据库 / 偏好设置等），不允许清理 */
+const PROTECTED_NAME_RE = /^(RKStorage|.*\.db|.*\.sqlite3?|databases?|shared_prefs|asyncstorage)/i;
+
+/** 应用数据明细说明：给用户看清每一项是什么、能不能删 */
+function describeFileItem(name: string, dir: boolean): { label: string; kind: AppDataItem['kind']; deletable: boolean; hint: string } {
+  const lower = name.toLowerCase();
+  if (PROTECTED_NAME_RE.test(name)) {
+    return {
+      label: '受保护数据：' + name,
+      kind: 'file',
+      deletable: false,
+      hint: '可能是登录态、设置或本地数据库相关文件，不允许清理。',
+    };
+  }
+  if (name === 'EchoxDownload') {
+    return {
+      label: '旧版私有目录 EchoxDownload',
+      kind: 'legacy',
+      deletable: true,
+      hint: '升级到公共目录之前留下的源码压缩包与 Agent 工作区；当前版本已改用公共目录 Download/EchoxDownload，这里都是旧数据，可安全清理。',
+    };
+  }
+  if (/\.apk$/i.test(lower)) {
+    return {
+      label: '更新安装包',
+      kind: 'apk',
+      deletable: true,
+      hint: '下载的 APP 升级安装包，安装完成后即可清理。',
+    };
+  }
+  if (!dir && /\.(png|jpe?g|gif|webp|bmp)$/i.test(lower)) {
+    return {
+      label: '保存的图片',
+      kind: 'image',
+      deletable: true,
+      hint: '在 APP 里保存图片时写入应用目录的图片文件。',
+    };
+  }
+  if (dir) {
+    return {
+      label: '应用私有目录：' + name,
+      kind: 'dir',
+      deletable: true,
+      hint: '应用运行时写入的私有目录；删除后如功能异常会自动重新生成。',
+    };
+  }
+  return {
+    label: '应用私有文件：' + name,
+    kind: 'file',
+    deletable: true,
+    hint: '应用运行时写入的私有文件；删除后如功能异常会自动重新生成。',
+  };
+}
+
+type RawNativeApp = {
+  filesItems?: { name: string; bytes: number; count: number; dir: boolean }[];
+  dbFiles?: { name: string; bytes: number; dir?: boolean }[];
+  prefsFiles?: { name: string; bytes: number; dir?: boolean }[];
+};
+
+function buildAppDataItems(app: RawNativeApp): AppDataItem[] {
+  const items: AppDataItem[] = [];
+  const filesItems = Array.isArray(app.filesItems) ? app.filesItems : [];
+  for (const raw of filesItems) {
+    const name = String(raw.name || '').trim();
+    if (!name) continue;
+    const isDir = !!raw.dir;
+    const info = describeFileItem(name, isDir);
+    items.push({
+      key: 'files:' + name,
+      name,
+      label: info.label,
+      bytes: Math.max(0, Number(raw.bytes || 0)),
+      count: Math.max(0, Number(raw.count || 0)),
+      dir: isDir,
+      kind: info.kind,
+      deletable: info.deletable,
+      hint: info.hint,
+    });
+  }
+  const dbFiles = Array.isArray(app.dbFiles) ? app.dbFiles : [];
+  for (const raw of dbFiles) {
+    const name = String(raw.name || '').trim();
+    if (!name) continue;
+    const isRk = /rkstorage|asyncstorage/i.test(name);
+    items.push({
+      key: 'db:' + name,
+      name,
+      label: isRk ? '本地数据库（登录态、设置、Agent 对话、插件记录）' : '本地数据库：' + name,
+      bytes: Math.max(0, Number(raw.bytes || 0)),
+      count: 1,
+      dir: false,
+      kind: 'db',
+      deletable: false,
+      hint: '包含账号登录状态、设置项、Agent 对话与插件记录等；删除会退出登录或丢设置，不允许清理。',
+    });
+  }
+  const prefsFiles = Array.isArray(app.prefsFiles) ? app.prefsFiles : [];
+  for (const raw of prefsFiles) {
+    const name = String(raw.name || '').trim();
+    if (!name) continue;
+    items.push({
+      key: 'prefs:' + name,
+      name,
+      label: '偏好设置：' + name.replace(/\.xml$/i, ''),
+      bytes: Math.max(0, Number(raw.bytes || 0)),
+      count: 1,
+      dir: false,
+      kind: 'prefs',
+      deletable: false,
+      hint: '系统偏好设置（通知、权限、界面等），清理会影响使用体验，不允许清理。',
+    });
+  }
+  return items.sort((a, b) => b.bytes - a.bytes);
+}
 
 export async function loadStorageUsage(): Promise<StorageLoadResult> {
   if (Platform.OS !== 'android') {
@@ -53,10 +194,14 @@ export async function loadStorageUsage(): Promise<StorageLoadResult> {
   const webviewData = Math.max(0, Number(app.webviewData || 0));
   const cacheBytes = appCache + webviewCache + codeCache;
   const webviewRest = Math.max(0, webviewData - webviewCache);
-  const appDataBytes =
-    Math.max(0, Number(app.databases || 0)) +
-    Math.max(0, Number(app.prefs || 0)) +
-    Math.max(0, Number(app.files || 0));
+  const filesBytes = Math.max(0, Number(app.files || 0));
+  const databasesBytes = Math.max(0, Number(app.databases || 0));
+  const prefsBytes = Math.max(0, Number(app.prefs || 0));
+  const appDataBytes = databasesBytes + prefsBytes + filesBytes;
+  const appDataItems = buildAppDataItems(app as RawNativeApp);
+  const cleanableItems = appDataItems.filter((item) => item.deletable);
+  const cleanableBytes = cleanableItems.reduce((sum, item) => sum + item.bytes, 0);
+  const protectedBytes = appDataItems.reduce((sum, item) => sum + (item.deletable ? 0 : item.bytes), 0);
   const requiredBytes = Math.max(0, Number(app.apk || 0)) + webviewRest;
 
   const source = { bytes: Math.max(0, Number(echox.source?.bytes || 0)), count: Math.max(0, Number(echox.source?.count || 0)) };
@@ -82,7 +227,16 @@ export async function loadStorageUsage(): Promise<StorageLoadResult> {
       source,
       plugins,
       agent,
-      appData: { bytes: appDataBytes },
+      appData: {
+        bytes: appDataBytes,
+        files: filesBytes,
+        databases: databasesBytes,
+        prefs: prefsBytes,
+        items: appDataItems,
+        cleanableBytes,
+        cleanableCount: cleanableItems.length,
+        protectedBytes,
+      },
       required: { bytes: requiredBytes },
       echoxDir: {
         total: Math.max(0, Number(echox.total || 0)),
@@ -91,6 +245,15 @@ export async function loadStorageUsage(): Promise<StorageLoadResult> {
       },
     },
   };
+}
+
+/** 删除应用数据里的一项（只允许文档目录下可清理项；数据库 / 偏好设置原生层也会拒绝） */
+export async function deleteAppDataFile(name: string): Promise<{ ok: boolean; freed: number; error?: string }> {
+  if (Platform.OS !== 'android') return { ok: false, freed: 0, error: '仅 Android APP 支持' };
+  if (PROTECTED_NAME_RE.test(name)) return { ok: false, freed: 0, error: '该数据受保护，不能删除' };
+  const res = await nativeDeleteAppDataItem(name);
+  if (!res.ok) return { ok: false, freed: 0, error: res.error || '删除失败' };
+  return { ok: true, freed: Math.max(0, Number(res.freed || 0)) };
 }
 
 export type CleanResult = { ok: boolean; freed: number; error?: string };
@@ -131,7 +294,7 @@ export async function clearSourceArchives(): Promise<{ ok: boolean; removed: num
   let removed = 0;
   for (const item of items) {
     if (item.isDir) continue;
-    if (nativeFs.deletePath(`Source Code/${item.name}`)) removed += 1;
+    if (nativeFs.deletePath('Source Code/' + item.name)) removed += 1;
   }
   return { ok: true, removed };
 }
@@ -143,7 +306,7 @@ export async function clearPluginModules(): Promise<{ ok: boolean; removed: numb
   const items = nativeFs.list('Plugins');
   let removed = 0;
   for (const item of items) {
-    if (nativeFs.deletePath(`Plugins/${item.name}`)) removed += 1;
+    if (nativeFs.deletePath('Plugins/' + item.name)) removed += 1;
   }
   return { ok: true, removed };
 }
@@ -199,7 +362,7 @@ async function markCleaned(at: number): Promise<void> {
 }
 
 /**
- * 启动时自动清理：开启了自动清理且缓存超过阈值才清；只清缓存（不动源码压缩包 / 插件模块 / Agent 工作区）。
+ * 启动时自动清理：开启了自动清理且缓存超过阈值才清；只清缓存（不动源码压缩包 / 插件模块 / Agent 工作区 / 应用数据）。
  * 返回是否真的清了以及清了多少字节。
  */
 export async function runAutoCleanIfNeeded(): Promise<{ cleaned: boolean; freed: number }> {

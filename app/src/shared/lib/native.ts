@@ -74,6 +74,7 @@ type EchoxNativeModule = {
   decryptPluginHtmlWithKey?(html: string, keyHex: string): Promise<string>;
   storageReport?(): Promise<string>;
   clearStorageCache?(): Promise<string>;
+  deleteAppDataItem?(name: string): Promise<string>;
 };
 
 export type DeviceRiskStatus = 'clean' | 'compromised' | 'unknown';
@@ -167,6 +168,9 @@ export async function nativeDecryptPluginHtmlWithKey(html: string, keyHex: strin
   }
 }
 
+export type NativeDirChild = { name: string; bytes: number; count: number; dir: boolean };
+export type NativeFileSize = { name: string; bytes: number; dir?: boolean };
+
 export type NativeStorageReportData = {
   apk: number;
   cache: number;
@@ -177,6 +181,9 @@ export type NativeStorageReportData = {
   files: number;
   databases: number;
   prefs: number;
+  filesItems?: NativeDirChild[];
+  dbFiles?: NativeFileSize[];
+  prefsFiles?: NativeFileSize[];
 };
 
 export type NativeDirInfo = { bytes: number; count: number };
@@ -208,6 +215,19 @@ export async function nativeStorageReport(): Promise<NativeStorageReport> {
     return { ok: !!data.ok, ...data };
   } catch {
     return { ok: false, error: '统计存储空间失败' };
+  }
+}
+
+/** 删除应用私有文档目录（filesDir）下的一项（文件或目录）；数据库 / 偏好设置受保护，原生层也会拒绝 */
+export async function nativeDeleteAppDataItem(name: string): Promise<{ ok: boolean; freed?: number; removed?: boolean; error?: string }> {
+  if (Platform.OS !== 'android' || !nativeModule || typeof nativeModule.deleteAppDataItem !== 'function') {
+    return { ok: false, error: '当前安装包不支持该操作，请安装新版 Echox APP' };
+  }
+  try {
+    const data = parseNativeJson(await nativeModule.deleteAppDataItem(String(name || '')));
+    return { ok: !!data.ok, freed: Number(data.freed || 0), removed: !!data.removed, error: data.error ? String(data.error) : undefined };
+  } catch {
+    return { ok: false, error: '删除失败' };
   }
 }
 

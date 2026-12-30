@@ -1121,6 +1121,10 @@ export const Api = {
   verifyPayPassword: (pay_password: string) =>
     request<{ ok: boolean }>('/me/pay-password/verify', { method: 'POST', body: { pay_password } }),
 
+  /** 敏感操作（如清理应用数据）前校验登录密码：只校验，不改密码 */
+  verifyPassword: (password: string) =>
+    request<{ ok: boolean }>('/me/verify-password', { method: 'POST', body: { password } }),
+
   signin: () =>
     request<{ coin: number; vip_bonus: number; week_bonus?: number; week_days?: number; streak: number; user: User }>(
       '/me/signin',

@@ -62,6 +62,7 @@ import { PluginDetailScreen } from '../plugins/screens/PluginDetailScreen';
 import { PluginRunScreen } from '../plugins/screens/PluginRunScreen';
 import { SecurityScreen } from './screens/account/SecurityScreen';
 import { StorageScreen } from './screens/account/StorageScreen';
+import { StorageAppDataScreen } from './screens/account/StorageAppDataScreen';
 import { PayPasswordScreen } from './screens/account/PayPasswordScreen';
 import { SettingsScreen } from './screens/account/SettingsScreen';
 import { ShopScreen } from '../source/screens/trade/ShopScreen';
@@ -118,6 +119,7 @@ export type RootStackParamList = {
   Settings: undefined;
   Security: undefined;
   Storage: undefined;
+  StorageAppData: undefined;
   PayPassword: undefined;
   Notifications: undefined;
   NoticeDetail: { id: number; item?: NoticeItem };
@@ -361,6 +363,7 @@ export function AppNavigator() {
         <Stack.Screen name="Settings" component={SettingsScreen} />
         <Stack.Screen name="Security" component={withFeature('user.security', SecurityScreen)} />
         <Stack.Screen name="Storage" component={StorageScreen} />
+        <Stack.Screen name="StorageAppData" component={StorageAppDataScreen} />
         <Stack.Screen name="PayPassword" component={withFeature('user.security', PayPasswordScreen)} />
         <Stack.Screen name="Notifications" component={withFeature('msg.notifications', NotificationsScreen)} options={{ animation: 'fade_from_bottom' }} />
         <Stack.Screen name="NoticeDetail" component={withFeature('msg.notifications', NoticeDetailScreen)} />

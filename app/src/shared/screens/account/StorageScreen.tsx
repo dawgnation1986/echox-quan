@@ -339,7 +339,10 @@ export function StorageScreen() {
                 'server-outline',
                 '应用数据',
                 fmtSize(usage.appData.bytes),
-                '账号登录、设置项、消息与插件本地记录等。清理会退出登录或丢设置，不提供一键清理。',
+                `文档目录 ${fmtSize(usage.appData.files)} · 本地数据库 ${fmtSize(usage.appData.databases)} · 偏好设置 ${fmtSize(
+                  usage.appData.prefs,
+                )}。可进入按项清理（旧版遗留文件 / 安装包等），登录数据与设置项受保护不可清理；一键清理需输入登录密码。`,
+                { label: '管理', onPress: () => navigation.navigate('StorageAppData') },
               )}
             </FadeIn>
 
