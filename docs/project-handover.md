@@ -947,3 +947,11 @@ git -c http.proxy=http://127.0.0.1:7897 -c http.sslBackend=openssl push origin H
   - `.cache/cdp-game.mjs`（headless Chrome + `--use-angle=swiftshader`）18 项断言全过：WebGL canvas 780×1688、像素可读、THREE 对象/echox.authorize 函数、游客按钮、点授权显示「预览用户」并写 localStorage、开始后 canvas 保留（验证 runtime 修复）、分数增长、撞障碍进结算、最高分写 `echox.neonrush.best.u10001`、再玩一次、加密 HTML 普通环境只显示锁且无明文（无 nr-stage）、注入 `__ECHOX_HOST__`+ReactNativeWebView 后自动解密出标题/canvas/echox；console 无异常。
   - `.cache/cdp-studio.mjs` 更新导出弹窗断言后 34 项全过；`.cache/test-mcp-studio.mjs` 更新为 10 工具 + 普通/加密导出断言后 25 项全过；`cd app && npx tsc --noEmit` 0 错；`backend/web.html` 重建（11,560,331 / gz 4,746,838）并分片上传生产。
   - 待真机验收：新 APK（含宿主 auth 消息 + `__ECHOX_HOST__` 注入）里的授权弹窗、游客/账号成绩、加密导出 HTML 在 APP WebView 内解密运行。
+
+## Agent 运行中指示圈（2026-12-30 深夜）
+- 需求：像 WorkBuddy 侧边栏那样，任务运行中时侧边栏任务行 / 退出后都要有转圈提示；原来 APP 只有输入框状态，侧边栏与外部无任何动效。
+- `app/src/agent/components/running-spinner.tsx`（新）：`RunningSpinner({size,color})`，8 个渐隐圆点绕圈（Animated.loop rotate 880ms linear + useNativeDriver，圆点用 rotate+translateY 绝对定位，跨 Android / Web；accessible + accessibilityLabel「正在运行」）。
+- `app/src/agent/running.ts`（新）：模块级运行状态 store（`setAgentRunning` / `useAgentRunning` / `isAgentRunning`），供底栏等全局位置订阅。
+- `AgentScreen.tsx`：`running` 变化时 `useEffect` 同步 `setAgentRunning`（unmount 且 running 时复位）；顶栏标题旁加 `RunningSpinner size 13`（不展开抽屉也能看到在跑）；左侧抽屉「置顶」「最近」当前任务行在 `active && running` 时右侧显示 spinner（替换原来的删除垃圾桶，反正运行中也不让删）；「查看更多 → 对话记录」sheet 中当前运行行用 spinner 替换对勾；新增 `headTitleRow` / `drawerTaskSpinner` 样式。
+- `navigation.tsx`：`TabBar` 顶部无条件调用 `useAgentRunning()`（在隐藏底栏的提前 return 之前，保证 hooks 顺序稳定）；Agent 图标外包 `tabIconWrap`，运行中右上角叠 `RunningSpinner size 9`（`tabRunningBadge`），离开 Agent 页后底栏 Agent 图标上也能看到圈。
+- 验证：`npx tsc --noEmit` 0 错；`backend/web.html` 重建（11,562,335 / gz 4,747,337）并分片上传生产；用同参数 8 点圆环做了 HTML 模拟截图（`.cache/call-shots/spinner-preview.png`，浅色/深色/标题旁/9px 四种尺寸都清晰可辨）。Web 端 Agent 页是「仅 Android APP 可使用」占位，真实转圈动效需装新 APK 真机确认（CI 随本次提交出包）。

@@ -59,6 +59,8 @@ import { runAgent } from '../runner';
 import { notifyAgentFinished } from '../keepalive';
 import { chatCompletion, fetchRemoteModels, RemoteModel, resolveModelCapabilities } from '../model';
 import { ImageViewer, PreviewImage } from '../components/image-viewer';
+import { RunningSpinner } from '../components/running-spinner';
+import { setAgentRunning } from '../running';
 import { VoiceHoldBar, VoiceOverlay } from '../../shared/components/voice-input';
 import { useAgentVoiceInput } from '../voice';
 import { BUILTIN_SKILLS, listInstalledSkills, skillDisplayName } from '../skills';
@@ -221,6 +223,14 @@ function AgentWorkbench() {
   const abortRef = useRef<(() => void) | null>(null);
   const pendingInjectRef = useRef<AgentMessage[]>([]);
   const plusSpin = useRef(new Animated.Value(0)).current;
+
+  // 把「是否有任务在跑」同步到全局，底栏 Agent 图标 / 其它入口据此显示运行圈
+  useEffect(() => {
+    setAgentRunning(running);
+    return () => {
+      if (running) setAgentRunning(false);
+    };
+  }, [running]);
 
   const configured = modelReady(config);
   const permissionMode = config.permissionMode || 'auto';
@@ -1441,7 +1451,10 @@ function AgentWorkbench() {
           <Ionicons name="reorder-three-outline" size={22} color={t.text} />
         </Press>
         <Press onPress={() => openSheet('task')} hitSlop={4} style={styles.headCenter}>
-          <Text style={[styles.headTitle, { color: t.text }]} numberOfLines={1}>{headTitle}</Text>
+          <View style={styles.headTitleRow}>
+            <Text style={[styles.headTitle, { color: t.text }]} numberOfLines={1}>{headTitle}</Text>
+            {running ? <RunningSpinner size={13} color={t.accent} /> : null}
+          </View>
           <View style={styles.headSubRow}>
             <Ionicons name="desktop-outline" size={11} color={t.faint} />
             <Text style={[styles.headSub, { color: t.muted }]} numberOfLines={1}>{workspace}</Text>
@@ -1877,12 +1890,20 @@ function AgentWorkbench() {
                           {thread.title}
                         </Text>
                       </Press>
-                      <Ionicons name="pin" size={13} color={t.faint} style={{ marginRight: active ? 0 : 8 }} />
-                      {active ? (
-                        <Press onPress={() => removeThread(thread)} hitSlop={6} style={styles.drawerTaskDel}>
-                          <Ionicons name="trash-outline" size={14} color={t.faint} />
-                        </Press>
-                      ) : null}
+                      {active && running ? (
+                        <View style={styles.drawerTaskSpinner}>
+                          <RunningSpinner size={15} color={t.accent} />
+                        </View>
+                      ) : (
+                        <>
+                          <Ionicons name="pin" size={13} color={t.faint} style={{ marginRight: active ? 0 : 8 }} />
+                          {active ? (
+                            <Press onPress={() => removeThread(thread)} hitSlop={6} style={styles.drawerTaskDel}>
+                              <Ionicons name="trash-outline" size={14} color={t.faint} />
+                            </Press>
+                          ) : null}
+                        </>
+                      )}
                     </View>
                   );
                 })}
@@ -1913,7 +1934,11 @@ function AgentWorkbench() {
                       {thread.title}
                     </Text>
                   </Press>
-                  {active ? (
+                  {active && running ? (
+                    <View style={styles.drawerTaskSpinner}>
+                      <RunningSpinner size={15} color={t.accent} />
+                    </View>
+                  ) : active ? (
                     <Press onPress={() => removeThread(thread)} hitSlop={6} style={styles.drawerTaskDel}>
                       <Ionicons name="trash-outline" size={14} color={t.faint} />
                     </Press>
@@ -2261,7 +2286,11 @@ function AgentWorkbench() {
                             {thread.messages.length} 条消息 · {timeAgo(new Date(thread.updatedAt).toISOString())}
                           </Text>
                         </View>
-                        {active ? <Ionicons name="checkmark" size={17} color={t.accent} /> : null}
+                        {active && running ? (
+                          <RunningSpinner size={16} color={t.accent} />
+                        ) : active ? (
+                          <Ionicons name="checkmark" size={17} color={t.accent} />
+                        ) : null}
                       </Press>
                       <Press onPress={() => removeThread(thread)} hitSlop={6} style={styles.wsDelete}>
                         <Ionicons name="trash-outline" size={15} color={t.danger} />
@@ -3416,6 +3445,7 @@ const styles = StyleSheet.create({
     borderWidth: StyleSheet.hairlineWidth,
   },
   headCenter: { flex: 1, alignItems: 'flex-start', paddingHorizontal: 4 },
+  headTitleRow: { flexDirection: 'row', alignItems: 'center', gap: 6 },
   headTitle: { fontSize: 17, fontWeight: '800', letterSpacing: -0.2, maxWidth: '100%' },
   headSubRow: { flexDirection: 'row', alignItems: 'center', gap: 3, marginTop: 2 },
   headSub: { fontSize: 11.5, fontWeight: '500', maxWidth: 140 },
@@ -3776,6 +3806,7 @@ const styles = StyleSheet.create({
   drawerTaskText: { fontSize: 13.5, fontWeight: '500' },
   drawerTaskTextActive: { fontWeight: '700' },
   drawerTaskDel: { width: 34, height: 34, alignItems: 'center', justifyContent: 'center' },
+  drawerTaskSpinner: { width: 34, height: 34, alignItems: 'center', justifyContent: 'center' },
   drawerMoreRow: { paddingHorizontal: 14, paddingVertical: 8 },
   drawerMoreText: { fontSize: 11.5, fontWeight: '600' },
   drawerRecentWs: { fontSize: 10.5, marginTop: 2 },

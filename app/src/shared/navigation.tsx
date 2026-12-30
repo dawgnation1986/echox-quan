@@ -26,6 +26,8 @@ import { AgentScreen } from '../agent/screens/AgentScreen';
 import { AgentSettingsScreen } from '../agent/screens/AgentSettingsScreen';
 import { AgentSkillsScreen } from '../agent/screens/AgentSkillsScreen';
 import { AgentFileScreen } from '../agent/screens/AgentFileScreen';
+import { RunningSpinner } from '../agent/components/running-spinner';
+import { useAgentRunning } from '../agent/running';
 import { AgentDiffScreen } from '../agent/screens/AgentDiffScreen';
 import { DownloadSettingsScreen } from './screens/system/DownloadSettingsScreen';
 import { SshScreen } from '../tools/ssh/SshScreen';
@@ -194,6 +196,7 @@ function TabIcon({
 function TabBar({ state, navigation }: BottomTabBarProps) {
   const insets = useSafeAreaInsets();
   const { t } = useTheme();
+  const agentRunning = useAgentRunning();
   // Agent 页面作为独立页面展示，进入后隐藏底栏
   if (state.routes[state.index]?.name === 'Agent') return null;
   const homeMode = useHomeMode();
@@ -238,7 +241,14 @@ function TabBar({ state, navigation }: BottomTabBarProps) {
 
           return (
             <Press key={name} onPress={() => go(name, routeIndex, focused)} style={styles.tabItem}>
-              <TabIcon name={focused ? meta.active : meta.icon} color={focused ? t.text : t.faint} focused={focused} />
+              <View style={styles.tabIconWrap}>
+                <TabIcon name={focused ? meta.active : meta.icon} color={focused ? t.text : t.faint} focused={focused} />
+                {name === 'Agent' && agentRunning ? (
+                  <View style={styles.tabRunningBadge}>
+                    <RunningSpinner size={9} color={t.accent} />
+                  </View>
+                ) : null}
+              </View>
               <Text style={[styles.tabLabel, { color: focused ? t.text : t.faint }, focused && styles.tabLabelActive]}>
                 {meta.label}
               </Text>            </Press>
@@ -396,6 +406,8 @@ const styles = StyleSheet.create({
     paddingTop: 8,
   },
   tabItem: { flex: 1, alignItems: 'center', justifyContent: 'flex-end', gap: 3, paddingBottom: 4 },
+  tabIconWrap: { position: 'relative', alignItems: 'center', justifyContent: 'center' },
+  tabRunningBadge: { position: 'absolute', top: -3, right: -11 },
   tabLabel: { fontSize: 10.5, fontWeight: '500', color: colors.faint },
   tabLabelActive: { fontWeight: '600' },
   publishSlot: { width: 72, alignItems: 'center', justifyContent: 'flex-end', paddingBottom: 4 },
