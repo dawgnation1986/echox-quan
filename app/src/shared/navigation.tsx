@@ -194,12 +194,14 @@ function TabIcon({
 }
 
 function TabBar({ state, navigation }: BottomTabBarProps) {
+  // 所有 hooks 必须在任何 return 之前无条件调用：进入 Agent 页隐藏底栏时只是返回 null，
+  // 组件仍处于挂载状态；若把 useHomeMode 放在 return 后面，切到 Agent 时 hook 数量变化会直接闪退。
   const insets = useSafeAreaInsets();
   const { t } = useTheme();
   const agentRunning = useAgentRunning();
+  const homeMode = useHomeMode();
   // Agent 页面作为独立页面展示，进入后隐藏底栏
   if (state.routes[state.index]?.name === 'Agent') return null;
-  const homeMode = useHomeMode();
   // 社区（论坛）模式使用论坛自己的胶囊底栏，隐藏外层底栏
   if (homeMode === 'community') return null;
   // 主页 | 工具 | 发布(+) | Agent | 我的 —— 以发布按钮为对称；Web 端 Agent 位置留空不显示

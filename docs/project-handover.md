@@ -969,3 +969,8 @@ git -c http.proxy=http://127.0.0.1:7897 -c http.sslBackend=openssl push origin H
 - 修：`plugin-sdk/examples/neon-rush.tsx` 用 `avatarUrl` 渲染 `<img class="nr-avatar-img" src={avatarUrl} onError={...}>`（HUD 用户胶囊 + 菜单账号卡两处），加载失败或为空回退昵称首字；`.nr-avatar/.nr-account-avatar` 加 overflow hidden、`.nr-avatar-img` object-fit cover。版本 1.0.1（本地 id=10、生产 id=6 均已更新，666,423 字节；加密导出 890,125B 覆盖到 D:/Download/neon-rush.enc.html）。
 - 宿主：`PluginRunScreen` 新增 `normalizeAvatar(url)`：http(s)/data/blob 原样，`//` 补 https，其他按 `apiBase()` 拼成绝对地址；`me`（注入 `__ECHOX_USER__`）与 auth 回包的 `publicUser.avatar` 都过一遍（WebView baseUrl 是虚拟域名，相对路径头像加载不到）。
 - 验证：cdp-game 增至 27 项断言全过（新增：带 data URI 头像的用户 reload 后菜单卡片 + HUD 胶囊都出现 `.nr-avatar-img` 且 naturalWidth>0；截图 game-2b-avatar.png 可见红色圆形头像）；其他 26 项仍过；`tsc --noEmit` 0 错；web 重建上传。
+
+### 修「打开 Agent 就闪退」：TabBar hooks 顺序（2026-12-30 深夜）
+- 现象：用户报打开 Agent 界面即闪退。原因：`app/src/shared/navigation.tsx` 的 `TabBar` 把 `useHomeMode()` 写在 `if (state.routes[state.index]?.name === 'Agent') return null;` 之后（8f0096a 引入 Agent 提前返回时留下）。`BottomTabView` 每次渲染都调用同一个 `TabBar` 实例，切到 Agent 时 hook 少调一个，React 19 抛 error #300，安卓 release 直接闪退。
+- 修：`useHomeMode()` 提前到所有 return 之前，与 `useSafeAreaInsets/useTheme/useAgentRunning` 一起无条件调用，并加注释；`AgentScreen` 新增的 `setAgentRunning` effect 与子组件 hooks 已复查，均在 return 之前。
+- 验证：`npx tsc --noEmit` 0 错；esm.sh React 19.1 最小复现确认该写法抛 #300、改后不抛；`backend/web.html` 重建并上传生产；真机需装本次提交构建的新 APK 确认（CI 触发）。
