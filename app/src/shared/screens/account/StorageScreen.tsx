@@ -13,6 +13,7 @@ import {
   clearCacheNow,
   clearPluginModules,
   clearSourceArchives,
+  clearUpdatePackages,
   getLastCleanAt,
   loadAutoCleanConfig,
   loadStorageUsage,
@@ -24,7 +25,7 @@ import { colors } from '../../theme/theme';
 import { useTheme } from '../../theme/theme-mode';
 
 type Nav = NativeStackNavigationProp<RootStackParamList>;
-type BusyKey = '' | 'cache' | 'source' | 'plugins';
+type BusyKey = '' | 'cache' | 'source' | 'plugins' | 'update';
 
 function fmtSize(bytes: number): string {
   const n = Math.max(0, Number(bytes) || 0);
@@ -155,6 +156,18 @@ export function StorageScreen() {
       'source',
       clearSourceArchives,
       (res) => `已删除 ${res.removed || 0} 个源码压缩包`,
+    );
+  };
+
+  const onClearUpdate = () => {
+    if (!usage || busy) return;
+    confirmClear(
+      '清理更新安装包',
+      `将删除 ${usage.update.count} 个 APP 更新安装包（${fmtSize(usage.update.bytes)}）。` +
+        '安装包位于 Download/EchoxDownload/Update，当前版本已升级完成的话可以安全清理。',
+      'update',
+      clearUpdatePackages,
+      (res) => `已删除 ${res.removed || 0} 个更新安装包`,
     );
   };
 
@@ -319,6 +332,16 @@ export function StorageScreen() {
                 fmtSize(usage.plugins.bytes),
                 `${usage.plugins.count} 个模块文件 · 保存在 EchoxDownload/Plugins，清理后对应插件需到插件商店重新下载才能运行。`,
                 { label: '清理', onPress: onClearPlugins, loading: busy === 'plugins' },
+              )}
+            </FadeIn>
+
+            <FadeIn delay={135}>
+              {renderCard(
+                'cloud-download-outline',
+                'APP 更新安装包',
+                fmtSize(usage.update.bytes),
+                `${usage.update.count} 个安装包 · 保存在 EchoxDownload/Update（公共下载目录），升级完成后即可清理。`,
+                { label: '清理', onPress: onClearUpdate, loading: busy === 'update' },
               )}
             </FadeIn>
 

@@ -16,12 +16,14 @@ import { FeatureBootstrap } from './src/shared/components/FeatureGate';
 import { PayAuthHost } from './src/shared/components/PayAuth';
 import { VoiceLayerHost } from './src/shared/voice/voice-layer';
 import { UpdateGate } from './src/shared/lib/update';
-import { runAutoCleanIfNeeded } from './src/shared/lib/storage-usage';
+import { cleanupLegacyPrivateApks, runAutoCleanIfNeeded } from './src/shared/lib/storage-usage';
 
 export default function App() {
   useEffect(() => {
-    // 启动后延迟统计缓存：开启自动清理且超过阈值就清掉（只清缓存，不动下载的源码 / 插件 / Agent 文件）
+    // 启动后延迟跑两件清理：1) 清掉旧版遗留在私有目录的更新安装包（私有目录只放敏感数据）；
+    // 2) 开启自动清理且缓存超过阈值时清缓存（不动下载的源码 / 插件 / Agent 文件）
     const timer = setTimeout(() => {
+      cleanupLegacyPrivateApks().catch(() => undefined);
       runAutoCleanIfNeeded().catch(() => undefined);
     }, 3500);
     return () => clearTimeout(timer);

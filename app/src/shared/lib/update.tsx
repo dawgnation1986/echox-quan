@@ -7,6 +7,8 @@ import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { AppState, Linking, Modal, Platform, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
 
 import { Api, AppVersion } from './api';
+import { nativeInstallApk } from './native';
+import { ensureStorageLayout, hasPublicAccess, PUBLIC_ROOT_PATH, requestPublicAccess, UPDATE_DIR } from './storage';
 import { colors } from '../theme/theme';
 import { useTheme } from '../theme/theme-mode';
 import { Btn, Press } from '../components/ui';
@@ -14,7 +16,6 @@ import { Btn, Press } from '../components/ui';
 const CUSTOM_KEY = 'echox:mirror_custom';
 const ACTIVE_KEY = 'echox:mirror_active';
 const SERVER_KEY = 'echox:mirror_server';
-const DOWNLOAD_DIR_KEY = 'echox:update_download_dir';
 
 export const DIRECT = '__direct__';
 
@@ -229,6 +230,12 @@ async function readSavedDownload(code: number): Promise<SavedDownload | null> {
     if (!raw) return null;
     const data = JSON.parse(raw) as SavedDownload;
     if (!data?.fileUri) return null;
+    if (Platform.OS === 'android' && data.fileUri.indexOf('/files/') >= 0) {
+      // 旧版本把更新包下在应用私有目录：清掉残留，改下到公共目录 EchoxDownload/Update
+      await FileSystem.deleteAsync(data.fileUri, { idempotent: true }).catch(() => undefined);
+      await clearSavedDownload(code);
+      return null;
+    }
     const info = await FileSystem.getInfoAsync(data.fileUri);
     return info.exists ? data : null;
   } catch {
@@ -246,6 +253,14 @@ async function installApk(fileUri: string): Promise<void> {
     await Linking.openURL(fileUri);
     return;
   }
+  // 公共目录（Download/EchoxDownload/Update）里的安装包走原生 FileProvider 授权；
+  // expo 自带的 FileProvider 只覆盖应用私有目录，拿不到公共目录的 content:// 授权
+  const localPath = decodeURIComponent(fileUri.replace(/^file:\/\//, ''));
+  const viaNative = nativeInstallApk(localPath);
+  if (viaNative.ok) return;
+  if (localPath.indexOf('/Download/EchoxDownload/') >= 0) {
+    throw new Error(viaNative.error || '无法调起系统安装器');
+  }
   const contentUri = await FileSystem.getContentUriAsync(fileUri);
   await IntentLauncher.startActivityAsync('android.intent.action.VIEW', {
     data: contentUri,
@@ -254,52 +269,11 @@ async function installApk(fileUri: string): Promise<void> {
   });
 }
 
-/** 让用户选择一次下载目录（默认定位到系统 Download），之后记住，不再重复询问 */
-async function ensureDownloadDir(): Promise<string | null> {
-  try {
-    const savedDir = await AsyncStorage.getItem(DOWNLOAD_DIR_KEY);
-    if (savedDir) {
-      try {
-        await FileSystem.StorageAccessFramework.readDirectoryAsync(savedDir);
-        return savedDir;
-      } catch {
-        // 权限失效，重新申请
-      }
-    }
-    const initial = FileSystem.StorageAccessFramework.getUriForDirectoryInRoot('Download');
-    const permission = await FileSystem.StorageAccessFramework.requestDirectoryPermissionsAsync(initial);
-    if (!permission.granted) return null;
-    await AsyncStorage.setItem(DOWNLOAD_DIR_KEY, permission.directoryUri);
-    return permission.directoryUri;
-  } catch {
-    return null;
-  }
-}
-
-/** 把私有目录里的安装包复制一份到 Download，方便分享或重新安装 */
-async function exportApkToDownloads(localUri: string, versionName: string): Promise<string | null> {
-  try {
-    const meta = await FileSystem.getInfoAsync(localUri);
-    if (meta.exists && typeof meta.size === 'number' && meta.size > 120 * 1024 * 1024) {
-      return null;
-    }
-    const dir = await ensureDownloadDir();
-    if (!dir) return null;
-    const base64 = await FileSystem.readAsStringAsync(localUri, {
-      encoding: FileSystem.EncodingType.Base64,
-    });
-    const target = await FileSystem.StorageAccessFramework.createFileAsync(
-      dir,
-      `Echox-${versionName}.apk`,
-      'application/vnd.android.package-archive',
-    );
-    await FileSystem.writeAsStringAsync(target, base64, {
-      encoding: FileSystem.EncodingType.Base64,
-    });
-    return target;
-  } catch {
-    return null;
-  }
+/** 更新包直接下到公共目录 Download/EchoxDownload/Update（私有目录只放敏感数据，不再先下私有再复制） */
+function updateFileUri(versionCode: number, versionName: string): string {
+  const safeVer = String(versionName || '').replace(/[^0-9A-Za-z._-]/g, '');
+  const name = safeVer ? `Echox-${safeVer}.apk` : `echox-update-${versionCode}.apk`;
+  return `file://${PUBLIC_ROOT_PATH}/${UPDATE_DIR}/${name}`;
 }
 
 /** 打开系统「安装未知应用」授权页 */
@@ -415,8 +389,21 @@ export function UpdateModal({
     pausedRef.current = false;
     try {
       const url = from?.url || (await applyMirror(info.apk_url, activeRef.current));
-      const fileUri =
-        from?.fileUri || `${FileSystem.documentDirectory}echox-update-${info.latest_code}.apk`;
+      let fileUri = from?.fileUri || '';
+      if (!fileUri) {
+        if (Platform.OS === 'android') {
+          if (!hasPublicAccess()) {
+            setPhase('idle');
+            setTip('更新包会下载到 Download/EchoxDownload/Update，请先在系统页面允许「所有文件访问」，授权后回到这里再点一次下载');
+            await requestPublicAccess().catch(() => undefined);
+            return;
+          }
+          await ensureStorageLayout();
+          fileUri = updateFileUri(info.latest_code, info.latest_name);
+        } else {
+          fileUri = `${FileSystem.documentDirectory}echox-update-${info.latest_code}.apk`;
+        }
+      }
       const task = FileSystem.createDownloadResumable(
         url,
         fileUri,
@@ -441,12 +428,8 @@ export function UpdateModal({
       setApkUri(result.uri);
       setPercent(1);
       setPhase('done');
-      const exported = await exportApkToDownloads(result.uri, info.latest_name);
-      if (exported) {
-        setDownloadPath(`下载/Echox-${info.latest_name}.apk`);
-      } else {
-        setTip('安装包已下载完成；未保存到下载目录，可在系统弹窗里允许后重新下载保存');
-      }
+      const savedName = Platform.OS === 'android' ? decodeURIComponent(result.uri.split('/').pop() || '') : '';
+      setDownloadPath(savedName ? `Download/EchoxDownload/Update/${savedName}` : `下载/Echox-${info.latest_name}.apk`);
       try {
         await installApk(result.uri);
       } catch {

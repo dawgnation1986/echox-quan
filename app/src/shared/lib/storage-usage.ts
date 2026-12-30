@@ -12,6 +12,7 @@ import { nativeClearStorageCache, nativeDeleteAppDataItem, nativeFs, nativeStora
  *   cache    应用缓存 + WebView 缓存 + code_cache（可一键清理，不动登录态 / 设置 / 插件本地记录）
  *   source   EchoxDownload/Source Code 下已下载的源码压缩包
  *   plugins  EchoxDownload/Plugins 下已安装的插件模块文件
+ *   update   EchoxDownload/Update 下的 APP 更新安装包（下载完成即可删）
  *   agent    EchoxDownload/Agent（工作区文件、技能、配置等）
  *   appData  应用文档目录（filesDir）+ 私有数据库 + 偏好设置；可在「应用数据」详情页细分查看 / 清理
  *   required APK 安装包 + WebView 的本地数据（localStorage / IndexedDB 等，非缓存部分）
@@ -42,6 +43,7 @@ export type StorageUsage = {
   cache: { bytes: number; appCache: number; webviewCache: number; codeCache: number };
   source: { bytes: number; count: number };
   plugins: { bytes: number; count: number };
+  update: { bytes: number; count: number };
   agent: { bytes: number; count: number; userBytes: number };
   appData: {
     bytes: number;
@@ -206,13 +208,14 @@ export async function loadStorageUsage(): Promise<StorageLoadResult> {
 
   const source = { bytes: Math.max(0, Number(echox.source?.bytes || 0)), count: Math.max(0, Number(echox.source?.count || 0)) };
   const plugins = { bytes: Math.max(0, Number(echox.plugins?.bytes || 0)), count: Math.max(0, Number(echox.plugins?.count || 0)) };
+  const update = { bytes: Math.max(0, Number(echox.update?.bytes || 0)), count: Math.max(0, Number(echox.update?.count || 0)) };
   const agent = {
     bytes: Math.max(0, Number(echox.agent?.bytes || 0)),
     count: Math.max(0, Number(echox.agent?.count || 0)),
     userBytes: Math.max(0, Number(echox.agentUser?.bytes || 0)),
   };
 
-  const appTotal = cacheBytes + source.bytes + plugins.bytes + agent.bytes + appDataBytes + requiredBytes;
+  const appTotal = cacheBytes + source.bytes + plugins.bytes + update.bytes + agent.bytes + appDataBytes + requiredBytes;
   const otherApps = Math.max(0, total - free - appTotal);
 
   return {
@@ -226,6 +229,7 @@ export async function loadStorageUsage(): Promise<StorageLoadResult> {
       cache: { bytes: cacheBytes, appCache, webviewCache, codeCache },
       source,
       plugins,
+      update,
       agent,
       appData: {
         bytes: appDataBytes,
@@ -297,6 +301,36 @@ export async function clearSourceArchives(): Promise<{ ok: boolean; removed: num
     if (nativeFs.deletePath('Source Code/' + item.name)) removed += 1;
   }
   return { ok: true, removed };
+}
+
+/** 删除 EchoxDownload/Update 下所有已下载的 APP 更新安装包，返回删除数量 */
+export async function clearUpdatePackages(): Promise<{ ok: boolean; removed: number; error?: string }> {
+  if (Platform.OS !== 'android') return { ok: false, removed: 0, error: '仅 Android APP 支持' };
+  if (!nativeFs.available) return { ok: false, removed: 0, error: '当前安装包不支持，请安装新版 Echox APP' };
+  const items = nativeFs.list('Update');
+  let removed = 0;
+  for (const item of items) {
+    if (nativeFs.deletePath('Update/' + item.name)) removed += 1;
+  }
+  return { ok: true, removed };
+}
+
+/** 清掉旧版本留在应用私有目录（filesDir）里的更新安装包：私有目录只允许放敏感数据 */
+export async function cleanupLegacyPrivateApks(): Promise<{ removed: number; freed: number }> {
+  if (Platform.OS !== 'android') return { removed: 0, freed: 0 };
+  const res = await loadStorageUsage();
+  if (!res.ok || !res.usage) return { removed: 0, freed: 0 };
+  const legacy = res.usage.appData.items.filter((item) => item.kind === 'apk' && !item.dir);
+  let removed = 0;
+  let freed = 0;
+  for (const item of legacy) {
+    const out = await deleteAppDataFile(item.name);
+    if (out.ok) {
+      removed += 1;
+      freed += out.freed;
+    }
+  }
+  return { removed, freed };
 }
 
 /** 删除 EchoxDownload/Plugins 下所有已下载的插件模块文件（插件记录由插件商店在文件缺失时自动视为未安装） */

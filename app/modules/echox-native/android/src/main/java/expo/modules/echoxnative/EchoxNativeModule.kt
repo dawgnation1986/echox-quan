@@ -806,6 +806,7 @@ class EchoxNativeModule : Module() {
         val dirs = listOf(
           "Source Code",
           "Plugins",
+          "Update",
           "Agent",
           "Agent/user",
           "Agent/user/default",
@@ -905,6 +906,14 @@ class EchoxNativeModule : Module() {
         promise.resolve(clearStorageCacheInternal())
       } catch (e: Exception) {
         promise.resolve(org.json.JSONObject().put("ok", false).put("error", e.message ?: "清理失败").toString())
+      }
+    }
+
+    Function("installApkFromPath") { path: String ->
+      try {
+        installApkFromPathInternal(path)
+      } catch (e: Exception) {
+        org.json.JSONObject().put("ok", false).put("error", e.message ?: "无法调起安装").toString()
       }
     }
 
@@ -1175,6 +1184,7 @@ class EchoxNativeModule : Module() {
       .put("total", dirBytes(root))
       .put("source", sourceInfo)
       .put("plugins", pluginsInfo)
+      .put("update", jsonDirInfo(File(root, "Update")))
       .put("agent", agentInfo)
       .put("agentUser", agentUserInfo)
 
@@ -1231,6 +1241,41 @@ class EchoxNativeModule : Module() {
       }
     }
     return org.json.JSONObject().put("ok", true).put("freed", freed).toString()
+  }
+
+  /** 调起系统安装器安装本地 APK（公共目录 EchoxDownload 或应用私有目录内的文件），通过自带 FileProvider 授权读权限 */
+  private fun installApkFromPathInternal(path: String): String {
+    val ctx = context
+    val clean = path.trim()
+    if (!clean.endsWith(".apk", ignoreCase = true)) {
+      return org.json.JSONObject().put("ok", false).put("error", "不是 APK 文件").toString()
+    }
+    val file = File(clean).canonicalFile
+    val allowedRoots = listOf(
+      File(Environment.getExternalStorageDirectory().absolutePath, "Download/EchoxDownload").canonicalFile,
+      ctx.filesDir.canonicalFile,
+      ctx.cacheDir.canonicalFile
+    )
+    val allowed = allowedRoots.any { root ->
+      try {
+        file.path.startsWith(root.path + File.separator)
+      } catch (_: Exception) {
+        false
+      }
+    }
+    if (!allowed) {
+      return org.json.JSONObject().put("ok", false).put("error", "安装包路径不在允许范围内").toString()
+    }
+    if (!file.isFile) {
+      return org.json.JSONObject().put("ok", false).put("error", "安装包不存在").toString()
+    }
+    val uri = androidx.core.content.FileProvider.getUriForFile(ctx, ctx.packageName + ".echox.fileprovider", file)
+    val intent = Intent(Intent.ACTION_VIEW).apply {
+      setDataAndType(uri, "application/vnd.android.package-archive")
+      addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_ACTIVITY_NEW_TASK)
+    }
+    ctx.startActivity(intent)
+    return org.json.JSONObject().put("ok", true).toString()
   }
 
   /** 本地支付环境体检（root / 越狱 / 模拟器 / Frida / Xposed / 调试器）：只做本地信号，异常一律 unknown，不当成 clean */

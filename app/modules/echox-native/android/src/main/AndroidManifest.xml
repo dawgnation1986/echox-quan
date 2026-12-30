@@ -6,4 +6,15 @@
   <queries>
     <package android:name="com.termux" />
   </queries>
+  <application>
+    <provider
+      android:name="androidx.core.content.FileProvider"
+      android:authorities="${applicationId}.echox.fileprovider"
+      android:exported="false"
+      android:grantUriPermissions="true">
+      <meta-data
+        android:name="android.support.FILE_PROVIDER_PATHS"
+        android:resource="@xml/echox_public_paths" />
+    </provider>
+  </application>
 </manifest>

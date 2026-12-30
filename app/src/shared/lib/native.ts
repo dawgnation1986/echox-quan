@@ -75,6 +75,7 @@ type EchoxNativeModule = {
   storageReport?(): Promise<string>;
   clearStorageCache?(): Promise<string>;
   deleteAppDataItem?(name: string): Promise<string>;
+  installApkFromPath?(path: string): string;
 };
 
 export type DeviceRiskStatus = 'clean' | 'compromised' | 'unknown';
@@ -200,6 +201,7 @@ export type NativeStorageReport = {
     total?: number;
     source?: NativeDirInfo;
     plugins?: NativeDirInfo;
+    update?: NativeDirInfo;
     agent?: NativeDirInfo;
     agentUser?: NativeDirInfo;
   };
@@ -228,6 +230,19 @@ export async function nativeDeleteAppDataItem(name: string): Promise<{ ok: boole
     return { ok: !!data.ok, freed: Number(data.freed || 0), removed: !!data.removed, error: data.error ? String(data.error) : undefined };
   } catch {
     return { ok: false, error: '删除失败' };
+  }
+}
+
+/** 调起系统安装器安装本地 APK（公共目录 EchoxDownload 或私有目录内的文件；原生自带 FileProvider 授权读权限） */
+export function nativeInstallApk(filePath: string): { ok: boolean; error?: string } {
+  if (Platform.OS !== 'android' || !nativeModule || typeof nativeModule.installApkFromPath !== 'function') {
+    return { ok: false, error: '当前安装包不支持从下载目录安装，请安装新版 Echox APP' };
+  }
+  try {
+    const data = parseNativeJson(nativeModule.installApkFromPath(String(filePath || '')));
+    return { ok: !!data.ok, error: data.error ? String(data.error) : undefined };
+  } catch {
+    return { ok: false, error: '无法调起系统安装器' };
   }
 }
 

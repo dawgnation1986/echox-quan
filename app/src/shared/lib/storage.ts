@@ -14,6 +14,7 @@ import {
  * 根目录固定 /storage/emulated/0/Download/EchoxDownload（公共目录，文件管理器可见）：
  *   - Source Code/  源码压缩包
  *   - Plugins/      插件商店下载的模块（<key>.html）
+ *   - Update/       APP 更新安装包（下载的 APK，安装后可删；私有目录只放敏感数据）
  *   - Agent/
  *       - tools/    工具清单
  *       - skills/   已安装的 Skills
@@ -25,6 +26,7 @@ import {
 export const ECHOX_DIR = 'EchoxDownload';
 export const SOURCE_DIR = 'Source Code';
 export const PLUGINS_DIR = 'Plugins';
+export const UPDATE_DIR = 'Update';
 export const AGENT_DIR = 'Agent';
 export const USER_DIR = 'user';
 export const TOOLS_DIR = 'tools';
@@ -208,11 +210,15 @@ function seedTools(agent: Directory) {
 /** 插件模块目录（绝对路径，给界面展示） */
 export const PLUGINS_PATH = `${PUBLIC_ROOT_PATH}/${PLUGINS_DIR}`;
 
+/** APP 更新安装包目录（绝对路径）：下载的 APK 直接落这里，不再放应用私有目录 */
+export const UPDATE_PATH = `${PUBLIC_ROOT_PATH}/${UPDATE_DIR}`;
+
 /** 确保公共目录结构齐全，返回各目录对象 */
 export function ensurePrivateLayout(): {
   root: Directory;
   source: Directory;
   plugins: Directory;
+  update: Directory;
   agent: Directory;
   user: Directory;
   skills: Directory;
@@ -237,6 +243,7 @@ export function ensurePrivateLayout(): {
   }
   const source = ensureChildDir(root, SOURCE_DIR) || new Directory(root, SOURCE_DIR);
   const plugins = ensureChildDir(root, PLUGINS_DIR) || new Directory(root, PLUGINS_DIR);
+  const update = ensureChildDir(root, UPDATE_DIR) || new Directory(root, UPDATE_DIR);
   const agent = ensureChildDir(root, AGENT_DIR) || new Directory(root, AGENT_DIR);
   const user = ensureChildDir(agent, USER_DIR) || new Directory(agent, USER_DIR);
   const skills = ensureChildDir(agent, SKILLS_DIR) || new Directory(agent, SKILLS_DIR);
@@ -257,10 +264,11 @@ export function ensurePrivateLayout(): {
         'user/     工作空间根，Agent 只能读写这里',
         '',
         '同级的 Source Code/ 是源码压缩包目录，Agent 只能通过转发工具读取。',
+        '同级的 Plugins/ 是插件模块目录，Update/ 是 APP 更新安装包目录（安装后可删）。',
       ].join('\n'),
     );
   }
-  return { root, source, plugins, agent, user, skills, tools, config };
+  return { root, source, plugins, update, agent, user, skills, tools, config };
 }
 
 /** 等待原生层把公共目录结构建齐，再返回（写技能/首次使用前调用，避免异步建目录竞态） */

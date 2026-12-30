@@ -999,3 +999,11 @@ git -c http.proxy=http://127.0.0.1:7897 -c http.sslBackend=openssl push origin H
 - 后端：`backend/server/api/auth.php` 新增 `api_verify_password()`（require_user + password_verify 登录密码，错密码延时 300ms；只校验不改数据），路由 `POST /me/verify-password`；已上传生产（server/index.php、server/api/auth.php、server/api/plugins.php）。
 - 页面：新 `StorageAppDataScreen`（路由 `StorageAppData`，主存储页「应用数据」卡片按钮改「管理」进入）：顶部合计 + 可清理/受保护 chips + 文档目录/数据库/偏好设置明细；「可清理的私有文件」逐项列出（图标 + 名称 + 文件数 + 说明 + 大小 + 删除按钮，删除有确认弹窗）；「登录与设置（受保护）」带锁只展示；底部固定「一键清理（X）」→ 确认弹窗列出将清理项 → 「验证登录密码」弹窗（secure 输入）→ 通过后逐项删除并刷新、提示释放大小。
 - 验证：`tsc --noEmit` 0 错；本地 `POST /me/verify-password`：无 token 401、正确密码 200、错密码 400「登录密码不正确」、空密码 400（临时账号已清）；生产同路由 401 生效；web 重建上传。原生明细与删除未真机验证（需新 APK 在 设置 → 存储空间 → 应用数据 查看）。
+
+### 更新安装包改下到公共目录 EchoxDownload/Update（2026-12-31 凌晨）
+- 用户发现「应用数据 2.1G」全是更新安装包：旧逻辑先下到应用私有 `files/echox-update-<code>.apk`，再通过 SAF 复制到系统 Download（>120MB 还不复制），私有目录放非敏感大文件且用户删不掉。要求：私有目录只放敏感数据，更新包直接下到公共下载目录，新建 `EchoxDownload/Update`。
+- 原生（`EchoxNativeModule.kt`）：`ensurePublicDirs` 增加 `"Update"`；`storageReport` 的 echox 增加 `update` 目录统计；新增 `Function("installApkFromPath")` + `installApkFromPathInternal`：校验 .apk、路径必须在 EchoxDownload 公共目录 / filesDir / cacheDir 内，用 `androidx.core.content.FileProvider`（authority `${applicationId}.echox.fileprovider`）生成 content:// 并带 FLAG_GRANT_READ_URI_PERMISSION 调起系统安装器。模块新增 `AndroidManifest.xml` 的 provider 与 `res/xml/echox_public_paths.xml`（external-path Download/EchoxDownload/ + files/cache）。
+- `storage.ts`：新增 `UPDATE_DIR='Update'` / `UPDATE_PATH`，`ensurePrivateLayout` 返回 update 并创建目录，README 说明补 Update。
+- `update.tsx`：删掉 SAF 选目录 + 复制（ensureDownloadDir / exportApkToDownloads / DOWNLOAD_DIR_KEY）；下载目标改为 `file:///storage/emulated/0/Download/EchoxDownload/Update/Echox-<versionName>.apk`（无公共目录权限时打开授权页并提示，不再下私有），下载前 `ensureStorageLayout()`；旧版私有目录断点记录自动清掉重下；`installApk` 优先走原生 `nativeInstallApk(path)`，非公共路径才回退 expo getContentUriAsync。下载完成文案显示 `Download/EchoxDownload/Update/Echox-x.y.z.apk`。
+- 存储页：`storage-usage.ts` 新增 `update` 分类与 `clearUpdatePackages()`、`cleanupLegacyPrivateApks()`；StorageScreen 新增「APP 更新安装包」卡片（数量 + 大小 + 清理确认）；`App.tsx` 启动 3.5s 后自动清掉旧版留在私有目录的 `*.apk`（不依赖自动清理开关）。ToolsScreen 文案补 Update。
+- 验证：`tsc --noEmit` 0 错；web 重建上传。原生下载到公共目录 + FileProvider 安装需真机实测（装新 APK 后点检查更新，确认包落在 EchoxDownload/Update 且能拉起安装器；如提示目录权限/安装被拦截再排查）。

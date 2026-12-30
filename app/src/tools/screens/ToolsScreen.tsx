@@ -506,7 +506,7 @@ export function ToolsScreen() {
             </>
           ) : (
             <Text style={[styles.desc, { color: t.muted }]}>
-              Web 版下载由浏览器直接接管，不管理本地目录。Android APP 统一存到公共目录 /storage/emulated/0/Download/EchoxDownload/Source Code，插件模块在同级的 Plugins，Agent 工作空间在 Agent 目录。
+              Web 版下载由浏览器直接接管，不管理本地目录。Android APP 统一存到公共目录 /storage/emulated/0/Download/EchoxDownload/Source Code，插件模块在同级的 Plugins，APP 更新包在 Update，Agent 工作空间在 Agent 目录。
             </Text>
           )}
         </View>

@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<paths>
+    <!-- 公共下载目录：/storage/emulated/0/Download/EchoxDownload/（Update 安装包等） -->
+    <external-path name="echox_external" path="Download/EchoxDownload/" />
+    <!-- 应用私有目录（兼容临时文件） -->
+    <files-path name="echox_files" path="." />
+    <cache-path name="echox_cache" path="." />
+</paths>
