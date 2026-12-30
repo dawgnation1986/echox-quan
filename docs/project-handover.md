@@ -873,3 +873,5 @@ git -c http.proxy=http://127.0.0.1:7897 -c http.sslBackend=openssl push origin H
   - 之前 `stack` 叠层测试继续通过；`npx tsc --noEmit` 0 错。
 - 生产：上传 auth.php / index.php / api/plugins.php / upgrade SQL / schema.sql / schema_manifest / FeatureController，并在生产库执行升级（PLUGINS=4，pay_password 列存在）；生产 `/api/plugins` 返回 4 个插件、`/auth/captcha/verify` 返回验证码错误、`/me/pay-password/verify` 未登录 401；最新 web.html（11,552,484）与 gz 已分片上传。
 - 待验证（需 APK）：Kotlin securityScan 在真机的检测结果、内置收银台 WebView 与拉起微信/支付宝、插件 WebView 运行与热重载、红包标红与礼物键盘跟随。
+
+- **CI**：run 78（`5050e64`）成功出包 **v1.1.78**，含原生 securityScan、内置收银台 WebView、插件商店、支付预检、红包/键盘/我的页修复（真机项待安装后验收）。
