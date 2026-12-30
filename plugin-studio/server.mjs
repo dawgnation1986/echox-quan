@@ -291,7 +291,7 @@ async function handleApi(req, res, url) {
     let outHtml = result.html;
     let outSize = result.size;
     if (encrypted) {
-      const enc = encryptPluginHtml(result.html, { title: meta.name });
+      const enc = encryptPluginHtml(result.html, { title: meta.name, keyId: key });
       outHtml = enc.html;
       outSize = enc.size;
     }

@@ -22,7 +22,7 @@ node plugin-studio/server.mjs --port 5200
 | --- | --- |
 | 新建 / 切换 / 删除项目 | 侧边栏 + 「新建项目」「插件信息」 |
 | 编译 + 预览 | 输入时自动；`POST /api/compile` |
-| 导出 HTML（普通 / 加密） | 「导出 HTML」弹窗选普通或加密 → `POST /api/project/export`（`encrypted: true` 产出 `<key>.enc.html`：AES-256-GCM，仅 Echox APP 宿主内可解密运行） |
+| 导出 HTML（普通 / 加密） | 「导出 HTML」弹窗选普通或加密 → `POST /api/project/export`（`encrypted: true` 产出 `<key>.enc.html`：AES-256-GCM，密钥由 APP 原生 Kotlin 层用内置材料按插件 key 派生（HMAC + PBKDF2，AAD 绑定 keyId）；导出文件里只有密文 + 静态锁页，没有口令 / 密钥 / 解密代码，浏览器打开只会看到锁页，APP 原生解密后才把明文 HTML 交给 WebView） |
 | 内置库（Three.js） | 插件信息勾选「内置 Three.js」→ `plugin.json` 的 `libs: ["three"]`，编译时内联 `plugin-sdk/vendor/three.min.js`（608KB） |
 | 发布到本地插件商店 | 「发布到插件商店」→ `POST /api/project/publish` → `publish.php` 写 plugins 表并上架 |
 | 外部修改自动同步 | 每 2.5s 轮询，MCP 改了源码/元数据后工坊自动刷新（当前无未保存修改时） |

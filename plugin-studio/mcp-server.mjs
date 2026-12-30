@@ -404,7 +404,7 @@ async function callTool(name, args) {
       const result = compileTsx(source, { title: meta.name, filename: 'main.tsx', libs: meta.libs || [] });
       if (!result.ok) return { ok: false, message: '编译未通过，先把 errors 里的问题改掉', errors: result.errors };
       const encrypted = !!a.encrypted;
-      const outHtml = encrypted ? encryptPluginHtml(result.html, { title: meta.name }).html : result.html;
+      const outHtml = encrypted ? encryptPluginHtml(result.html, { title: meta.name, keyId: key }).html : result.html;
       fs.mkdirSync(DIST_DIR, { recursive: true });
       const file = writeDist(key, outHtml, encrypted);
       return {

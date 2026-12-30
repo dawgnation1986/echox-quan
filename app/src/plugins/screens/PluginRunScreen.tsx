@@ -10,6 +10,7 @@ import { InAppWebView, InAppWebViewHandle } from '../../shared/components/InAppW
 import { Backdrop, Loader, Press, TopBar, useToast } from '../../shared/components/ui';
 import { useAuth } from '../../shared/lib/auth';
 import { RootStackParamList } from '../../shared/navigation';
+import { decryptPluginHtmlIfEncrypted } from '../../shared/lib/native';
 import { colors } from '../../shared/theme/theme';
 import { useTheme } from '../../shared/theme/theme-mode';
 import { getInstalledPlugin, InstalledPlugin, touchPlugin } from '../store';
@@ -54,6 +55,8 @@ export function PluginRunScreen() {
   const toast = useToast();
   const key = route.params?.key || '';
   const [plugin, setPlugin] = useState<InstalledPlugin | null>(null);
+  const [viewHtml, setViewHtml] = useState('');
+  const [decryptError, setDecryptError] = useState('');
   const [ready, setReady] = useState(false);
   const [reloadKey, setReloadKey] = useState(0);
   const [titleOverride, setTitleOverride] = useState('');
@@ -67,6 +70,16 @@ export function PluginRunScreen() {
         .then((item) => {
           if (!alive) return;
           setPlugin(item);
+          // 加密导出的模块由原生层解密后再交给 WebView（JS 里没有密钥）
+          const rawHtml = item && item.enabled ? item.html || '' : '';
+          if (rawHtml) {
+            const decoded = decryptPluginHtmlIfEncrypted(rawHtml);
+            setViewHtml(decoded.ok ? decoded.html : '');
+            setDecryptError(decoded.ok ? '' : decoded.error || '解密失败，请重新导出后再安装');
+          } else {
+            setViewHtml('');
+            setDecryptError('');
+          }
           setTitleOverride('');
           if (item && item.enabled && !touchedRef.current) {
             touchedRef.current = true;
@@ -175,7 +188,7 @@ export function PluginRunScreen() {
     JSON.stringify('light') +
     ';}catch(e){}})();true;';
 
-  const canRun = Platform.OS !== 'web' && !!plugin && plugin.enabled && !!plugin.html;
+  const canRun = Platform.OS !== 'web' && !!plugin && plugin.enabled && !!viewHtml;
   const title = titleOverride || plugin?.name || '插件';
 
   return (
@@ -204,7 +217,7 @@ export function PluginRunScreen() {
           <InAppWebView
             ref={webRef}
             key={reloadKey}
-            html={plugin!.html}
+            html={viewHtml}
             injectedJavaScriptBeforeContentLoaded={injected}
             onMessage={onMessage}
           />
@@ -219,7 +232,7 @@ export function PluginRunScreen() {
                 ? '插件未安装或已被删除'
                 : !plugin.enabled
                   ? '插件已停用，请先到插件详情页启用'
-                  : '模块文件不存在或为空，请到插件详情重新下载'}
+                  : decryptError || '模块文件不存在或为空，请到插件详情重新下载'}
           </Text>
         </View>
       )}

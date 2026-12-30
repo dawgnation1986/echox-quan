@@ -321,22 +321,25 @@ php plugin-studio/publish.php <key>
 
 ---
 
-## 12. 加密导出（防拷贝 / 绑定 Echox 宿主）
+## 12. 加密导出（APP 原生解密，导出文件里没有密钥）
 
 模块工坊点「导出 HTML」会给出两种选择：
 
 | 导出方式 | 文件 | 说明 |
 | --- | --- | --- |
 | 普通导出 | `plugin-studio/dist/<key>.html` | 明文单文件 HTML，任何浏览器 / WebView 都能打开，适合本地调试或直接上传后台 |
-| 加密导出 | `plugin-studio/dist/<key>.enc.html` | 模块内容（运行时 + 你的 JS + 内联库）整体用 AES-256-GCM 加密，外壳只有解密器 |
+| 加密导出 | `plugin-studio/dist/<key>.enc.html` | 模块内容（运行时 + 你的 JS + 内联库）用 AES-256-GCM 加密；导出文件 = 静态锁页 + 一段密文 payload，**没有口令、没有密钥、没有解密代码** |
 
-加密导出的行为：
+加密怎么做、怎么解开：
 
-- 在普通浏览器、其他 App、或未授权的 WebView 里打开：只显示「此模块为加密导出，仅限在 Echox APP 内运行」，**看不到源码、也不执行**。
-- 在 Echox APP 的插件 WebView 里打开：宿主会注入 `window.__ECHOX_HOST__ = 1`，外壳用 WebCrypto（PBKDF2-SHA256 派生密钥 + AES-GCM）在本地解密，还原成正常模块直接运行，行为与普通版一致。
-- 每次导出随机生成口令，密文和口令都做混淆拆分；防的是直接拷贝文件、改源码、拿去别的平台用，属于「封装 + 宿主绑定」，不是不可破解的 DRM。
-- 加密版体积会变大约 1/3（明文 base64 编码），3D 模块加密后约 890KB，仍在 1MB 内。
-- 加密导出也可以走 MCP：`plugin_export({ key, encrypted: true })`；发布到插件商店仍走明文（云端下发时由商店内容本身管理），需要外发文件时再加密导出。
+- 密钥不写进 HTML，也不在 WebView 里算：`hostKey = HMAC-SHA256(APP 原生内置材料, "echox-plugin:" + 插件key)`，再 `PBKDF2-HMAC-SHA256(hostKey, 随机盐, 20000 次)` 派生 AES-256 密钥；AES-GCM 的 AAD 绑定 `echox-enc:<插件key>`。
+- 每次导出都重新随机生成盐、IV；密文只能被对应插件 key + APP 原生材料解开，搬到别的插件 key 下或改一个字节都会校验失败。
+- 在普通浏览器、其他 App、文件管理器里打开：只显示静态锁页「此模块为加密导出，仅限在 Echox APP 内运行」，看不到源码、也不执行；因为文件里根本没有解密逻辑，把文件发给别人或别的 AI 也解不开。
+- 在 Echox APP（新版）里打开：插件运行时（`PluginRunScreen`）先调用原生方法 `EchoxNativeModule.decryptPluginHtml(html)`，Kotlin 原生层完成解析 → 派生密钥 → AES-GCM 解密，返回明文 HTML 后才交给 WebView 渲染；WebView / JS 全程拿不到密钥。
+- 旧版 APP 或未包含原生解密能力的包会提示「这是加密导出的模块，需要安装新版 Echox APP 才能运行」。
+- 加密版体积会变大约 1/3（密文 base64），3D 模块加密后约 890KB，仍在 1MB 内。
+- 加密导出也可以走 MCP：`plugin_export({ key, encrypted: true })`；发布到插件商店仍走明文（云端下发的模块由商店自身管理），需要外发文件时再加密导出。
+- 边界说明：这解决的是「导出文件外泄 / 被别的 AI 或工具直接读源码」；客户端解密的天然极限是拿到 APK 并逆向原生层的人仍可能还原，不是绝对 DRM。账号态与授权仍以 APP 原生为准（`echox.authorize` 在原生弹窗确认），敏感密钥永远不要写进模块。
 
 ---
 

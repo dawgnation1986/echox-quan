@@ -69,6 +69,7 @@ type EchoxNativeModule = {
   showCallOverlay(name: string, video: boolean, elapsedSec: number): boolean;
   hideCallOverlay(): void;
   securityScan?(): string;
+  decryptPluginHtml?(html: string): string;
 };
 
 export type DeviceRiskStatus = 'clean' | 'compromised' | 'unknown';
@@ -92,6 +93,27 @@ export function scanDeviceSecurity(): DeviceRiskReport {
     return { status, signals };
   } catch {
     return { status: 'unknown', signals: ['scan_failed'] };
+  }
+}
+
+export type DecryptPluginResult = { ok: boolean; html: string; error?: string };
+
+/**
+ * 加密导出的插件 HTML 交给 APP 原生层解密（密钥只在原生 Kotlin 里，WebView / JS 拿不到）；
+ * 未加密的 HTML 原样返回；Web / 旧包返回报错。
+ */
+export function decryptPluginHtmlIfEncrypted(html: string): DecryptPluginResult {
+  const raw = String(html || '');
+  if (raw.indexOf('echox-enc-payload') < 0) return { ok: true, html: raw };
+  if (Platform.OS !== 'android' || !nativeModule || typeof nativeModule.decryptPluginHtml !== 'function') {
+    return { ok: false, html: '', error: '这是加密导出的模块，需要安装新版 Echox APP 才能运行' };
+  }
+  try {
+    const data = JSON.parse(String(nativeModule.decryptPluginHtml(raw) || '{}'));
+    if (data && data.ok && typeof data.html === 'string') return { ok: true, html: data.html };
+    return { ok: false, html: '', error: (data && data.error) || '解密失败，请重新导出后再安装' };
+  } catch {
+    return { ok: false, html: '', error: '解密失败，请重新导出后再安装' };
   }
 }
 

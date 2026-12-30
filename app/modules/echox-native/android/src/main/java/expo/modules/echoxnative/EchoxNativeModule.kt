@@ -839,10 +839,103 @@ class EchoxNativeModule : Module() {
       }
     }
 
+    Function("decryptPluginHtml") { html: String ->
+      try {
+        decryptPluginHtmlInternal(html)
+      } catch (e: Exception) {
+        org.json.JSONObject().put("ok", false).put("error", "解密失败：" + (e.message ?: "数据损坏")).toString()
+      }
+    }
+
     OnDestroy {
       closeLocalShell()
       disconnectInternal()
     }
+  }
+
+  /**
+   * 加密导出模块的宿主密钥：HMAC-SHA256(内置材料, "echox-plugin:" + keyId) 的 64 位 hex。
+   * 与 plugin-studio/encrypt.mjs 的 pluginHostKey 对应；只在原生层使用，不注入给 WebView。
+   * 单独拿到加密 HTML 没有这段材料解不开。
+   */
+  private fun pluginHostKeyInternal(keyId: String): String {
+    val codes = intArrayOf(102, 100, 116, 107, 102, 106, 76, 53, 74, 71, 114, 89, 103, 66, 106, 89, 116, 69, 106, 75, 82, 102, 84, 66, 66, 74, 107, 99, 85, 104, 70, 115, 66, 52, 122, 74, 66, 65, 114, 65)
+    val sb = StringBuilder()
+    for (c in codes) sb.append(c.toChar())
+    val mac = javax.crypto.Mac.getInstance("HmacSHA256")
+    mac.init(javax.crypto.spec.SecretKeySpec(sb.toString().toByteArray(Charsets.UTF_8), "HmacSHA256"))
+    val out = mac.doFinal(("echox-plugin:" + keyId.trim().lowercase()).toByteArray(Charsets.UTF_8))
+    val hex = StringBuilder()
+    for (b in out) {
+      val v = b.toInt() and 0xff
+      hex.append("0123456789abcdef"[v ushr 4]).append("0123456789abcdef"[v and 0x0f])
+    }
+    return hex.toString()
+  }
+
+  /**
+   * 加密导出模块的原生解密（密钥、盐、IV 全在本地算，导出的 HTML 里只有密文）：
+   * - 不含 echox-enc-payload 的 HTML 原样返回
+   * - 含 payload：读 v/k/iter/salt/iv/data → 宿主密钥 → PBKDF2-HMAC-SHA256 → AES-256-GCM 解密
+   * 返回 JSON 字符串：{"ok":true,"html":"..."} 或 {"ok":false,"error":"..."}
+   */
+  private fun decryptPluginHtmlInternal(html: String): String {
+    if (!html.contains("echox-enc-payload")) {
+      return org.json.JSONObject().put("ok", true).put("html", html).toString()
+    }
+    val m = Regex("<script[^>]*id=\"echox-enc-payload\"[^>]*>([\\s\\S]*?)</script>", RegexOption.IGNORE_CASE).find(html)
+      ?: return org.json.JSONObject().put("ok", false).put("error", "加密数据缺失，请重新导出").toString()
+    val payload = org.json.JSONObject(m.groupValues[1].trim())
+    val version = payload.optInt("v", 0)
+    if (version != 2) {
+      return org.json.JSONObject().put("ok", false).put("error", "不支持的加密版本，请重新导出").toString()
+    }
+    val keyId = payload.optString("k", "").trim().lowercase()
+    if (keyId.isEmpty()) {
+      return org.json.JSONObject().put("ok", false).put("error", "缺少插件标识").toString()
+    }
+    val salt = android.util.Base64.decode(payload.getString("salt"), android.util.Base64.DEFAULT)
+    val iv = android.util.Base64.decode(payload.getString("iv"), android.util.Base64.DEFAULT)
+    val data = android.util.Base64.decode(payload.getString("data"), android.util.Base64.DEFAULT)
+    val iter = payload.optInt("iter", 20000)
+    val hostKey = pluginHostKeyInternal(keyId)
+    val keyBytes = pbkdf2Sha256(hostKey.toByteArray(Charsets.UTF_8), salt, iter, 32)
+    val cipher = javax.crypto.Cipher.getInstance("AES/GCM/NoPadding")
+    cipher.init(
+      javax.crypto.Cipher.DECRYPT_MODE,
+      javax.crypto.spec.SecretKeySpec(keyBytes, "AES"),
+      javax.crypto.spec.GCMParameterSpec(128, iv)
+    )
+    cipher.updateAAD(("echox-enc:" + keyId).toByteArray(Charsets.UTF_8))
+    val plain = cipher.doFinal(data)
+    return org.json.JSONObject().put("ok", true).put("html", String(plain, Charsets.UTF_8)).toString()
+  }
+
+  /** PBKDF2-HMAC-SHA256（手写实现，避免依赖不同 Android 版本 / ROM 的 SecretKeyFactory 差异） */
+  private fun pbkdf2Sha256(password: ByteArray, salt: ByteArray, iterations: Int, dkLen: Int): ByteArray {
+    val mac = javax.crypto.Mac.getInstance("HmacSHA256")
+    val spec = javax.crypto.spec.SecretKeySpec(password, "HmacSHA256")
+    val hLen = 32
+    val blocks = (dkLen + hLen - 1) / hLen
+    val out = ByteArray(blocks * hLen)
+    for (b in 1..blocks) {
+      val block = ByteArray(salt.size + 4)
+      System.arraycopy(salt, 0, block, 0, salt.size)
+      block[salt.size] = (b ushr 24).toByte()
+      block[salt.size + 1] = (b ushr 16).toByte()
+      block[salt.size + 2] = (b ushr 8).toByte()
+      block[salt.size + 3] = b.toByte()
+      mac.init(spec)
+      var u = mac.doFinal(block)
+      val t = u.copyOf()
+      for (i in 1 until iterations) {
+        mac.init(spec)
+        u = mac.doFinal(u)
+        for (j in t.indices) t[j] = (t[j].toInt() xor u[j].toInt()).toByte()
+      }
+      System.arraycopy(t, 0, out, (b - 1) * hLen, hLen)
+    }
+    return out.copyOf(dkLen)
   }
 
   /** 本地支付环境体检（root / 越狱 / 模拟器 / Frida / Xposed / 调试器）：只做本地信号，异常一律 unknown，不当成 clean */

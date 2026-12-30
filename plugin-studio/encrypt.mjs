@@ -1,123 +1,122 @@
 /**
- * 加密导出：把编译好的插件 HTML 用 AES-256-GCM 加密，包一层只含解密器的壳 HTML。
+ * 加密导出（v2）：APP 原生侧解密版。
  *
- * - 内容（runtime + 模块 JS + 内联库）全部是密文，普通浏览器 / 其他 App 打开只能看到锁提示
- * - 壳里的 loader 会检查 Echox 宿主标记（window.__ECHOX_HOST__ + window.ReactNativeWebView），
- *   仅 Echox APP 的插件 WebView 内才解密并 document.write 还原运行
- * - 解密用 WebCrypto（PBKDF2-SHA256 派生密钥 → AES-GCM），密钥随机生成、按导出混淆内嵌
- * 注意：这是防直接拷贝/改源码的「封装 + 宿主绑定」，不是不可破解的 DRM；核心密钥校验依赖宿主环境。
+ * 导出文件 = 一个静态锁定页 + 一段密文数据（<script id="echox-enc-payload" type="application/json">）。
+ * 文件里只有盐 / IV / 密文，**没有任何口令、密钥或解密代码**：
+ *   - 密钥 = PBKDF2-HMAC-SHA256(utf8(hostKey), salt, 20000, 32)
+ *   - hostKey = HMAC-SHA256(内置材料, 'echox-plugin:' + keyId)（64 位 hex）——材料只存在 APP 的 Kotlin 原生模块里
+ *              （app/modules/echox-native/.../EchoxNativeModule.kt 的 pluginHostKeyInternal）
+ *   - AES-256-GCM，AAD = 'echox-enc:' + keyId（密文绑定插件 key，搬运到别的插件下解不开）
+ * 在普通浏览器 / 其他 App 打开只能看到静态锁页；只有 APP 的 WebView 打开时，
+ * 由原生层 decryptPluginHtml() 解密并把明文 HTML 交给 WebView 运行。
+ *
+ * 边界：这是面向「导出文件外泄」的保护（文件本身不含可用密钥，必须拿到 APP 原生材料才能解）；
+ * 客户端解密的天然极限是：拿到 APK 并逆向原生层的人仍可能还原，不是绝对 DRM。
  */
 import crypto from 'node:crypto';
 
-const ITERATIONS = 12000;
+export const ENC_VERSION = 2;
+export const ENC_ITERATIONS = 20000;
+export const ENC_PAYLOAD_ID = 'echox-enc-payload';
 
-function cleanTitle(t) {
-  return String(t || 'Echox 加密模块').replace(/[<>&"']/g, '');
+/**
+ * 宿主密钥材料（与 EchoxNativeModule.kt 的 pluginHostKeyInternal 保持一致，两边各存一份字符码）。
+ * 只用于导出时计算密文密钥；不写进导出的 HTML。
+ */
+const HOST_SECRET_CODES = [102, 100, 116, 107, 102, 106, 76, 53, 74, 71, 114, 89, 103, 66, 106, 89, 116, 69, 106, 75, 82, 102, 84, 66, 66, 74, 107, 99, 85, 104, 70, 115, 66, 52, 122, 74, 66, 65, 114, 65];
+
+function hostSecret() {
+  return String.fromCharCode.apply(null, HOST_SECRET_CODES);
 }
 
-function codes(arr) {
-  return '[' + arr.join(',') + ']';
+export function cleanKeyId(keyId) {
+  return String(keyId || '').trim().toLowerCase();
+}
+
+/** 宿主密钥（64 位小写 hex）：HMAC-SHA256(secret, 'echox-plugin:' + keyId) */
+export function pluginHostKey(keyId) {
+  return crypto.createHmac('sha256', Buffer.from(hostSecret(), 'utf8')).update('echox-plugin:' + cleanKeyId(keyId)).digest('hex');
+}
+
+export function cleanTitle(t) {
+  return String(t || 'Echox 加密模块').replace(/[<>&"']/g, '');
 }
 
 export function encryptPluginHtml(html, opts = {}) {
   const title = cleanTitle(opts.title);
-  // 每份导出随机生成 20 位字母数字口令，PBKDF2 后作 AES-256 密钥
-  const alphabet = 'ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnpqrstuvwxyz23456789';
-  const bytes = crypto.randomBytes(24);
-  let password = '';
-  for (let i = 0; i < 20; i++) password += alphabet[bytes[i] % alphabet.length];
+  const keyId = cleanKeyId(opts.keyId);
+  if (!keyId) throw new Error('加密导出缺少插件 keyId');
 
+  const hostKey = pluginHostKey(keyId);
   const salt = crypto.randomBytes(16);
   const iv = crypto.randomBytes(12);
-  const key = crypto.pbkdf2Sync(password, salt, ITERATIONS, 32, 'sha256');
+  const key = crypto.pbkdf2Sync(Buffer.from(hostKey, 'utf8'), salt, ENC_ITERATIONS, 32, 'sha256');
   const cipher = crypto.createCipheriv('aes-256-gcm', key, iv);
+  cipher.setAAD(Buffer.from('echox-enc:' + keyId, 'utf8'));
   const encrypted = Buffer.concat([cipher.update(html, 'utf8'), cipher.final()]);
   const tag = cipher.getAuthTag();
-  // WebCrypto AES-GCM 期望 ciphertext || tag 拼在一起
-  const payloadB64 = Buffer.concat([encrypted, tag]).toString('base64');
-
-  const codesAll = password.split('').map((c) => c.charCodeAt(0));
-  const half = Math.ceil(codesAll.length / 2);
-  const a = codesAll.slice(0, half);
-  const b = codesAll.slice(half);
-  // 两半再各自错位存（i + 偏移取模），避免一眼读出明文口令
-  const mix = (arr, shift) => arr.map((v, i) => (v + shift + i) & 0xff);
-  const unmixJs = (name, arr, shift) =>
-    `function ${name}(){var r=[];var a=${codes(arr)};for(var i=0;i<a.length;i++)r.push(String.fromCharCode((a[i]-${shift}-i)&255));return r.join('');}`;
+  const payload = {
+    v: ENC_VERSION,
+    k: keyId,
+    iter: ENC_ITERATIONS,
+    salt: salt.toString('base64'),
+    iv: iv.toString('base64'),
+    // 原生 GCM 直接收 ciphertext || tag
+    data: Buffer.concat([encrypted, tag]).toString('base64'),
+  };
+  const payloadJson = JSON.stringify(payload).replace(/</g, '\\u003c');
 
   const shell = `<!doctype html>
-<html lang="zh-CN">
+<html lang="zh-CN" data-echox-enc="${ENC_VERSION}">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no">
 <meta name="color-scheme" content="light">
 <title>${title}</title>
 <style>
-html,body{margin:0;padding:0;height:100%;background:#0b1020;}
-body{font-family:-apple-system,BlinkMacSystemFont,'PingFang SC','Microsoft YaHei',sans-serif;color:#e5e7eb;}
-.lock{position:fixed;inset:0;display:flex;align-items:center;justify-content:center;padding:24px;text-align:center;font-size:14px;line-height:1.8;color:#9ca3af;}
-.lock b{display:block;font-size:30px;margin-bottom:10px;}
-.lock code{color:#c4b5fd;}
+html,body{margin:0;padding:0;height:100%;background:#f5f6f8;}
+body{font-family:-apple-system,BlinkMacSystemFont,'PingFang SC','Microsoft YaHei',sans-serif;color:#111827;}
+.lock{position:fixed;inset:0;display:flex;align-items:center;justify-content:center;padding:24px;text-align:center;}
+.lock-box{max-width:320px;}
+.lock-icon{width:52px;height:52px;border-radius:16px;margin:0 auto 14px;background:#eef2ff;color:#4f46e5;font-size:26px;line-height:52px;font-weight:800;}
+.lock-title{font-size:16px;font-weight:800;letter-spacing:-.2px;}
+.lock-desc{margin-top:8px;font-size:12.5px;line-height:1.75;color:#6b7280;}
+.lock-desc code{font-size:12px;color:#4f46e5;background:#eef2ff;padding:1px 6px;border-radius:6px;}
 </style>
 </head>
 <body>
-<div id="lock" class="lock"><div><b>🔒</b>正在校验运行环境并解密…</div></div>
-<script>
-(function(){
-  var lock = document.getElementById('lock');
-  function fail(msg){
-    if (!lock) return;
-    lock.innerHTML = '<div><b>🔒</b>' + msg + '</div>';
-  }
-  var inApp = !!(window.ReactNativeWebView && typeof window.ReactNativeWebView.postMessage === 'function' && window.__ECHOX_HOST__ === 1);
-  if (!inApp) {
-    fail('此模块为加密导出，仅限在 Echox APP 内运行<br><code>在 APP 插件商店下载或从 APP 内打开</code>');
-    return;
-  }
-  if (!window.crypto || !window.crypto.subtle) {
-    fail('当前运行环境不支持解密（WebCrypto 不可用），请更新 Echox APP 后再试');
-    return;
-  }
-  var DATA = '${payloadB64}';
-  var SALT = '${salt.toString('base64')}';
-  var IV = '${iv.toString('base64')}';
-  var ITER = ${ITERATIONS};
-  ${unmixJs('partA', mix(a, 7), 7)}
-  ${unmixJs('partB', mix(b, 3), 3)}
-  function toBytes(b64){
-    var bin = atob(b64);
-    var out = new Uint8Array(bin.length);
-    for (var i = 0; i < bin.length; i++) out[i] = bin.charCodeAt(i);
-    return out;
-  }
-  var password = partA() + partB();
-  var encoder = new TextEncoder();
-  crypto.subtle.importKey('raw', encoder.encode(password), 'PBKDF2', false, ['deriveKey'])
-    .then(function(base){
-      return crypto.subtle.deriveKey(
-        { name: 'PBKDF2', salt: toBytes(SALT), iterations: ITER, hash: 'SHA-256' },
-        base,
-        { name: 'AES-GCM', length: 256 },
-        false,
-        ['decrypt']
-      );
-    })
-    .then(function(key){
-      return crypto.subtle.decrypt({ name: 'AES-GCM', iv: toBytes(IV), tagLength: 128 }, key, toBytes(DATA));
-    })
-    .then(function(buf){
-      var html = new TextDecoder('utf-8').decode(buf);
-      document.open();
-      document.write(html);
-      document.close();
-    })
-    .catch(function(){
-      fail('解密失败：文件可能被修改或损坏，请重新从 APP 内获取');
-    });
-})();
-</script>
+<div class="lock"><div class="lock-box">
+  <div class="lock-icon">🔒</div>
+  <div class="lock-title">此模块为加密导出，仅限在 Echox APP 内运行</div>
+  <div class="lock-desc">模块内容已加密，密钥由 Echox APP 原生层持有。<br>请在 APP 插件商店安装，或把文件导入 APP 后打开。</div>
+</div></div>
+<script id="${ENC_PAYLOAD_ID}" type="application/json">${payloadJson}</script>
 </body>
 </html>
 `;
-  return { html: shell, encrypted: true, size: Buffer.byteLength(shell, 'utf8'), title };
+  return { html: shell, encrypted: true, version: ENC_VERSION, size: Buffer.byteLength(shell, 'utf8'), title, keyId };
+}
+
+/**
+ * 参考解密实现（Node，和 Kotlin 原生版算法一致）：给测试 / 排查用。
+ * 浏览器里不跑；导出文件本身不包含它。
+ */
+export function decryptEncryptedHtml(html) {
+  const m = /<script[^>]*id="echox-enc-payload"[^>]*>([\s\S]*?)<\/script>/i.exec(String(html || ''));
+  if (!m) throw new Error('不是加密导出文件（缺少 payload）');
+  const payload = JSON.parse(m[1].trim());
+  if (payload.v !== ENC_VERSION) throw new Error('不支持的加密版本：' + payload.v);
+  const keyId = cleanKeyId(payload.k);
+  const hostKey = pluginHostKey(keyId);
+  const salt = Buffer.from(payload.salt, 'base64');
+  const iv = Buffer.from(payload.iv, 'base64');
+  const data = Buffer.from(payload.data, 'base64');
+  if (data.length <= 16) throw new Error('密文长度异常');
+  const ciphertext = data.subarray(0, data.length - 16);
+  const tag = data.subarray(data.length - 16);
+  const key = crypto.pbkdf2Sync(Buffer.from(hostKey, 'utf8'), salt, payload.iter || ENC_ITERATIONS, 32, 'sha256');
+  const decipher = crypto.createDecipheriv('aes-256-gcm', key, iv);
+  decipher.setAAD(Buffer.from('echox-enc:' + keyId, 'utf8'));
+  decipher.setAuthTag(tag);
+  return Buffer.concat([decipher.update(ciphertext), decipher.final()]).toString('utf8');
 }
