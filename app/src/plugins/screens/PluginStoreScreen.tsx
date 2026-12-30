@@ -101,7 +101,7 @@ export function PluginStoreScreen() {
         <View style={[styles.notice, { backgroundColor: t.accentSoft }]}>
           <Ionicons name="flask-outline" size={14} color={t.accent} />
           <Text style={[styles.noticeText, { color: t.accent }]}>
-            插件是云端下发的独立模块，下载后存在本机；启用 / 禁用 / 删除立即生效，打开即用不提示重启。
+            插件是云端下发的独立模块，下载后保存在公共目录 EchoxDownload/Plugins；启用 / 禁用 / 删除立即生效，打开即用不提示重启。
           </Text>
         </View>
 

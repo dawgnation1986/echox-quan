@@ -805,6 +805,7 @@ class EchoxNativeModule : Module() {
         val root = File(base, "Download/EchoxDownload")
         val dirs = listOf(
           "Source Code",
+          "Plugins",
           "Agent",
           "Agent/user",
           "Agent/user/default",

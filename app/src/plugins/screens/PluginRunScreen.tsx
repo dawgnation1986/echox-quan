@@ -146,7 +146,7 @@ export function PluginRunScreen() {
                 ? '插件未安装或已被删除'
                 : !plugin.enabled
                   ? '插件已停用，请先到插件详情页启用'
-                  : '插件包内容为空，请重新下载'}
+                  : '模块文件不存在或为空，请到插件详情重新下载'}
           </Text>
         </View>
       )}

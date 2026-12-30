@@ -13,6 +13,7 @@ import {
  * EchoxDownload 存储层（Android 公共目录）：
  * 根目录固定 /storage/emulated/0/Download/EchoxDownload（公共目录，文件管理器可见）：
  *   - Source Code/  源码压缩包
+ *   - Plugins/      插件商店下载的模块（<key>.html）
  *   - Agent/
  *       - tools/    工具清单
  *       - skills/   已安装的 Skills
@@ -23,6 +24,7 @@ import {
 
 export const ECHOX_DIR = 'EchoxDownload';
 export const SOURCE_DIR = 'Source Code';
+export const PLUGINS_DIR = 'Plugins';
 export const AGENT_DIR = 'Agent';
 export const USER_DIR = 'user';
 export const TOOLS_DIR = 'tools';
@@ -203,10 +205,14 @@ function seedTools(agent: Directory) {
   );
 }
 
+/** 插件模块目录（绝对路径，给界面展示） */
+export const PLUGINS_PATH = `${PUBLIC_ROOT_PATH}/${PLUGINS_DIR}`;
+
 /** 确保公共目录结构齐全，返回各目录对象 */
 export function ensurePrivateLayout(): {
   root: Directory;
   source: Directory;
+  plugins: Directory;
   agent: Directory;
   user: Directory;
   skills: Directory;
@@ -230,6 +236,7 @@ export function ensurePrivateLayout(): {
     // 没授权时创建会失败，后续由调用方提示授权
   }
   const source = ensureChildDir(root, SOURCE_DIR) || new Directory(root, SOURCE_DIR);
+  const plugins = ensureChildDir(root, PLUGINS_DIR) || new Directory(root, PLUGINS_DIR);
   const agent = ensureChildDir(root, AGENT_DIR) || new Directory(root, AGENT_DIR);
   const user = ensureChildDir(agent, USER_DIR) || new Directory(agent, USER_DIR);
   const skills = ensureChildDir(agent, SKILLS_DIR) || new Directory(agent, SKILLS_DIR);
@@ -253,7 +260,7 @@ export function ensurePrivateLayout(): {
       ].join('\n'),
     );
   }
-  return { root, source, agent, user, skills, tools, config };
+  return { root, source, plugins, agent, user, skills, tools, config };
 }
 
 /** 等待原生层把公共目录结构建齐，再返回（写技能/首次使用前调用，避免异步建目录竞态） */

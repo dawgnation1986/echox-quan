@@ -1416,7 +1416,7 @@ function AgentWorkbench() {
               </View>
               <Text style={[styles.gateTitle, { color: t.text }]}>需要访问公共目录</Text>
               <Text style={[styles.gateDesc, { color: t.muted }]}>
-                Agent 的工作空间和源码下载都放在公共目录：{PUBLIC_ROOT_PATH}。授权「所有文件访问权限」后会自动创建 Source Code 和 Agent 目录，不再写应用私有 data 目录。
+                Agent 的工作空间、源码下载和插件模块都放在公共目录：{PUBLIC_ROOT_PATH}。授权「所有文件访问权限」后会自动创建 Source Code、Plugins 和 Agent 目录，不再写应用私有 data 目录。
               </Text>
               <Text style={[styles.gatePath, { color: t.faint, backgroundColor: t.sunken }]}>{PUBLIC_ROOT_PATH}</Text>
               <Press onPress={() => checkStorage(true)} hitSlop={6} style={[styles.gateBtn, { backgroundColor: t.accent }]}>

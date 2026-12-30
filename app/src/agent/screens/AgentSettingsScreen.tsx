@@ -763,7 +763,7 @@ export function AgentSettingsScreen() {
                 </View>
               </Press>
               <Text style={[styles.treeText, { color: t.muted }]}>
-                {'EchoxDownload/\n├─ Source Code/     源码压缩包（公共目录 Download/EchoxDownload）\n└─ Agent/\n   ├─ tools/        初始化工具清单\n   ├─ skills/       已安装的 Skills\n   ├─ config/       预留配置\n   └─ user/         工作空间（Agent 只能读写这里）'}
+                {'EchoxDownload/\n├─ Source Code/     源码压缩包（公共目录 Download/EchoxDownload）\n├─ Plugins/         插件商店下载的模块\n└─ Agent/\n   ├─ tools/        初始化工具清单\n   ├─ skills/       已安装的 Skills\n   ├─ config/       预留配置\n   └─ user/         工作空间（Agent 只能读写这里）'}
               </Text>
               <Text style={[styles.desc, { color: t.faint }]}>
                 所有文件工具都会拦截 ../、绝对路径和跨出工作空间的访问；同级的 Source Code 只能通过「转发工具」只读查看，不能写入或删除。

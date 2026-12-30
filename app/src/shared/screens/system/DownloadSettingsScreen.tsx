@@ -149,7 +149,7 @@ export function DownloadSettingsScreen() {
               <View style={[styles.card, cardChrome, { marginTop: 12 }]}>
                 <Text style={[styles.section, { color: t.muted }]}>目录结构</Text>
                 <Text style={[styles.tree, { color: t.text }]}>
-                  {'Download/EchoxDownload/\n├─ Source Code/   源码压缩包（.zip）\n└─ Agent/\n   ├─ tools/       工具清单\n   ├─ skills/      Skills\n   ├─ config/      配置\n   └─ user/        工作空间（Agent 沙箱）'}
+                  {'Download/EchoxDownload/\n├─ Source Code/   源码压缩包（.zip）\n├─ Plugins/       插件商店下载的模块（.html）\n└─ Agent/\n   ├─ tools/       工具清单\n   ├─ skills/      Skills\n   ├─ config/      配置\n   └─ user/        工作空间（Agent 沙箱）'}
                 </Text>
                 <View style={[styles.sourceRow, { backgroundColor: t.sunken }]}>
                   <Ionicons name="archive-outline" size={16} color={t.accent} />

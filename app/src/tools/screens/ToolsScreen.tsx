@@ -432,6 +432,11 @@ export function ToolsScreen() {
             </Press>
           )}
         </View>
+        {myPlugins.length ? (
+          <Text style={[styles.modulePath, { color: t.faint }]} numberOfLines={1}>
+            模块文件保存在 EchoxDownload/Plugins，文件管理器可直接查看
+          </Text>
+        ) : null}
 
         {/* 下载与本地目录 */}
         <View style={[styles.card, cardChrome]}>
@@ -501,7 +506,7 @@ export function ToolsScreen() {
             </>
           ) : (
             <Text style={[styles.desc, { color: t.muted }]}>
-              Web 版下载由浏览器直接接管，不管理本地目录。Android APP 统一存到公共目录 /storage/emulated/0/Download/EchoxDownload/Source Code，Agent 工作空间也在同一级目录下。
+              Web 版下载由浏览器直接接管，不管理本地目录。Android APP 统一存到公共目录 /storage/emulated/0/Download/EchoxDownload/Source Code，插件模块在同级的 Plugins，Agent 工作空间在 Agent 目录。
             </Text>
           )}
         </View>
@@ -731,6 +736,7 @@ const styles = StyleSheet.create({
 
   entryRowDivider: { borderTopWidth: StyleSheet.hairlineWidth, marginTop: 4, paddingTop: 12 },
   moduleOff: { opacity: 0.58 },
+  modulePath: { fontSize: 11, marginTop: 6, marginHorizontal: 2 },
   moduleTitleRow: { flexDirection: 'row', alignItems: 'center', gap: 6 },
   moduleTag: { borderRadius: 6, paddingHorizontal: 5, paddingVertical: 1 },
   moduleTagText: { fontSize: 9.5, fontWeight: '700' },  entryIcon: { width: 34, height: 34, borderRadius: 12, alignItems: 'center', justifyContent: 'center' },

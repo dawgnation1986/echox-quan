@@ -10,7 +10,7 @@ import { RootStackParamList } from '../../shared/navigation';
 import { Backdrop, Btn, FadeIn, Loader, Press, TopBar, useToast } from '../../shared/components/ui';
 import { colors, radius } from '../../shared/theme/theme';
 import { useTheme } from '../../shared/theme/theme-mode';
-import { installPlugin, removePlugin, setPluginEnabled, useInstalledPlugins } from '../store';
+import { installPlugin, pluginFilePath, removePlugin, setPluginEnabled, useInstalledPlugins } from '../store';
 
 type Nav = NativeStackNavigationProp<RootStackParamList>;
 type Route = RouteProp<RootStackParamList, 'PluginDetail'>;
@@ -60,9 +60,10 @@ export function PluginDetailScreen() {
     setBusy(true);
     try {
       const data = await Api.pluginBundle(key);
-      await installPlugin(data.plugin, data.html, update);
+      const saved = await installPlugin(data.plugin, data.html, update);
       if (!meta) setMeta(data.plugin);
-      toast.show(update ? `已更新到 v${data.plugin.version}，立即生效` : '已下载并启用，无需重启');
+      const where = saved.file_path ? '，已存到 EchoxDownload/Plugins' : '';
+      toast.show(`${update ? `已更新到 v${data.plugin.version}` : '已下载并启用'}${where}，无需重启`);
     } catch (e: any) {
       toast.show(e instanceof ApiError ? e.message : e?.message || '下载失败，请稍后再试');
     } finally {
@@ -140,8 +141,13 @@ export function PluginDetailScreen() {
             <View style={[styles.card, { backgroundColor: t.card, borderColor: t.line }]}>
               <Text style={[styles.desc, { color: t.text }]}>{view.description || view.summary}</Text>
               <Text style={[styles.tip, { color: t.faint }]}>
-                下载后模块保存在本机，可在「设置 / 工具 → 插件商店 → 已安装」里启用、禁用或删除。启用后打开即运行，热加载不提示重启。
+                下载后模块保存在公共目录 EchoxDownload/Plugins（文件管理器可见），可在「设置 / 工具 → 插件商店 → 已安装」里启用、禁用或删除。启用后打开即运行，热加载不提示重启。
               </Text>
+              {local?.file_path ? (
+                <Text style={[styles.path, { color: t.accent }]} selectable>
+                  {pluginFilePath(key)}
+                </Text>
+              ) : null}
             </View>
           </FadeIn>
 
@@ -208,6 +214,7 @@ const styles = StyleSheet.create({
   card: { borderRadius: radius.xl, borderWidth: StyleSheet.hairlineWidth, padding: 14 },
   desc: { fontSize: 13.5, lineHeight: 21 },
   tip: { fontSize: 11, lineHeight: 16, marginTop: 10 },
+  path: { fontSize: 11, lineHeight: 16, marginTop: 6, fontWeight: '600' },
   rowBtns: { flexDirection: 'row', gap: 10 },
   smallBtn: {
     height: 46,

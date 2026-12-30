@@ -906,3 +906,12 @@ git -c http.proxy=http://127.0.0.1:7897 -c http.sslBackend=openssl push origin H
 - `npx tsc --noEmit` 0 错；`backend/web.html`（约 11.6MB）重建并分片上传生产；生产插件接口返回 5 个（含 todo 25.9KB）；后台插件页文案已上传并 view:clear。
 ### 待验证（需 APK）
 - 真机 WebView 内 TSX 产物运行、`window.echox` 桥接（toast/复制/关闭/改标题/读取用户）、工具页「我的模块」最近使用排序刷新；CI 触发 v1.1.79。
+
+### 插件模块改存公共目录 EchoxDownload/Plugins（2026-12-30 夜）
+- `storage.ts`：新增 `PLUGINS_DIR='Plugins'`、`PLUGINS_PATH`，`ensurePrivateLayout()` 返回加 `plugins`；原生 `ensurePublicDirs` 目录清单加 `Plugins`；Agent / 下载设置 / 工具页目录说明同步补上 `Plugins/`。
+- `plugins/store.ts` 重写：模块 HTML 落盘到 `/storage/emulated/0/Download/EchoxDownload/Plugins/<key>.html`（走 `nativeFs.writeText/readText/deletePath`，`pluginRelPath(key)` / `pluginFilePath(key)` 导出），AsyncStorage 只留元数据（`file_path` 有值时不再重复存 html）。
+  - 安装写文件、删除删文件、更新覆盖文件；读取时从文件还原 html。
+  - 旧版 AsyncStorage 里的 html 首次读取自动迁移到 `Plugins/`（需已授权公共目录）。
+  - 公共目录文件被外部删除 → 自动按未安装处理；权限被收回时保留安装记录不误删；未授权安装 → 回退 AsyncStorage 兜底，授权后下次读取自动迁移。
+- UI：插件商店提示、详情页说明与保存路径（`/storage/emulated/0/Download/EchoxDownload/Plugins/<key>.html`）、安装 toast（已存到 EchoxDownload/Plugins）、工具页「我的模块」下方路径提示、运行页文件缺失提示。
+- 验证：`.cache/test-plugin-store.cjs` 用 TS 转译 + mock nativeFs/AsyncStorage 跑 8 个场景 21 条断言全过（未授权安装回退、授权迁移、安装落盘、重启从盘读取、更新保留状态、外部删文件清理、权限收回保留、删插件删文件）；`npx tsc --noEmit` 0 错；web 重建（11,558,648）并分片上传生产。
