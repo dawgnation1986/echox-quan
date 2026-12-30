@@ -13,6 +13,7 @@ use App\Http\Controllers\Admin\CouponController;
 use App\Http\Controllers\Admin\DashboardController;
 use App\Http\Controllers\Admin\FeatureController;
 use App\Http\Controllers\Admin\PayController;
+use App\Http\Controllers\Admin\PluginController;
 use App\Http\Controllers\Admin\RechargeController;
 use App\Http\Controllers\Admin\ServiceController;
 use App\Http\Controllers\Admin\ShopController;
@@ -147,6 +148,11 @@ Route::prefix('admin')->middleware('admin.auth')->name('admin.')->group(function
     Route::get('/features', [FeatureController::class, 'index'])->name('features');
     Route::post('/features/save', [FeatureController::class, 'save'])->name('features.save');
     Route::post('/features/reset', [FeatureController::class, 'reset'])->name('features.reset');
+
+    Route::get('/plugins', [PluginController::class, 'index'])->name('plugins');
+    Route::post('/plugins/save', [PluginController::class, 'save'])->name('plugins.save');
+    Route::post('/plugins/{id}/toggle', [PluginController::class, 'toggle'])->name('plugins.toggle')->whereNumber('id');
+    Route::post('/plugins/{id}/delete', [PluginController::class, 'destroy'])->name('plugins.delete')->whereNumber('id');
 
     Route::get('/settings', [SystemController::class, 'settings'])->name('settings');
     Route::post('/settings', [SystemController::class, 'settingsSave'])->name('settings.save');

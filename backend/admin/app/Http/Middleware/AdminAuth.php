@@ -35,6 +35,7 @@ class AdminAuth
         'releases' => 'releases',
         'settings' => 'settings',
         'features' => 'settings',
+        'plugins' => 'settings',
         'admins' => 'admins',
         'roles' => 'admins',
         'logs' => 'logs',

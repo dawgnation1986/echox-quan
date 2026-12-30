@@ -875,3 +875,12 @@ git -c http.proxy=http://127.0.0.1:7897 -c http.sslBackend=openssl push origin H
 - 待验证（需 APK）：Kotlin securityScan 在真机的检测结果、内置收银台 WebView 与拉起微信/支付宝、插件 WebView 运行与热重载、红包标红与礼物键盘跟随。
 
 - **CI**：run 78（`5050e64`）成功出包 **v1.1.78**，含原生 securityScan、内置收银台 WebView、插件商店、支付预检、红包/键盘/我的页修复（真机项待安装后验收）。
+
+
+### 补充（19:40）：后台插件商店管理页（`/admin/plugins`）
+- 新增 `Admin/PluginController`（index / save / toggle / destroy）+ 视图 `admin/plugins.blade.php`，路由 4 条，`AdminAuth` 加 `'plugins' => 'settings'`（超管/有设置权限的管理员可见），侧边栏「设置」分组加「插件商店」入口；`admin.css` 追加 `.plugin-*` 样式（深色代码编辑区、预览 iframe、状态胶囊、文件选择按钮）。
+- 页面功能：列表（图标名/简介/大小/排序/状态胶囊/上架·下架·删除二次确认）、新建/编辑表单（key、名称、版本、分类、作者、Ionicons 图标名、主题色、排序、状态、简介、详细说明、完整 HTML 代码框，支持「选择本地 HTML」直接读入、`填入示例模板` 计数器 demo、`预览效果` sandbox iframe 本地预览、字符/KB 统计），保存写 `admin_logs`；上架后 APP 插件商店刷新即可见，下架对已装用户无影响（App 下载走 bundle 接口，已装的是本机副本）。
+- 实测本地 CDP（登录后台）：列表 4 个种子插件 → 新建 testwidget 成功（5 行）→ 下架 → 编辑回填 key/name/html 正确 → 改名保存 → 删除回到 4 行；截图 `plugin-admin-1-list/2-created/3-off/4-edit/5-deleted.png`。所有测试插件已删。
+- 已上传生产 admin 6 个文件并 `view:clear`，`route:list` 有 4 条 admin/plugins 路由，生产 `/admin/plugins` 未登录 302 登录页。
+### 插件语法（给用户说明）
+- 单文件 HTML：HTML5 + 内联/外链 CSS + 原生浏览器 JS；不能用 TS/JSX/npm 依赖/React、不能调 APP 原生能力；`localStorage` 可用（WebView 开启 domStorage），可发公开 https 请求（CORS `*`，但拿不到 APP 登录态 token）；建议资源内联或 data URI，体积上限约 1MB；viewPort 用移动端 meta。运行环境 `InAppWebView html` 模式 `baseUrl=https://echox.local/`。
