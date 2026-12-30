@@ -1,15 +1,13 @@
 import { Ionicons } from '@expo/vector-icons';
 import { useNavigation } from '@react-navigation/native';
 import { NativeStackNavigationProp } from '@react-navigation/native-stack';
-import { Image } from 'expo-image';
 import React, { useEffect, useState } from 'react';
 import { Alert, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
-import { Api, ApiError, apiBase, clearApiLogs, getToken, isDebugMode, setApiBase } from '../../lib/api';
+import { Api, ApiError, apiBase, getToken, isDebugMode, setApiBase } from '../../lib/api';
 import { useAuth } from '../../lib/auth';
 import { useBalancePrivacy } from '../../lib/balance-privacy';
-import { clearDataCache } from '../../lib/cache';
 import { useDownloadMode } from '../../lib/storage';
 import { useForumSkin } from '../../lib/forum-skin';
 import { RootStackParamList } from '../../navigation';
@@ -82,7 +80,6 @@ export function SettingsScreen() {
   const [oldPassword, setOldPassword] = useState('');
   const [newPassword, setNewPassword] = useState('');
   const [changing, setChanging] = useState(false);
-  const [clearing, setClearing] = useState(false);
   const [devTaps, setDevTaps] = useState(0);
   const [devUnlocked, setDevUnlocked] = useState(isDebugMode());
 
@@ -138,21 +135,6 @@ export function SettingsScreen() {
       toast.show(error instanceof ApiError ? error.message : '修改失败');
     } finally {
       setChanging(false);
-    }
-  };
-
-  const clearCache = async () => {
-    setClearing(true);
-    try {
-      await clearDataCache();
-      await clearApiLogs();
-      await Image.clearMemoryCache().catch(() => undefined);
-      await Image.clearDiskCache().catch(() => undefined);
-      toast.show('缓存已清理');
-    } catch {
-      toast.show('清理失败，请稍后再试');
-    } finally {
-      setClearing(false);
     }
   };
 
@@ -373,10 +355,10 @@ export function SettingsScreen() {
               onPress={() => navigation.navigate('DownloadSettings')}
             />
             <Row
-              icon="trash-outline"
-              label="清理缓存"
-              sub={clearing ? '正在清理…' : '图片缓存与请求日志'}
-              onPress={clearCache}
+              icon="file-tray-full-outline"
+              label="存储空间"
+              sub="缓存、下载文件、Agent 工作区与自动清理"
+              onPress={() => navigation.navigate('Storage')}
             />
             <UpdatePanel />
           </View>

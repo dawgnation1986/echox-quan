@@ -15,7 +15,7 @@ Echox 的「插件商店」里的东西本质上是 **云端下发的单文件 H
 | 让 AI 帮你写 / 改 / 发布 | MCP 工具：`echox-plugin-studio`（`plugin_tutorial`、`plugin_write_source`、`plugin_publish` 等） |
 | 命令行编译单个 TSX 文件 | `node scripts/build-plugin.mjs plugin-sdk/examples/todo.tsx --out out.html` |
 
-模块工坊自带本地内置的 Monaco 编辑器（VS Code 的编辑核心），支持 TSX 高亮、`@echox/plugin` 类型提示与补全、左侧改代码右侧手机尺寸实时预览、错误列表点击跳行。导出支持「普通导出」和「加密导出」（仅 Echox APP 内可运行），需要 3D 能力时可以勾选内置 Three.js。
+模块工坊自带本地内置的 Monaco 编辑器（VS Code 的编辑核心），支持 TSX 高亮、`@echox/plugin` 类型提示与补全、左侧改代码右侧手机尺寸实时预览、错误列表点击跳行。导出支持「普通导出」和「加密导出」（密钥由服务端派生、设备 Keystore 绑定，APP 登录后首次联网验证，之后可离线运行），需要 3D 能力时可以勾选内置 Three.js。
 
 ---
 
@@ -321,25 +321,26 @@ php plugin-studio/publish.php <key>
 
 ---
 
-## 12. 加密导出（APP 原生解密，导出文件里没有密钥）
+## 12. 加密导出（服务端派生密钥 + 设备绑定，在线验证后可离线运行）
 
 模块工坊点「导出 HTML」会给出两种选择：
 
 | 导出方式 | 文件 | 说明 |
 | --- | --- | --- |
 | 普通导出 | `plugin-studio/dist/<key>.html` | 明文单文件 HTML，任何浏览器 / WebView 都能打开，适合本地调试或直接上传后台 |
-| 加密导出 | `plugin-studio/dist/<key>.enc.html` | 模块内容（运行时 + 你的 JS + 内联库）用 AES-256-GCM 加密；导出文件 = 静态锁页 + 一段密文 payload，**没有口令、没有密钥、没有解密代码** |
+| 加密导出 | `plugin-studio/dist/<key>.enc.html` | 模块内容（运行时 + 你的 JS + 内联库）用 AES-256-GCM 加密；导出文件 = 静态锁页 + 一段密文 payload（`v=3`、插件 key、版本号、IV、密文），**没有口令、没有密钥、没有解密代码**，APK 里也不再内置主密钥 |
 
 加密怎么做、怎么解开：
 
-- 密钥不写进 HTML，也不在 WebView 里算：`hostKey = HMAC-SHA256(APP 原生内置材料, "echox-plugin:" + 插件key)`，再 `PBKDF2-HMAC-SHA256(hostKey, 随机盐, 20000 次)` 派生 AES-256 密钥；AES-GCM 的 AAD 绑定 `echox-enc:<插件key>`。
-- 每次导出都重新随机生成盐、IV；密文只能被对应插件 key + APP 原生材料解开，搬到别的插件 key 下或改一个字节都会校验失败。
-- 在普通浏览器、其他 App、文件管理器里打开：只显示静态锁页「此模块为加密导出，仅限在 Echox APP 内运行」，看不到源码、也不执行；因为文件里根本没有解密逻辑，把文件发给别人或别的 AI 也解不开。
-- 在 Echox APP（新版）里打开：插件运行时（`PluginRunScreen`）先调用原生方法 `EchoxNativeModule.decryptPluginHtml(html)`，Kotlin 原生层完成解析 → 派生密钥 → AES-GCM 解密，返回明文 HTML 后才交给 WebView 渲染；WebView / JS 全程拿不到密钥。
-- 旧版 APP 或未包含原生解密能力的包会提示「这是加密导出的模块，需要安装新版 Echox APP 才能运行」。
-- 加密版体积会变大约 1/3（密文 base64），3D 模块加密后约 890KB，仍在 1MB 内。
-- 加密导出也可以走 MCP：`plugin_export({ key, encrypted: true })`；发布到插件商店仍走明文（云端下发的模块由商店自身管理），需要外发文件时再加密导出。
-- 边界说明：这解决的是「导出文件外泄 / 被别的 AI 或工具直接读源码」；客户端解密的天然极限是拿到 APK 并逆向原生层的人仍可能还原，不是绝对 DRM。账号态与授权仍以 APP 原生为准（`echox.authorize` 在原生弹窗确认），敏感密钥永远不要写进模块。
+- **服务端主密钥**：`app_config.plugin_secret`（64 位 hex，首次用到时随机生成落库），只在数据库里，不进 APK、不在仓库 SQL 里写死。
+- **内容密钥**：`HMAC-SHA256(serverSecret, "echox-plugin-v3:" + 插件key + ":" + 插件版本号)`；AES-256-GCM 的 AAD 绑定 `echox-enc-v3:<key>:<版本号>` —— 换插件 key、改版本号或改任一字节都会校验失败（也防旧版本回放）。
+- **导出**：工坊 / MCP 的 `plugin_export({ key, encrypted: true })` 会通过 `plugin-studio/secret.php` 直连同库读取主密钥（同机有 `server/config.php` 用生产库，否则用本地 127.0.0.1:3307）。连不上数据库会报「读取服务端插件密钥失败」；导出前先把 `plugin.json` 的 `version` 改对，密钥会绑定这个版本号。
+- **APP 首次打开（需登录）**：在 `Android Keystore` 里生成不可导出的 RSA-2048 设备密钥 → 把公钥（SPKI）发给 `POST /api/plugins/key`（带上登录 token）→ 服务端校验登录与插件在架后，用设备公钥把内容密钥做 RSA-OAEP 包裹下发 → APP 用 Keystore 私钥解包得到内容密钥 → 原生层 `decryptPluginHtmlWithKey` 做 AES-GCM 解密，明文才交给 WebView。
+- **离线运行**：包裹密文按「当前账号 + 插件 + 版本」缓存在本机（`echox:plugin:keycache:v1`）；之后打开直接本机 Keystore 解包、本地解密，不需要联网。换账号 / 换设备 / 清数据后缓存对不上会自动重新联网验证一次。
+- **普通浏览器 / 其他 App / 文件管理器**：打开只显示静态锁页，看不到源码也不执行。
+- **旧版兼容**：旧版 APP（没有 v3 原生能力的包）提示「需要安装新版 Echox APP 才能运行」；v2 加密文件（APK 内置材料派生密钥）已停用，请在插件商店重新下载，或用新版工坊重新导出。
+- **体积**：加密版变大约 1/3（密文 base64），3D 模块加密后约 890KB，仍在 1MB 内。
+- **边界说明**：拿到的导出文件本身没有密钥，单靠 APK 也拆不出主密钥（APK 里只有设备密钥生成 / 解包与 AES-GCM 解密代码）；但客户端解密的天然极限仍在（已登录的本人设备上、root 设备内存里能抓到明文），不是绝对 DRM。账号态与授权仍以 APP 原生为准（`echox.authorize`），敏感密钥永远不要写进模块。
 
 ---
 

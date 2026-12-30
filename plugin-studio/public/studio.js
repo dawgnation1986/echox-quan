@@ -681,7 +681,7 @@
         setDirty(false);
         addOutput('ok', (res.encrypted ? '已加密导出 ' : '已导出 ') + res.path + '（' + fmtSize(res.size) + '），并已开始下载 ' + res.fileName);
         triggerDownload(res.fileName || state.key + '.html', res.html);
-        toast(res.encrypted ? '已加密导出 ' + res.fileName + '（仅 Echox APP 内可运行）' : '已导出 ' + res.fileName);
+        toast(res.encrypted ? '已加密导出 ' + res.fileName + '（Echox APP 登录后首次联网验证即可离线运行）' : '已导出 ' + res.fileName);
         refreshProjects();
       })
       .catch(function (e) {

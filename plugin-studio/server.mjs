@@ -41,6 +41,37 @@ const __filename = fileURLToPath(import.meta.url);
 const PUBLIC_DIR = path.join(STUDIO_DIR, 'public');
 const TUTORIAL_PATH = path.join(ROOT, 'docs', 'plugin-development.md');
 const PUBLISH_PHP = path.join(STUDIO_DIR, 'publish.php');
+const SECRET_PHP = path.join(STUDIO_DIR, 'secret.php');
+
+let cachedPluginSecret = '';
+
+/** 服务端插件主密钥：读同库 app_config.plugin_secret（secret.php 首次会随机生成），只在导出加密模块时用 */
+function readPluginSecret() {
+  if (cachedPluginSecret) return cachedPluginSecret;
+  if (process.env.ECHOX_PLUGIN_SECRET && process.env.ECHOX_PLUGIN_SECRET.length >= 32) {
+    cachedPluginSecret = String(process.env.ECHOX_PLUGIN_SECRET);
+    return cachedPluginSecret;
+  }
+  const phpBin = process.env.ECHOX_PHP || 'php';
+  const r = spawnSync(phpBin, [SECRET_PHP], { cwd: ROOT, encoding: 'utf8', timeout: 30000 });
+  if (r.error) throw new Error(`无法运行 PHP 读取服务端密钥（${phpBin}）：${r.error.message}`);
+  const lines = `${r.stdout || ''}`.trim().split(/\r?\n/).filter(Boolean);
+  let parsed = null;
+  for (let i = lines.length - 1; i >= 0 && !parsed; i--) {
+    try {
+      const obj = JSON.parse(lines[i]);
+      if (obj && typeof obj === 'object') parsed = obj;
+    } catch {
+      // 继续往前找
+    }
+  }
+  if (!parsed || !parsed.ok || typeof parsed.secret !== 'string' || parsed.secret.length < 32) {
+    const why = (parsed && parsed.error) || `${r.stderr || ''}`.trim() || `退出码 ${r.status}`;
+    throw new Error('读取服务端插件密钥失败（需要连上服务端数据库）：' + why);
+  }
+  cachedPluginSecret = parsed.secret;
+  return cachedPluginSecret;
+}
 
 const MIME = {
   '.html': 'text/html; charset=utf-8',
@@ -291,7 +322,13 @@ async function handleApi(req, res, url) {
     let outHtml = result.html;
     let outSize = result.size;
     if (encrypted) {
-      const enc = encryptPluginHtml(result.html, { title: meta.name, keyId: key });
+      let secret = '';
+      try {
+        secret = readPluginSecret();
+      } catch (e) {
+        return sendJson(res, 200, { ok: false, encrypted: true, message: e.message || '读取服务端插件密钥失败' });
+      }
+      const enc = encryptPluginHtml(result.html, { title: meta.name, keyId: key, version: meta.version, secret });
       outHtml = enc.html;
       outSize = enc.size;
     }

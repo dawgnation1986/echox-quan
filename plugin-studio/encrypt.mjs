@@ -1,41 +1,43 @@
 /**
- * 加密导出（v2）：APP 原生侧解密版。
+ * 加密导出（v3）：服务端派生密钥 + APP 设备密钥包裹（在线授权，首次验证后可离线运行）。
  *
  * 导出文件 = 一个静态锁定页 + 一段密文数据（<script id="echox-enc-payload" type="application/json">）。
- * 文件里只有盐 / IV / 密文，**没有任何口令、密钥或解密代码**：
- *   - 密钥 = PBKDF2-HMAC-SHA256(utf8(hostKey), salt, 20000, 32)
- *   - hostKey = HMAC-SHA256(内置材料, 'echox-plugin:' + keyId)（64 位 hex）——材料只存在 APP 的 Kotlin 原生模块里
- *              （app/modules/echox-native/.../EchoxNativeModule.kt 的 pluginHostKeyInternal）
- *   - AES-256-GCM，AAD = 'echox-enc:' + keyId（密文绑定插件 key，搬运到别的插件下解不开）
- * 在普通浏览器 / 其他 App 打开只能看到静态锁页；只有 APP 的 WebView 打开时，
- * 由原生层 decryptPluginHtml() 解密并把明文 HTML 交给 WebView 运行。
+ * 文件里只有插件标识 / 版本 / IV / 密文，**没有任何口令、密钥或解密代码**；APK 里也不再内置主密钥：
+ *   - 内容密钥 = HMAC-SHA256(serverSecret, 'echox-plugin-v3:' + keyId + ':' + version)（32 字节，直接做 AES-256 密钥）
+ *       serverSecret 只存在服务端数据库 app_config.plugin_secret，不进仓库、不进 APK
+ *   - AES-256-GCM，AAD = 'echox-enc-v3:' + keyId + ':' + version（绑定插件与版本号，换插件/降级版本都解不开）
+ * 运行流程：
+ *   1. APP 首次打开：登录用户向 POST /api/plugins/key 出示「设备公钥」（Android Keystore 里不可导出的 RSA-2048），
+ *      服务端用公钥把内容密钥 RSA-OAEP 包裹后下发；
+ *   2. APP 用 Keystore 私钥解包得到内容密钥，把包裹密文按当前账号缓存在本机；
+ *   3. 次打开（可离线）：直接用本机 Keystore 解包缓存密文，不需要联网。
+ * 在普通浏览器 / 其他 App 打开只能看到静态锁页；拿到 APK 也换不到别的设备的密钥。
  *
- * 边界：这是面向「导出文件外泄」的保护（文件本身不含可用密钥，必须拿到 APP 原生材料才能解）；
- * 客户端解密的天然极限是：拿到 APK 并逆向原生层的人仍可能还原，不是绝对 DRM。
+ * 边界：持有「已登录账号 + 设备」的人可以解当前插件；服务端按插件校验上下架。
+ * 客户端解密的天然极限仍在（root 设备内存里能抓到明文），但不是把密钥写死在 APK 里那种一拆就全解。
  */
 import crypto from 'node:crypto';
 
-export const ENC_VERSION = 2;
-export const ENC_ITERATIONS = 20000;
+export const ENC_VERSION = 3;
 export const ENC_PAYLOAD_ID = 'echox-enc-payload';
-
-/**
- * 宿主密钥材料（与 EchoxNativeModule.kt 的 pluginHostKeyInternal 保持一致，两边各存一份字符码）。
- * 只用于导出时计算密文密钥；不写进导出的 HTML。
- */
-const HOST_SECRET_CODES = [102, 100, 116, 107, 102, 106, 76, 53, 74, 71, 114, 89, 103, 66, 106, 89, 116, 69, 106, 75, 82, 102, 84, 66, 66, 74, 107, 99, 85, 104, 70, 115, 66, 52, 122, 74, 66, 65, 114, 65];
-
-function hostSecret() {
-  return String.fromCharCode.apply(null, HOST_SECRET_CODES);
-}
 
 export function cleanKeyId(keyId) {
   return String(keyId || '').trim().toLowerCase();
 }
 
-/** 宿主密钥（64 位小写 hex）：HMAC-SHA256(secret, 'echox-plugin:' + keyId) */
-export function pluginHostKey(keyId) {
-  return crypto.createHmac('sha256', Buffer.from(hostSecret(), 'utf8')).update('echox-plugin:' + cleanKeyId(keyId)).digest('hex');
+/** 版本号只保留安全字符，跟服务端 / APP 的 AAD 拼法一致 */
+export function cleanVersion(version) {
+  return String(version || '')
+    .trim()
+    .replace(/[^0-9A-Za-z._-]/g, '')
+    .slice(0, 24);
+}
+
+/** 内容密钥（64 位小写 hex）：HMAC-SHA256(serverSecret, 'echox-plugin-v3:' + keyId + ':' + version) */
+export function pluginContentKey(keyId, version, secret) {
+  const sec = String(secret || '');
+  if (sec.length < 32) throw new Error('缺少服务端插件密钥（plugin_secret）');
+  return crypto.createHmac('sha256', Buffer.from(sec, 'utf8')).update('echox-plugin-v3:' + cleanKeyId(keyId) + ':' + cleanVersion(version)).digest('hex');
 }
 
 export function cleanTitle(t) {
@@ -45,21 +47,21 @@ export function cleanTitle(t) {
 export function encryptPluginHtml(html, opts = {}) {
   const title = cleanTitle(opts.title);
   const keyId = cleanKeyId(opts.keyId);
+  const version = cleanVersion(opts.version);
   if (!keyId) throw new Error('加密导出缺少插件 keyId');
+  const secret = String(opts.secret || '');
+  if (secret.length < 32) throw new Error('加密导出需要服务端插件密钥（请确认能连上服务端数据库）');
 
-  const hostKey = pluginHostKey(keyId);
-  const salt = crypto.randomBytes(16);
+  const key = crypto.createHmac('sha256', Buffer.from(secret, 'utf8')).update('echox-plugin-v3:' + keyId + ':' + version).digest();
   const iv = crypto.randomBytes(12);
-  const key = crypto.pbkdf2Sync(Buffer.from(hostKey, 'utf8'), salt, ENC_ITERATIONS, 32, 'sha256');
   const cipher = crypto.createCipheriv('aes-256-gcm', key, iv);
-  cipher.setAAD(Buffer.from('echox-enc:' + keyId, 'utf8'));
+  cipher.setAAD(Buffer.from('echox-enc-v3:' + keyId + ':' + version, 'utf8'));
   const encrypted = Buffer.concat([cipher.update(html, 'utf8'), cipher.final()]);
   const tag = cipher.getAuthTag();
   const payload = {
     v: ENC_VERSION,
     k: keyId,
-    iter: ENC_ITERATIONS,
-    salt: salt.toString('base64'),
+    ver: version,
     iv: iv.toString('base64'),
     // 原生 GCM 直接收 ciphertext || tag
     data: Buffer.concat([encrypted, tag]).toString('base64'),
@@ -88,35 +90,35 @@ body{font-family:-apple-system,BlinkMacSystemFont,'PingFang SC','Microsoft YaHei
 <div class="lock"><div class="lock-box">
   <div class="lock-icon">🔒</div>
   <div class="lock-title">此模块为加密导出，仅限在 Echox APP 内运行</div>
-  <div class="lock-desc">模块内容已加密，密钥由 Echox APP 原生层持有。<br>请在 APP 插件商店安装，或把文件导入 APP 后打开。</div>
+  <div class="lock-desc">模块内容已加密，密钥由服务端下发并绑定设备与账号。<br>请在 APP 插件商店安装，登录后首次联网验证即可离线运行。</div>
 </div></div>
 <script id="${ENC_PAYLOAD_ID}" type="application/json">${payloadJson}</script>
 </body>
 </html>
 `;
-  return { html: shell, encrypted: true, version: ENC_VERSION, size: Buffer.byteLength(shell, 'utf8'), title, keyId };
+  return { html: shell, encrypted: true, version: ENC_VERSION, size: Buffer.byteLength(shell, 'utf8'), title, keyId, pluginVersion: version };
 }
 
 /**
- * 参考解密实现（Node，和 Kotlin 原生版算法一致）：给测试 / 排查用。
- * 浏览器里不跑；导出文件本身不包含它。
+ * 参考解密实现（Node，和 Kotlin 原生版算法一致，仅 v3）：给测试 / 排查用。
+ * 浏览器里不跑；导出文件本身不包含它。secret 为服务端 plugin_secret。
  */
-export function decryptEncryptedHtml(html) {
+export function decryptEncryptedHtml(html, secret) {
   const m = /<script[^>]*id="echox-enc-payload"[^>]*>([\s\S]*?)<\/script>/i.exec(String(html || ''));
   if (!m) throw new Error('不是加密导出文件（缺少 payload）');
   const payload = JSON.parse(m[1].trim());
   if (payload.v !== ENC_VERSION) throw new Error('不支持的加密版本：' + payload.v);
   const keyId = cleanKeyId(payload.k);
-  const hostKey = pluginHostKey(keyId);
-  const salt = Buffer.from(payload.salt, 'base64');
+  const version = cleanVersion(payload.ver);
   const iv = Buffer.from(payload.iv, 'base64');
   const data = Buffer.from(payload.data, 'base64');
   if (data.length <= 16) throw new Error('密文长度异常');
   const ciphertext = data.subarray(0, data.length - 16);
   const tag = data.subarray(data.length - 16);
-  const key = crypto.pbkdf2Sync(Buffer.from(hostKey, 'utf8'), salt, payload.iter || ENC_ITERATIONS, 32, 'sha256');
+  const keyHex = pluginContentKey(keyId, version, secret);
+  const key = Buffer.from(keyHex, 'hex');
   const decipher = crypto.createDecipheriv('aes-256-gcm', key, iv);
-  decipher.setAAD(Buffer.from('echox-enc:' + keyId, 'utf8'));
+  decipher.setAAD(Buffer.from('echox-enc-v3:' + keyId + ':' + version, 'utf8'));
   decipher.setAuthTag(tag);
   return Buffer.concat([decipher.update(ciphertext), decipher.final()]).toString('utf8');
 }

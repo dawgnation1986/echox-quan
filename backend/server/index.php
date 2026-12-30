@@ -174,6 +174,7 @@ $routes = [
     ['GET', '/plugins', 'api_plugin_list'],
     ['GET', '/plugins/detail', 'api_plugin_detail'],
     ['GET', '/plugins/bundle', 'api_plugin_bundle'],
+    ['POST', '/plugins/key', 'api_plugin_key'],
     ['GET', '/goods', 'api_goods_list'],
     ['GET', '/goods/{id}', 'api_goods_detail'],
     ['POST', '/goods/{id}/buy', 'api_goods_buy'],

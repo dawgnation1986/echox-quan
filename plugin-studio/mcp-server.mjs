@@ -38,6 +38,32 @@ import {
 const __filename = fileURLToPath(import.meta.url);
 const SERVER_JS = path.join(STUDIO_DIR, 'server.mjs');
 const PUBLISH_PHP = path.join(STUDIO_DIR, 'publish.php');
+const SECRET_PHP = path.join(STUDIO_DIR, 'secret.php');
+
+let cachedSecret = '';
+
+/** 读取服务端插件主密钥（secret.php 直连同库 app_config.plugin_secret），加密导出用 */
+function readPluginSecret() {
+  if (cachedSecret) return cachedSecret;
+  const phpBin = process.env.ECHOX_PHP || 'php';
+  const r = spawnSync(phpBin, [SECRET_PHP], { cwd: ROOT, encoding: 'utf8', timeout: 30000 });
+  if (r.error) throw new Error(`无法运行 PHP 读取服务端插件密钥（${phpBin}）：${r.error.message}`);
+  const lines = `${r.stdout || ''}`.trim().split(/\r?\n/).filter(Boolean);
+  let parsed = null;
+  for (let i = lines.length - 1; i >= 0 && !parsed; i--) {
+    try {
+      const obj = JSON.parse(lines[i]);
+      if (obj && typeof obj === 'object') parsed = obj;
+    } catch {
+      // 继续往前找
+    }
+  }
+  if (!parsed || !parsed.ok || typeof parsed.secret !== 'string' || parsed.secret.length < 32) {
+    throw new Error('读取服务端插件密钥失败（需要连上服务端数据库）：' + ((parsed && parsed.error) || `${r.stderr || ''}`.trim() || `退出码 ${r.status}`));
+  }
+  cachedSecret = parsed.secret;
+  return cachedSecret;
+}
 const TUTORIAL_PATH = path.join(ROOT, 'docs', 'plugin-development.md');
 const DEFAULT_PORT = Number(process.env.ECHOX_STUDIO_PORT || 5190);
 
@@ -404,7 +430,9 @@ async function callTool(name, args) {
       const result = compileTsx(source, { title: meta.name, filename: 'main.tsx', libs: meta.libs || [] });
       if (!result.ok) return { ok: false, message: '编译未通过，先把 errors 里的问题改掉', errors: result.errors };
       const encrypted = !!a.encrypted;
-      const outHtml = encrypted ? encryptPluginHtml(result.html, { title: meta.name, keyId: key }).html : result.html;
+      const outHtml = encrypted
+        ? encryptPluginHtml(result.html, { title: meta.name, keyId: key, version: meta.version, secret: readPluginSecret() }).html
+        : result.html;
       fs.mkdirSync(DIST_DIR, { recursive: true });
       const file = writeDist(key, outHtml, encrypted);
       return {

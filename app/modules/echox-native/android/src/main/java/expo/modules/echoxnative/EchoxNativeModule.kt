@@ -839,11 +839,72 @@ class EchoxNativeModule : Module() {
       }
     }
 
-    Function("decryptPluginHtml") { html: String ->
+    AsyncFunction("pluginDevicePubKey") { promise: Promise ->
       try {
-        decryptPluginHtmlInternal(html)
+        val ks = ensurePluginKeystore()
+        val pub = ks.getCertificate(PLUGIN_KEY_ALIAS)?.publicKey
+        if (pub == null) {
+          promise.resolve(org.json.JSONObject().put("ok", false).put("error", "设备密钥不可用").toString())
+        } else {
+          promise.resolve(
+            org.json.JSONObject()
+              .put("ok", true)
+              .put("pub", android.util.Base64.encodeToString(pub.encoded, android.util.Base64.NO_WRAP))
+              .toString()
+          )
+        }
       } catch (e: Exception) {
-        org.json.JSONObject().put("ok", false).put("error", "解密失败：" + (e.message ?: "数据损坏")).toString()
+        promise.resolve(org.json.JSONObject().put("ok", false).put("error", "读取设备公钥失败：" + (e.message ?: "未知错误")).toString())
+      }
+    }
+
+    AsyncFunction("pluginUnwrapKey") { wrapped: String, promise: Promise ->
+      try {
+        val data = android.util.Base64.decode(wrapped.trim(), android.util.Base64.DEFAULT)
+        val ks = ensurePluginKeystore()
+        val key = ks.getKey(PLUGIN_KEY_ALIAS, null) as? java.security.PrivateKey
+          ?: throw IllegalStateException("设备密钥不存在")
+        val cipher = javax.crypto.Cipher.getInstance("RSA/ECB/OAEPPadding")
+        val spec = javax.crypto.spec.OAEPParameterSpec(
+          "SHA-1",
+          "MGF1",
+          javax.crypto.spec.MGF1ParameterSpec.SHA1,
+          javax.crypto.spec.PSource.PSpecified.DEFAULT
+        )
+        cipher.init(javax.crypto.Cipher.DECRYPT_MODE, key, spec)
+        val plain = cipher.doFinal(data)
+        val hex = StringBuilder()
+        for (b in plain) {
+          val v = b.toInt() and 0xff
+          hex.append("0123456789abcdef"[v ushr 4]).append("0123456789abcdef"[v and 0x0f])
+        }
+        promise.resolve(org.json.JSONObject().put("ok", true).put("key", hex.toString()).toString())
+      } catch (e: Exception) {
+        promise.resolve(org.json.JSONObject().put("ok", false).put("error", "解包设备密钥失败：" + (e.message ?: "密钥已失效")).toString())
+      }
+    }
+
+    AsyncFunction("decryptPluginHtmlWithKey") { html: String, keyHex: String, promise: Promise ->
+      try {
+        promise.resolve(decryptPluginHtmlWithKeyInternal(html, keyHex))
+      } catch (e: Exception) {
+        promise.resolve(org.json.JSONObject().put("ok", false).put("error", "解密失败：" + (e.message ?: "数据损坏")).toString())
+      }
+    }
+
+    AsyncFunction("storageReport") { promise: Promise ->
+      try {
+        promise.resolve(storageReportInternal())
+      } catch (e: Exception) {
+        promise.resolve(org.json.JSONObject().put("ok", false).put("error", e.message ?: "统计失败").toString())
+      }
+    }
+
+    AsyncFunction("clearStorageCache") { promise: Promise ->
+      try {
+        promise.resolve(clearStorageCacheInternal())
+      } catch (e: Exception) {
+        promise.resolve(org.json.JSONObject().put("ok", false).put("error", e.message ?: "清理失败").toString())
       }
     }
 
@@ -853,89 +914,250 @@ class EchoxNativeModule : Module() {
     }
   }
 
-  /**
-   * 加密导出模块的宿主密钥：HMAC-SHA256(内置材料, "echox-plugin:" + keyId) 的 64 位 hex。
-   * 与 plugin-studio/encrypt.mjs 的 pluginHostKey 对应；只在原生层使用，不注入给 WebView。
-   * 单独拿到加密 HTML 没有这段材料解不开。
-   */
-  private fun pluginHostKeyInternal(keyId: String): String {
-    val codes = intArrayOf(102, 100, 116, 107, 102, 106, 76, 53, 74, 71, 114, 89, 103, 66, 106, 89, 116, 69, 106, 75, 82, 102, 84, 66, 66, 74, 107, 99, 85, 104, 70, 115, 66, 52, 122, 74, 66, 65, 114, 65)
-    val sb = StringBuilder()
-    for (c in codes) sb.append(c.toChar())
-    val mac = javax.crypto.Mac.getInstance("HmacSHA256")
-    mac.init(javax.crypto.spec.SecretKeySpec(sb.toString().toByteArray(Charsets.UTF_8), "HmacSHA256"))
-    val out = mac.doFinal(("echox-plugin:" + keyId.trim().lowercase()).toByteArray(Charsets.UTF_8))
-    val hex = StringBuilder()
-    for (b in out) {
-      val v = b.toInt() and 0xff
-      hex.append("0123456789abcdef"[v ushr 4]).append("0123456789abcdef"[v and 0x0f])
-    }
-    return hex.toString()
+  companion object {
+    /** 插件设备密钥别名（Android Keystore，私钥不可导出） */
+    private const val PLUGIN_KEY_ALIAS = "echox_plugin_device_key_v1"
   }
 
-  /**
-   * 加密导出模块的原生解密（密钥、盐、IV 全在本地算，导出的 HTML 里只有密文）：
-   * - 不含 echox-enc-payload 的 HTML 原样返回
-   * - 含 payload：读 v/k/iter/salt/iv/data → 宿主密钥 → PBKDF2-HMAC-SHA256 → AES-256-GCM 解密
-   * 返回 JSON 字符串：{"ok":true,"html":"..."} 或 {"ok":false,"error":"..."}
-   */
-  private fun decryptPluginHtmlInternal(html: String): String {
-    if (!html.contains("echox-enc-payload")) {
-      return org.json.JSONObject().put("ok", true).put("html", html).toString()
+  /** 取 / 建 Android Keystore 里的 RSA-2048 设备密钥：只用于解包服务端下发的插件内容密钥 */
+  @Synchronized
+  private fun ensurePluginKeystore(): java.security.KeyStore {
+    val ks = java.security.KeyStore.getInstance("AndroidKeyStore")
+    ks.load(null)
+    if (!ks.containsAlias(PLUGIN_KEY_ALIAS)) {
+      val gen = java.security.KeyPairGenerator.getInstance(java.security.KeyProperties.KEY_ALGORITHM_RSA, "AndroidKeyStore")
+      val spec = java.security.spec.KeyGenParameterSpec.Builder(
+        PLUGIN_KEY_ALIAS,
+        java.security.KeyProperties.PURPOSE_ENCRYPT or java.security.KeyProperties.PURPOSE_DECRYPT
+      )
+        .setKeySize(2048)
+        .setDigests(java.security.KeyProperties.DIGEST_SHA1, java.security.KeyProperties.DIGEST_SHA256)
+        .setEncryptionPaddings(java.security.KeyProperties.ENCRYPTION_PADDING_RSA_OAEP)
+        .setUserAuthenticationRequired(false)
+        .build()
+      gen.initialize(spec)
+      gen.generateKeyPair()
     }
+    return ks
+  }
+
+  /** 加密导出 v3 解密：内容密钥由调用方传入（服务端经设备公钥包裹下发、Keystore 解包），AAD 绑定插件 key + 版本号 */
+  private fun decryptPluginHtmlWithKeyInternal(html: String, keyHex: String): String {
     val m = Regex("<script[^>]*id=\"echox-enc-payload\"[^>]*>([\\s\\S]*?)</script>", RegexOption.IGNORE_CASE).find(html)
       ?: return org.json.JSONObject().put("ok", false).put("error", "加密数据缺失，请重新导出").toString()
     val payload = org.json.JSONObject(m.groupValues[1].trim())
     val version = payload.optInt("v", 0)
-    if (version != 2) {
+    if (version != 3) {
       return org.json.JSONObject().put("ok", false).put("error", "不支持的加密版本，请重新导出").toString()
     }
     val keyId = payload.optString("k", "").trim().lowercase()
+    val pluginVer = payload.optString("ver", "")
     if (keyId.isEmpty()) {
       return org.json.JSONObject().put("ok", false).put("error", "缺少插件标识").toString()
     }
-    val salt = android.util.Base64.decode(payload.getString("salt"), android.util.Base64.DEFAULT)
+    val keyBytes = hexToBytes(keyHex)
+    if (keyBytes.size != 32) {
+      return org.json.JSONObject().put("ok", false).put("error", "内容密钥无效").toString()
+    }
     val iv = android.util.Base64.decode(payload.getString("iv"), android.util.Base64.DEFAULT)
     val data = android.util.Base64.decode(payload.getString("data"), android.util.Base64.DEFAULT)
-    val iter = payload.optInt("iter", 20000)
-    val hostKey = pluginHostKeyInternal(keyId)
-    val keyBytes = pbkdf2Sha256(hostKey.toByteArray(Charsets.UTF_8), salt, iter, 32)
     val cipher = javax.crypto.Cipher.getInstance("AES/GCM/NoPadding")
     cipher.init(
       javax.crypto.Cipher.DECRYPT_MODE,
       javax.crypto.spec.SecretKeySpec(keyBytes, "AES"),
       javax.crypto.spec.GCMParameterSpec(128, iv)
     )
-    cipher.updateAAD(("echox-enc:" + keyId).toByteArray(Charsets.UTF_8))
+    cipher.updateAAD(("echox-enc-v3:" + keyId + ":" + pluginVer).toByteArray(Charsets.UTF_8))
     val plain = cipher.doFinal(data)
     return org.json.JSONObject().put("ok", true).put("html", String(plain, Charsets.UTF_8)).toString()
   }
 
-  /** PBKDF2-HMAC-SHA256（手写实现，避免依赖不同 Android 版本 / ROM 的 SecretKeyFactory 差异） */
-  private fun pbkdf2Sha256(password: ByteArray, salt: ByteArray, iterations: Int, dkLen: Int): ByteArray {
-    val mac = javax.crypto.Mac.getInstance("HmacSHA256")
-    val spec = javax.crypto.spec.SecretKeySpec(password, "HmacSHA256")
-    val hLen = 32
-    val blocks = (dkLen + hLen - 1) / hLen
-    val out = ByteArray(blocks * hLen)
-    for (b in 1..blocks) {
-      val block = ByteArray(salt.size + 4)
-      System.arraycopy(salt, 0, block, 0, salt.size)
-      block[salt.size] = (b ushr 24).toByte()
-      block[salt.size + 1] = (b ushr 16).toByte()
-      block[salt.size + 2] = (b ushr 8).toByte()
-      block[salt.size + 3] = b.toByte()
-      mac.init(spec)
-      var u = mac.doFinal(block)
-      val t = u.copyOf()
-      for (i in 1 until iterations) {
-        mac.init(spec)
-        u = mac.doFinal(u)
-        for (j in t.indices) t[j] = (t[j].toInt() xor u[j].toInt()).toByte()
-      }
-      System.arraycopy(t, 0, out, (b - 1) * hLen, hLen)
+  private fun hexToBytes(hex: String): ByteArray {
+    val clean = hex.trim().lowercase()
+    if (clean.isEmpty() || clean.length % 2 != 0) return ByteArray(0)
+    val out = ByteArray(clean.length / 2)
+    for (i in out.indices) {
+      val hi = "0123456789abcdef".indexOf(clean[i * 2])
+      val lo = "0123456789abcdef".indexOf(clean[i * 2 + 1])
+      if (hi < 0 || lo < 0) return ByteArray(0)
+      out[i] = ((hi shl 4) or lo).toByte()
     }
-    return out.copyOf(dkLen)
+    return out
+  }
+
+  /** 目录占用字节数（迭代遍历，异常一律当 0） */
+  private fun dirBytes(file: File?): Long {
+    if (file == null || !file.exists()) return 0L
+    var total = 0L
+    val stack = java.util.ArrayDeque<File>()
+    stack.push(file)
+    var guard = 0
+    while (stack.isNotEmpty() && guard < 300000) {
+      guard++
+      val f = stack.pop()
+      try {
+        if (f.isFile) {
+          total += f.length()
+        } else {
+          f.listFiles()?.forEach { stack.push(it) }
+        }
+      } catch (_: Exception) {
+      }
+    }
+    return total
+  }
+
+  /** 目录占用与文件数：[字节数, 文件数] */
+  private fun dirInfo(file: File?): LongArray {
+    val out = longArrayOf(0L, 0L)
+    if (file == null || !file.exists()) return out
+    val stack = java.util.ArrayDeque<File>()
+    stack.push(file)
+    var guard = 0
+    while (stack.isNotEmpty() && guard < 300000) {
+      guard++
+      val f = stack.pop()
+      try {
+        if (f.isFile) {
+          out[0] += f.length()
+          out[1] += 1L
+        } else {
+          f.listFiles()?.forEach { stack.push(it) }
+        }
+      } catch (_: Exception) {
+      }
+    }
+    return out
+  }
+
+  private fun jsonDirInfo(file: File?): org.json.JSONObject {
+    val info = dirInfo(file)
+    return org.json.JSONObject().put("bytes", info[0]).put("count", info[1])
+  }
+
+  /** 存储空间统计：私有缓存 / WebView 缓存 / 数据库 / 公共目录 EchoxDownload 各子目录 / 安装包 / 整机剩余 */
+  private fun storageReportInternal(): String {
+    val ctx = context
+    val dataDir = try { File(ctx.applicationInfo.dataDir) } catch (_: Exception) { null }
+    val webviewDir = if (dataDir != null) File(dataDir, "app_webview") else null
+    val webviewCacheDirs = listOf(
+      if (webviewDir != null) File(webviewDir, "Default/Cache") else null,
+      if (webviewDir != null) File(webviewDir, "Default/Code Cache") else null,
+      if (webviewDir != null) File(webviewDir, "Default/HTTP Cache") else null,
+      if (webviewDir != null) File(webviewDir, "Default/GPUCache") else null,
+      if (webviewDir != null) File(webviewDir, "Default/Service Worker/CacheStorage") else null,
+      if (webviewDir != null) File(webviewDir, "Default/Service Worker/ScriptCache") else null,
+      if (webviewDir != null) File(webviewDir, "GrShaderCache") else null,
+      if (webviewDir != null) File(webviewDir, "ShaderCache") else null,
+      if (webviewDir != null) File(webviewDir, "Default/DawnGraphiteCache") else null,
+      if (webviewDir != null) File(webviewDir, "Default/DawnWebGPUCache") else null
+    )
+    var webviewCacheBytes = 0L
+    for (d in webviewCacheDirs) {
+      webviewCacheBytes += dirBytes(d)
+    }
+    var apkBytes = 0L
+    try {
+      apkBytes = File(ctx.applicationInfo.sourceDir ?: "").length()
+    } catch (_: Exception) {
+    }
+    val cacheDirBytes = dirBytes(ctx.cacheDir)
+    val externalCacheBytes = try { dirBytes(ctx.externalCacheDir) } catch (_: Exception) { 0L }
+    val codeCacheBytes = try { dirBytes(ctx.codeCacheDir) } catch (_: Exception) { 0L }
+    val filesBytes = dirBytes(ctx.filesDir)
+    val dbBytes = try { dirBytes(ctx.getDatabasePath("echox_probe").parentFile) } catch (_: Exception) { 0L }
+    val prefsBytes = if (dataDir != null) dirBytes(File(dataDir, "shared_prefs")) else 0L
+    val webviewTotal = dirBytes(webviewDir)
+
+    val root = File(Environment.getExternalStorageDirectory().absolutePath, "Download/EchoxDownload")
+    val sourceInfo = jsonDirInfo(File(root, "Source Code"))
+    val pluginsInfo = jsonDirInfo(File(root, "Plugins"))
+    val agentDir = File(root, "Agent")
+    val agentInfo = jsonDirInfo(agentDir)
+    val agentUserInfo = jsonDirInfo(File(agentDir, "user"))
+
+    var totalBytes = 0L
+    var freeBytes = 0L
+    try {
+      val stat = android.os.StatFs(Environment.getExternalStorageDirectory().absolutePath)
+      totalBytes = stat.totalBytes
+      freeBytes = stat.availableBytes
+    } catch (_: Exception) {
+    }
+
+    val app = org.json.JSONObject()
+      .put("apk", apkBytes)
+      .put("cache", cacheDirBytes + externalCacheBytes)
+      .put("externalCache", externalCacheBytes)
+      .put("codeCache", codeCacheBytes)
+      .put("webviewCache", webviewCacheBytes)
+      .put("webviewData", webviewTotal)
+      .put("files", filesBytes)
+      .put("databases", dbBytes)
+      .put("prefs", prefsBytes)
+
+    val echox = org.json.JSONObject()
+      .put("accessible", root.canRead())
+      .put("root", root.absolutePath)
+      .put("total", dirBytes(root))
+      .put("source", sourceInfo)
+      .put("plugins", pluginsInfo)
+      .put("agent", agentInfo)
+      .put("agentUser", agentUserInfo)
+
+    return org.json.JSONObject()
+      .put("ok", true)
+      .put("total", totalBytes)
+      .put("free", freeBytes)
+      .put("app", app)
+      .put("echox", echox)
+      .toString()
+  }
+
+  private fun deleteRecursiveQuiet(f: File) {
+    try {
+      if (f.isDirectory) {
+        f.listFiles()?.forEach { deleteRecursiveQuiet(it) }
+      }
+      f.delete()
+    } catch (_: Exception) {
+    }
+  }
+
+  /** 清理可安全删除的缓存：cache / code_cache / 外置缓存 + WebView 的 HTTP / 代码 / GPU / Service Worker 缓存（保留登录态与插件本地记录） */
+  private fun clearStorageCacheInternal(): String {
+    val ctx = context
+    val targets = mutableListOf<File?>()
+    targets.add(ctx.cacheDir)
+    targets.add(ctx.codeCacheDir)
+    targets.add(try { ctx.externalCacheDir } catch (_: Exception) { null })
+    val dataDir = try { File(ctx.applicationInfo.dataDir) } catch (_: Exception) { null }
+    if (dataDir != null) {
+      val wv = File(dataDir, "app_webview")
+      targets.add(File(wv, "Default/Cache"))
+      targets.add(File(wv, "Default/Code Cache"))
+      targets.add(File(wv, "Default/HTTP Cache"))
+      targets.add(File(wv, "Default/GPUCache"))
+      targets.add(File(wv, "Default/Service Worker/CacheStorage"))
+      targets.add(File(wv, "Default/Service Worker/ScriptCache"))
+      targets.add(File(wv, "GrShaderCache"))
+      targets.add(File(wv, "ShaderCache"))
+      targets.add(File(wv, "Default/DawnGraphiteCache"))
+      targets.add(File(wv, "Default/DawnWebGPUCache"))
+    }
+    var freed = 0L
+    for (t in targets) {
+      if (t == null || !t.exists()) continue
+      try {
+        val kids = t.listFiles() ?: continue
+        for (k in kids) {
+          freed += dirBytes(k)
+          deleteRecursiveQuiet(k)
+        }
+      } catch (_: Exception) {
+      }
+    }
+    return org.json.JSONObject().put("ok", true).put("freed", freed).toString()
   }
 
   /** 本地支付环境体检（root / 越狱 / 模拟器 / Frida / Xposed / 调试器）：只做本地信号，异常一律 unknown，不当成 clean */

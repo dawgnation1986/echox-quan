@@ -195,7 +195,7 @@
       </button>
       <button type="button" id="btnExportEnc" class="export-option">
         <span class="export-option-title">加密导出 · &lt;key&gt;.enc.html</span>
-        <span class="export-option-desc">模块内容用 AES-256-GCM 加密并绑定 Echox 宿主：普通浏览器 / 其他 App 只能看到锁提示，只有在 Echox APP 的插件 WebView 里才解密运行，防止被直接拷贝或改源码。</span>
+        <span class="export-option-desc">模块内容用 AES-256-GCM 加密，密钥由服务端按插件与版本派生（导出时需连上数据库）。普通浏览器 / 其他 App 只能看到锁提示；在 Echox APP 里需登录并首次联网验证，验证后经本机 Keystore 缓存可离线运行。</span>
       </button>
     </div>
     <div class="dialog-actions">

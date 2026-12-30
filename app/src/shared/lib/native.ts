@@ -69,7 +69,11 @@ type EchoxNativeModule = {
   showCallOverlay(name: string, video: boolean, elapsedSec: number): boolean;
   hideCallOverlay(): void;
   securityScan?(): string;
-  decryptPluginHtml?(html: string): string;
+  pluginDevicePubKey?(): Promise<string>;
+  pluginUnwrapKey?(wrapped: string): Promise<string>;
+  decryptPluginHtmlWithKey?(html: string, keyHex: string): Promise<string>;
+  storageReport?(): Promise<string>;
+  clearStorageCache?(): Promise<string>;
 };
 
 export type DeviceRiskStatus = 'clean' | 'compromised' | 'unknown';
@@ -96,32 +100,12 @@ export function scanDeviceSecurity(): DeviceRiskReport {
   }
 }
 
-export type DecryptPluginResult = { ok: boolean; html: string; error?: string };
-
 /**
- * 加密导出的插件 HTML 交给 APP 原生层解密（密钥只在原生 Kotlin 里，WebView / JS 拿不到）；
- * 未加密的 HTML 原样返回；Web / 旧包返回报错。
- */
-export function decryptPluginHtmlIfEncrypted(html: string): DecryptPluginResult {
-  const raw = String(html || '');
-  if (raw.indexOf('echox-enc-payload') < 0) return { ok: true, html: raw };
-  if (Platform.OS !== 'android' || !nativeModule || typeof nativeModule.decryptPluginHtml !== 'function') {
-    return { ok: false, html: '', error: '这是加密导出的模块，需要安装新版 Echox APP 才能运行' };
-  }
-  try {
-    const data = JSON.parse(String(nativeModule.decryptPluginHtml(raw) || '{}'));
-    if (data && data.ok && typeof data.html === 'string') return { ok: true, html: data.html };
-    return { ok: false, html: '', error: (data && data.error) || '解密失败，请重新导出后再安装' };
-  } catch {
-    return { ok: false, html: '', error: '解密失败，请重新导出后再安装' };
-  }
-}
-
-/**
- * EchoxNative（modules/echox-native，Android 本地原生模块）：
- * - getLocation：LocationManager 直接定位，不依赖 Google Play 服务
- * - ssh*：JSch 实现的 SSH 客户端
- * 用 optional 加载，Web / Expo Go / 尚未装新版 APK 时返回 null，由调用方走兜底。
+ * 加密插件 v3 原生能力（Android）：
+ * - pluginDevicePubKey：取 Android Keystore 里不可导出的 RSA-2048 设备公钥（用于向服务端换密钥）
+ * - pluginUnwrapKey：用 Keystore 私钥解包服务端下发的包裹密文，得到内容密钥 hex
+ * - decryptPluginHtmlWithKey：用内容密钥做 AES-256-GCM 解密（AAD 绑定插件 key + 版本号）
+ * 密钥材料不在此处生成，APK 里也不再内置主密钥；Web / 旧包返回不可用。
  */
 let nativeModule: EchoxNativeModule | null = null;
 if (Platform.OS === 'android') {
@@ -132,6 +116,120 @@ if (Platform.OS === 'android') {
   }
 }
 
+export const hasPluginCrypto =
+  Platform.OS === 'android' &&
+  !!nativeModule &&
+  typeof nativeModule.pluginDevicePubKey === 'function' &&
+  typeof nativeModule.pluginUnwrapKey === 'function' &&
+  typeof nativeModule.decryptPluginHtmlWithKey === 'function';
+
+export type PluginCryptoResult = { ok: boolean; error?: string; pub?: string; key?: string; html?: string };
+
+function parseNativeJson(raw: any): any {
+  try {
+    const data = JSON.parse(String(raw || '{}'));
+    return data && typeof data === 'object' ? data : {};
+  } catch {
+    return {};
+  }
+}
+
+export async function nativePluginDevicePubKey(): Promise<PluginCryptoResult> {
+  if (!hasPluginCrypto || !nativeModule?.pluginDevicePubKey) {
+    return { ok: false, error: '当前安装包不支持加密模块，请安装新版 Echox APP' };
+  }
+  try {
+    return parseNativeJson(await nativeModule.pluginDevicePubKey());
+  } catch {
+    return { ok: false, error: '读取设备公钥失败' };
+  }
+}
+
+export async function nativePluginUnwrapKey(wrapped: string): Promise<PluginCryptoResult> {
+  if (!hasPluginCrypto || !nativeModule?.pluginUnwrapKey) {
+    return { ok: false, error: '当前安装包不支持加密模块，请安装新版 Echox APP' };
+  }
+  try {
+    return parseNativeJson(await nativeModule.pluginUnwrapKey(String(wrapped || '')));
+  } catch {
+    return { ok: false, error: '解包设备密钥失败' };
+  }
+}
+
+export async function nativeDecryptPluginHtmlWithKey(html: string, keyHex: string): Promise<PluginCryptoResult> {
+  if (!hasPluginCrypto || !nativeModule?.decryptPluginHtmlWithKey) {
+    return { ok: false, error: '当前安装包不支持加密模块，请安装新版 Echox APP' };
+  }
+  try {
+    return parseNativeJson(await nativeModule.decryptPluginHtmlWithKey(String(html || ''), String(keyHex || '')));
+  } catch {
+    return { ok: false, error: '解密失败，请重新导出后再安装' };
+  }
+}
+
+export type NativeStorageReportData = {
+  apk: number;
+  cache: number;
+  externalCache: number;
+  codeCache: number;
+  webviewCache: number;
+  webviewData: number;
+  files: number;
+  databases: number;
+  prefs: number;
+};
+
+export type NativeDirInfo = { bytes: number; count: number };
+
+export type NativeStorageReport = {
+  ok: boolean;
+  error?: string;
+  total?: number;
+  free?: number;
+  app?: NativeStorageReportData;
+  echox?: {
+    accessible?: boolean;
+    root?: string;
+    total?: number;
+    source?: NativeDirInfo;
+    plugins?: NativeDirInfo;
+    agent?: NativeDirInfo;
+    agentUser?: NativeDirInfo;
+  };
+};
+
+/** 存储空间统计（Android 原生遍历目录；Web / 旧包返回 ok:false） */
+export async function nativeStorageReport(): Promise<NativeStorageReport> {
+  if (Platform.OS !== 'android' || !nativeModule || typeof nativeModule.storageReport !== 'function') {
+    return { ok: false, error: '当前安装包不支持存储空间统计，请安装新版 Echox APP' };
+  }
+  try {
+    const data = parseNativeJson(await nativeModule.storageReport());
+    return { ok: !!data.ok, ...data };
+  } catch {
+    return { ok: false, error: '统计存储空间失败' };
+  }
+}
+
+/** 清理可安全删除的缓存（应用缓存 + WebView 缓存；保留登录态、设置与插件本地记录） */
+export async function nativeClearStorageCache(): Promise<{ ok: boolean; freed?: number; error?: string }> {
+  if (Platform.OS !== 'android' || !nativeModule || typeof nativeModule.clearStorageCache !== 'function') {
+    return { ok: false, error: '当前安装包不支持清理缓存，请安装新版 Echox APP' };
+  }
+  try {
+    const data = parseNativeJson(await nativeModule.clearStorageCache());
+    return { ok: !!data.ok, freed: Number(data.freed || 0), error: data.error ? String(data.error) : undefined };
+  } catch {
+    return { ok: false, error: '清理缓存失败' };
+  }
+}
+
+/**
+ * EchoxNative（modules/echox-native，Android 本地原生模块）：
+ * - getLocation：LocationManager 直接定位，不依赖 Google Play 服务
+ * - ssh*：JSch 实现的 SSH 客户端
+ * 用 optional 加载，Web / Expo Go / 尚未装新版 APK 时返回 null，由调用方走兜底。
+ */
 export const hasNativeLocation = !!nativeModule;
 
 /** 通话系统级悬浮窗 / 贴耳熄屏（Android；Web / 旧包静默降级） */

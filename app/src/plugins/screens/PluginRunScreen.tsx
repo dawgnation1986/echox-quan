@@ -11,7 +11,7 @@ import { Backdrop, Loader, Press, TopBar, useToast } from '../../shared/componen
 import { useAuth } from '../../shared/lib/auth';
 import { RootStackParamList } from '../../shared/navigation';
 import { apiBase } from '../../shared/lib/api';
-import { decryptPluginHtmlIfEncrypted } from '../../shared/lib/native';
+import { isEncryptedPluginHtml, unlockPluginHtml } from '../unlock';
 import { colors } from '../../shared/theme/theme';
 import { useTheme } from '../../shared/theme/theme-mode';
 import { getInstalledPlugin, InstalledPlugin, touchPlugin } from '../store';
@@ -70,6 +70,7 @@ export function PluginRunScreen() {
   const [viewHtml, setViewHtml] = useState('');
   const [decryptError, setDecryptError] = useState('');
   const [ready, setReady] = useState(false);
+  const [unlocking, setUnlocking] = useState(false);
   const [reloadKey, setReloadKey] = useState(0);
   const [titleOverride, setTitleOverride] = useState('');
   const touchedRef = useRef(false);
@@ -78,16 +79,27 @@ export function PluginRunScreen() {
   useFocusEffect(
     useCallback(() => {
       let alive = true;
-      getInstalledPlugin(key)
-        .then((item) => {
+      setReady(false);
+      setUnlocking(false);
+      (async () => {
+        try {
+          const item = await getInstalledPlugin(key);
           if (!alive) return;
           setPlugin(item);
-          // 加密导出的模块由原生层解密后再交给 WebView（JS 里没有密钥）
           const rawHtml = item && item.enabled ? item.html || '' : '';
-          if (rawHtml) {
-            const decoded = decryptPluginHtmlIfEncrypted(rawHtml);
+          if (rawHtml && isEncryptedPluginHtml(rawHtml)) {
+            // 加密模块：首次联网向服务端换密钥（Keystore 包裹），之后用本机缓存离线解包，再交给 WebView
+            setUnlocking(true);
+            setViewHtml('');
+            setDecryptError('');
+            const decoded = await unlockPluginHtml(rawHtml);
+            if (!alive) return;
             setViewHtml(decoded.ok ? decoded.html : '');
             setDecryptError(decoded.ok ? '' : decoded.error || '解密失败，请重新导出后再安装');
+            setUnlocking(false);
+          } else if (rawHtml) {
+            setViewHtml(rawHtml);
+            setDecryptError('');
           } else {
             setViewHtml('');
             setDecryptError('');
@@ -97,10 +109,13 @@ export function PluginRunScreen() {
             touchedRef.current = true;
             touchPlugin(key).catch(() => undefined);
           }
-        })
-        .finally(() => {
-          if (alive) setReady(true);
-        });
+        } finally {
+          if (alive) {
+            setUnlocking(false);
+            setReady(true);
+          }
+        }
+      })();
       return () => {
         alive = false;
       };
@@ -220,9 +235,10 @@ export function PluginRunScreen() {
           ) : undefined
         }
       />
-      {!ready ? (
-        <View style={{ paddingTop: 50 }}>
+      {!ready || unlocking ? (
+        <View style={{ paddingTop: 50, alignItems: 'center' }}>
           <Loader />
+          {unlocking ? <Text style={[styles.unlockTip, { color: t.muted }]}>正在验证模块授权…</Text> : null}
         </View>
       ) : canRun ? (
         <View style={styles.webWrap}>
@@ -264,5 +280,6 @@ const styles = StyleSheet.create({
   },
   webWrap: { flex: 1, marginHorizontal: 10, marginBottom: 8, borderRadius: 16, overflow: 'hidden', backgroundColor: '#ffffff' },
   center: { flex: 1, alignItems: 'center', justifyContent: 'center', gap: 10, paddingHorizontal: 34 },
+  unlockTip: { marginTop: 12, fontSize: 12.5 },
   tip: { fontSize: 13, textAlign: 'center', lineHeight: 19 },
 });
