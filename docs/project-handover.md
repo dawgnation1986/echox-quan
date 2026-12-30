@@ -963,3 +963,9 @@ git -c http.proxy=http://127.0.0.1:7897 -c http.sslBackend=openssl push origin H
 - JS/APP：`native.ts` 去掉 `pluginHostKey`，新增 `decryptPluginHtmlIfEncrypted(html)`（不含 `echox-enc-payload` 原样返回；非 Android/旧包报"需要安装新版 Echox APP"；解析原生 JSON）；`PluginRunScreen` 加载插件后先走原生解密得到 `viewHtml`（或 `decryptError`），WebView 只拿到明文 HTML；移除 `__ECHOX_KEY__` 注入（仍保留 `__ECHOX_HOST__=1` 供环境判断）。旧 v1 加密文件作废，需重新导出。
 - 验证：`.cache/cdp-game.mjs` 重写加密部分后 26 项断言全过：静态锁页文案（含"原生层"）、浏览器无 canvas 无明文；导出文件里无 `crypto.subtle/partA/__ECHOX_KEY__/fromCharCode`、无宿主密钥；payload 仅 v/k/iter/salt/iv/data；`decryptEncryptedHtml` 解出 649KB 完整 HTML 并能在浏览器跑出游戏画面；改 key 搬运解密失败（Unsupported state/authenticate）、篡改密文 GCM 失败；`.cache/test-mcp-studio.mjs` 25 项全过（加密导出壳不含明文/解密代码）。`npx tsc --noEmit` 0 错；web 重建并上传生产。新的 `neon-rush.enc.html`（889,189 字节）已导出并替换到 `D:/Download/neon-rush.enc.html`（旧 v1 文件被覆盖，旧文件本来就能被破解）。
 - 安全边界（回复用户时说明）：账号授权弹窗与用户信息来自 APP 原生（Alert/Inject），但模块内部用 `echox.getUser()/localStorage` 做的任何"校验"都是客户端，能被伪造；需要可信校验的逻辑必须放服务端。原生解密挡住的是"只拿到导出文件"的人；拿到 APK 逆向原生层仍可能还原，客户端加密不是绝对 DRM。真机需装新 APK 验证 Kotlin 解密（CI 编译后）。
+
+### 授权头像 & 游戏头像显示（2026-12-30 深夜）
+- 现象：用户反馈一键授权后游戏拿到 id 但没显示头像。原因：`echox.authorize()` / `__ECHOX_USER__` 里其实已带 `avatar`（user_self 返回的是 upload_url 绝对地址），但 `neon-rush.tsx` 此前只用昵称首字画圆形占位，从没渲染 `avatar` 图片。
+- 修：`plugin-sdk/examples/neon-rush.tsx` 用 `avatarUrl` 渲染 `<img class="nr-avatar-img" src={avatarUrl} onError={...}>`（HUD 用户胶囊 + 菜单账号卡两处），加载失败或为空回退昵称首字；`.nr-avatar/.nr-account-avatar` 加 overflow hidden、`.nr-avatar-img` object-fit cover。版本 1.0.1（本地 id=10、生产 id=6 均已更新，666,423 字节；加密导出 890,125B 覆盖到 D:/Download/neon-rush.enc.html）。
+- 宿主：`PluginRunScreen` 新增 `normalizeAvatar(url)`：http(s)/data/blob 原样，`//` 补 https，其他按 `apiBase()` 拼成绝对地址；`me`（注入 `__ECHOX_USER__`）与 auth 回包的 `publicUser.avatar` 都过一遍（WebView baseUrl 是虚拟域名，相对路径头像加载不到）。
+- 验证：cdp-game 增至 27 项断言全过（新增：带 data URI 头像的用户 reload 后菜单卡片 + HUD 胶囊都出现 `.nr-avatar-img` 且 naturalWidth>0；截图 game-2b-avatar.png 可见红色圆形头像）；其他 26 项仍过；`tsc --noEmit` 0 错；web 重建上传。

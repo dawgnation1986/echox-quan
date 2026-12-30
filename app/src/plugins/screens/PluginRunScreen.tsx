@@ -10,6 +10,7 @@ import { InAppWebView, InAppWebViewHandle } from '../../shared/components/InAppW
 import { Backdrop, Loader, Press, TopBar, useToast } from '../../shared/components/ui';
 import { useAuth } from '../../shared/lib/auth';
 import { RootStackParamList } from '../../shared/navigation';
+import { apiBase } from '../../shared/lib/api';
 import { decryptPluginHtmlIfEncrypted } from '../../shared/lib/native';
 import { colors } from '../../shared/theme/theme';
 import { useTheme } from '../../shared/theme/theme-mode';
@@ -19,6 +20,17 @@ type Nav = NativeStackNavigationProp<RootStackParamList>;
 type Route = RouteProp<RootStackParamList, 'PluginRun'>;
 
 const PLUGIN_AUTH_KEY = 'echox:plugin:auth:v1';
+
+/** 插件里拿到的头像必须是完整地址（WebView 的 baseUrl 是虚拟域名，相对路径加载不到） */
+function normalizeAvatar(url?: string): string {
+  const v = String(url || '').trim();
+  if (!v) return '';
+  if (/^https?:\/\//i.test(v)) return v;
+  if (v.indexOf('//') === 0) return 'https:' + v;
+  if (v.indexOf('data:') === 0 || v.indexOf('blob:') === 0) return v;
+  const base = apiBase().replace(/\/+$/, '');
+  return base + (v.charAt(0) === '/' ? v : '/' + v);
+}
 
 async function hasPluginAuth(key: string): Promise<boolean> {
   try {
@@ -140,7 +152,7 @@ export function PluginRunScreen() {
             id: user.id,
             nickname: user.nickname || user.username,
             username: user.username,
-            avatar: user.avatar || '',
+            avatar: normalizeAvatar(user.avatar),
             vip_level: user.vip_level || 0,
           };
           const pluginName = plugin?.name || '该插件';
@@ -177,7 +189,7 @@ export function PluginRunScreen() {
         id: user.id,
         nickname: user.nickname || user.username,
         username: user.username,
-        avatar: user.avatar || '',
+        avatar: normalizeAvatar(user.avatar),
         vip_level: user.vip_level || 0,
       }
     : null;

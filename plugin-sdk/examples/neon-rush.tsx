@@ -563,7 +563,8 @@ export default defineModule({
     .nr-coin-card { display: flex; align-items: center; gap: 6px; background: rgba(9, 13, 34, .62); border: 1px solid rgba(253, 224, 71, .35); border-radius: 999px; padding: 5px 12px; font-size: 13px; font-weight: 800; color: #fde68a; backdrop-filter: blur(8px); }
     .nr-coin-dot { width: 10px; height: 10px; border-radius: 3px; transform: rotate(45deg); background: #fbbf24; box-shadow: 0 0 10px rgba(251, 191, 36, .8); }
     .nr-user-chip { display: flex; align-items: center; gap: 6px; background: rgba(9, 13, 34, .58); border: 1px solid rgba(167, 139, 250, .35); border-radius: 999px; padding: 4px 10px 4px 5px; font-size: 11.5px; color: #ddd6fe; backdrop-filter: blur(8px); }
-    .nr-avatar { width: 20px; height: 20px; border-radius: 50%; background: linear-gradient(135deg, #8b5cf6, #22d3ee); color: #fff; font-size: 11px; font-weight: 800; display: flex; align-items: center; justify-content: center; }
+    .nr-avatar { width: 20px; height: 20px; border-radius: 50%; background: linear-gradient(135deg, #8b5cf6, #22d3ee); color: #fff; font-size: 11px; font-weight: 800; display: flex; align-items: center; justify-content: center; overflow: hidden; }
+    .nr-avatar-img { width: 100%; height: 100%; object-fit: cover; display: block; }
     .nr-hint { position: absolute; left: 0; right: 0; bottom: 18px; text-align: center; font-size: 11px; color: rgba(226, 232, 240, .62); letter-spacing: .4px; pointer-events: none; z-index: 3; }
 
     .nr-overlay { position: absolute; inset: 0; z-index: 5; display: flex; flex-direction: column; align-items: center; justify-content: center; padding: 26px 20px; background: radial-gradient(circle at 50% 28%, rgba(76, 29, 149, .42), rgba(6, 9, 22, .88) 62%); backdrop-filter: blur(3px); overflow-y: auto; }
@@ -581,7 +582,8 @@ export default defineModule({
 
     .nr-account { margin-top: 16px; width: 100%; max-width: 300px; display: flex; flex-direction: column; gap: 8px; }
     .nr-account-card { display: flex; align-items: center; gap: 10px; padding: 9px 12px; border-radius: 14px; background: rgba(15, 23, 55, .72); border: 1px solid rgba(139, 92, 246, .4); }
-    .nr-account-avatar { width: 34px; height: 34px; border-radius: 50%; background: linear-gradient(135deg, #8b5cf6, #22d3ee); color: #fff; font-size: 15px; font-weight: 800; display: flex; align-items: center; justify-content: center; flex: 0 0 auto; }
+    .nr-account-avatar { width: 34px; height: 34px; border-radius: 50%; background: linear-gradient(135deg, #8b5cf6, #22d3ee); color: #fff; font-size: 15px; font-weight: 800; display: flex; align-items: center; justify-content: center; flex: 0 0 auto; overflow: hidden; }
+    .nr-account-avatar .nr-avatar-img { border-radius: 50%; }
     .nr-account-info { flex: 1; min-width: 0; }
     .nr-account-name { font-size: 13px; font-weight: 700; color: #f5f3ff; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
     .nr-account-sub { font-size: 10.5px; color: #a5b4fc; margin-top: 1px; }
@@ -611,6 +613,8 @@ export default defineModule({
     const [user, setUser] = useState<GameUser | null>(() => loadUser());
     const [authBusy, setAuthBusy] = useState(false);
     const [lastRun, setLastRun] = useState({ score: 0, coins: 0, newBest: false });
+    // 头像加载失败（过期链接 / 非图片）时回退显示昵称首字
+    const [avatarFailed, setAvatarFailed] = useState('');
 
     const gameRef = useRef<Engine | null>(null);
     const userRef = useRef<GameUser | null>(user);
@@ -711,6 +715,7 @@ export default defineModule({
     }, []);
 
     const avatarText = user ? (user.nickname || user.username || '?').slice(0, 1).toUpperCase() : '';
+    const avatarUrl = user && user.avatar && user.avatar !== avatarFailed ? user.avatar : '';
 
     return (
       <div class="nr-root">
@@ -734,7 +739,9 @@ export default defineModule({
             ) : null}
             {user ? (
               <div class="nr-user-chip">
-                <span class="nr-avatar">{avatarText}</span>
+                <span class="nr-avatar">
+                  {avatarUrl ? <img class="nr-avatar-img" src={avatarUrl} onError={() => setAvatarFailed(avatarUrl)} /> : avatarText}
+                </span>
                 <span>{user.nickname || user.username}</span>
               </div>
             ) : null}
@@ -766,7 +773,9 @@ export default defineModule({
               <div class="nr-account">
                 {user ? (
                   <div class="nr-account-card">
-                    <div class="nr-account-avatar">{avatarText}</div>
+                    <div class="nr-account-avatar">
+                      {avatarUrl ? <img class="nr-avatar-img" src={avatarUrl} onError={() => setAvatarFailed(avatarUrl)} /> : avatarText}
+                    </div>
                     <div class="nr-account-info">
                       <div class="nr-account-name">{user.nickname || user.username}</div>
                       <div class="nr-account-sub">ID {user.id} · 成绩已存到账号</div>
