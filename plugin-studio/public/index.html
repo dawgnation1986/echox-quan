@@ -1,0 +1,194 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Echox 模块工坊</title>
+  <link rel="stylesheet" href="/studio.css">
+</head>
+<body>
+<div id="app" class="app">
+  <header class="topbar">
+    <div class="brand">
+      <div class="brand-mark">E</div>
+      <div class="brand-text">
+        <div class="brand-title">Echox 模块工坊</div>
+        <div class="brand-sub">TSX 编写 · 实时编译预览 · 一键发布</div>
+      </div>
+    </div>
+    <div class="top-actions">
+      <button type="button" id="btnNew" class="btn">＋ 新建项目</button>
+      <button type="button" id="btnInfo" class="btn">插件信息</button>
+      <button type="button" id="btnTutorial" class="btn">编写教程</button>
+      <button type="button" id="btnExport" class="btn">导出 HTML</button>
+      <button type="button" id="btnPublish" class="btn btn-primary">发布到插件商店</button>
+    </div>
+  </header>
+
+  <div class="body">
+    <aside class="sidebar">
+      <div class="side-head">
+        <span>项目</span>
+        <span id="projectCount" class="side-count">0</span>
+      </div>
+      <div id="projectList" class="project-list"></div>
+      <div class="side-foot">
+        项目保存在 <code>plugin-studio/projects/</code>
+      </div>
+    </aside>
+
+    <main class="workbench">
+      <section class="editor-pane">
+        <div class="pane-head">
+          <div class="file-tab">
+            <span id="dirtyDot" class="dirty-dot"></span>
+            <span>main.tsx</span>
+          </div>
+          <div class="pane-tools">
+            <span id="compileBadge" class="badge">准备中</span>
+            <button type="button" id="btnReload" class="btn btn-small">重新编译</button>
+            <button type="button" id="btnSave" class="btn btn-small btn-ink">保存</button>
+          </div>
+        </div>
+        <div id="editorHost" class="editor-host"></div>
+        <div id="emptyState" class="empty-state hidden">
+          <div class="empty-title">还没有项目</div>
+          <div class="empty-sub">点「新建项目」选一个模板开始写 TSX，右侧会实时编译并预览；满意后导出 HTML 或一键发布到插件商店。</div>
+          <button type="button" id="btnEmptyNew" class="btn btn-primary">＋ 新建第一个项目</button>
+        </div>
+      </section>
+
+      <section class="preview-pane">
+        <div class="pane-head">
+          <div class="pane-title">实时预览</div>
+          <div class="pane-tools">
+            <div class="seg" role="group" aria-label="预览主题">
+              <button type="button" id="btnThemeLight" class="seg-btn on">浅色</button>
+              <button type="button" id="btnThemeDark" class="seg-btn">深色</button>
+            </div>
+            <button type="button" id="btnRefreshPreview" class="btn btn-small">刷新</button>
+          </div>
+        </div>
+        <div class="phone-wrap">
+          <div class="phone">
+            <div class="phone-notch"></div>
+            <iframe id="previewFrame" class="preview-frame" sandbox="allow-scripts allow-same-origin allow-forms allow-modals" title="模块预览"></iframe>
+          </div>
+        </div>
+        <div class="output-pane">
+          <div class="output-head">
+            <span>编译与运行输出</span>
+            <button type="button" id="btnClearOutput" class="link-btn">清空</button>
+          </div>
+          <div id="outputList" class="output-list"></div>
+        </div>
+      </section>
+    </main>
+  </div>
+
+  <aside id="tutorialPane" class="tutorial-pane hidden">
+    <div class="pane-head tutorial-head">
+      <div class="pane-title">模块编写教程</div>
+      <button type="button" id="btnCloseTutorial" class="btn btn-small">关闭</button>
+    </div>
+    <article id="tutorialBody" class="tutorial-body"></article>
+  </aside>
+</div>
+
+<dialog id="dlgNew" class="dialog">
+  <form id="newForm" class="dialog-body">
+    <h2 class="dialog-title">新建项目</h2>
+    <p class="dialog-desc">项目保存在 <code>plugin-studio/projects/&lt;key&gt;/</code>，编译后的单文件 HTML 可以在 APP 插件商店下载运行。</p>
+    <label class="field">
+      <span class="field-label">项目标识 key</span>
+      <input id="newKey" class="input" placeholder="例如 water-tracker" autocomplete="off" spellcheck="false">
+      <span class="field-hint">小写字母、数字、下划线、短横线，2-40 位；也是插件商店里的唯一标识</span>
+    </label>
+    <label class="field">
+      <span class="field-label">模块名称</span>
+      <input id="newName" class="input" placeholder="例如 喝水打卡" autocomplete="off">
+    </label>
+    <label class="field">
+      <span class="field-label">从模板开始</span>
+      <select id="newTemplate" class="input"></select>
+      <span id="newTemplateDesc" class="field-hint"></span>
+    </label>
+    <div id="newError" class="form-error"></div>
+    <div class="dialog-actions">
+      <button type="button" id="btnNewCancel" class="btn">取消</button>
+      <button type="submit" class="btn btn-primary">创建并开始写</button>
+    </div>
+  </form>
+</dialog>
+
+<dialog id="dlgInfo" class="dialog dialog-wide">
+  <form id="infoForm" class="dialog-body">
+    <h2 class="dialog-title">插件信息</h2>
+    <p class="dialog-desc">这些字段会写进 <code>plugin.json</code>，发布后显示在插件商店里。</p>
+    <div class="field-grid">
+      <label class="field">
+        <span class="field-label">标识 key</span>
+        <input id="infoKey" class="input" readonly>
+      </label>
+      <label class="field">
+        <span class="field-label">版本</span>
+        <input id="infoVersion" class="input" placeholder="1.0.0">
+      </label>
+      <label class="field">
+        <span class="field-label">名称</span>
+        <input id="infoName" class="input" maxlength="60">
+      </label>
+      <label class="field">
+        <span class="field-label">分类</span>
+        <input id="infoCategory" class="input" maxlength="20" placeholder="工具">
+      </label>
+      <label class="field">
+        <span class="field-label">图标（Ionicons 名称）</span>
+        <input id="infoIcon" class="input" placeholder="extension-puzzle-outline">
+      </label>
+      <label class="field">
+        <span class="field-label">主题色</span>
+        <input id="infoColor" class="input" placeholder="#2563eb">
+      </label>
+      <label class="field">
+        <span class="field-label">作者</span>
+        <input id="infoAuthor" class="input" maxlength="40">
+      </label>
+      <label class="field">
+        <span class="field-label">排序（越小越靠前）</span>
+        <input id="infoSort" class="input" type="number" min="0" max="9999">
+      </label>
+    </div>
+    <label class="field">
+      <span class="field-label">一句话简介</span>
+      <input id="infoSummary" class="input" maxlength="160">
+    </label>
+    <label class="field">
+      <span class="field-label">详细说明</span>
+      <textarea id="infoDescription" class="input textarea" rows="4"></textarea>
+    </label>
+    <div id="infoError" class="form-error"></div>
+    <div class="dialog-actions dialog-actions-split">
+      <button type="button" id="btnDeleteProject" class="btn btn-danger">删除项目</button>
+      <span class="grow"></span>
+      <button type="button" id="btnInfoCancel" class="btn">取消</button>
+      <button type="submit" class="btn btn-primary">保存信息</button>
+    </div>
+  </form>
+</dialog>
+
+<dialog id="dlgConfirm" class="dialog">
+  <div class="dialog-body">
+    <h2 id="confirmTitle" class="dialog-title">确认</h2>
+    <p id="confirmText" class="dialog-desc"></p>
+    <div class="dialog-actions">
+      <button type="button" id="btnConfirmNo" class="btn">取消</button>
+      <button type="button" id="btnConfirmYes" class="btn btn-primary">确定了</button>
+    </div>
+  </div>
+</dialog>
+
+<div id="toast" class="toast"></div>
+<script src="/studio.js"></script>
+</body>
+</html>
