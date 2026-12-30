@@ -1,6 +1,11 @@
-import React from 'react';
+import React, { useImperativeHandle, useRef } from 'react';
 import { Linking, StyleSheet } from 'react-native';
 import { WebView, WebViewNavigation } from 'react-native-webview';
+
+export type InAppWebViewHandle = {
+  /** 宿主往当前页面注入一段 JS（插件授权回调等） */
+  injectJavaScript: (script: string) => void;
+};
 
 export type InAppWebViewProps = {
   url?: string;
@@ -18,7 +23,24 @@ export type InAppWebViewProps = {
 const APP_SCHEME = /^(weixin|wechat|alipays|alipay|mqq|mqqapi|mqqwpa|upwallet|unionpay|uppay|bankabc|ccb|cmb|icbc|spdb|bocom|psbc|cebbank|pingan|bestpay|wxpay|openapp):/i;
 
 /** 内置收银台 WebView：保留在 APP 内完成支付，遇到 App 协议时调用外部应用 */
-export function InAppWebView({ url, html, injectedJavaScriptBeforeContentLoaded, onMessage, onScheme, onNavState }: InAppWebViewProps) {
+export const InAppWebView = React.forwardRef<InAppWebViewHandle, InAppWebViewProps>(function InAppWebView(
+  { url, html, injectedJavaScriptBeforeContentLoaded, onMessage, onScheme, onNavState },
+  ref,
+) {
+  const webRef = useRef<WebView>(null);
+  useImperativeHandle(
+    ref,
+    () => ({
+      injectJavaScript: (script: string) => {
+        try {
+          webRef.current?.injectJavaScript(script);
+        } catch {
+          // WebView 已卸载
+        }
+      },
+    }),
+    [],
+  );
   const handleRequest = (req: WebViewNavigation): boolean => {
     const target = req.url || '';
     if (/^https?:\/\//i.test(target)) return true;
@@ -32,6 +54,7 @@ export function InAppWebView({ url, html, injectedJavaScriptBeforeContentLoaded,
 
   return (
     <WebView
+      ref={webRef}
       source={html ? { html, baseUrl: 'https://echox.local/' } : { uri: url || 'about:blank' }}
       originWhitelist={['*']}
       javaScriptEnabled
@@ -48,7 +71,7 @@ export function InAppWebView({ url, html, injectedJavaScriptBeforeContentLoaded,
       style={styles.web}
     />
   );
-}
+});
 
 const styles = StyleSheet.create({
   web: { flex: 1, backgroundColor: '#ffffff' },

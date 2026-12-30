@@ -68,6 +68,34 @@
       }
     },
   };
+  // ---------- 一键授权（APP 宿主弹确认，WebView 回调 __echoxAuthResolve） ----------
+  var pendingAuth = {};
+  window.__echoxAuthResolve = function (id, res) {
+    var fn = pendingAuth[id];
+    if (!fn) return;
+    delete pendingAuth[id];
+    try { fn(res && typeof res === 'object' ? res : { ok: false, error: 'bad_response' }); } catch (e) {}
+  };
+  bridge.authorize = function (opts) {
+    return new Promise(function (resolve) {
+      var id = 'auth_' + Date.now() + '_' + Math.floor(Math.random() * 100000);
+      var msg = { type: 'auth', requestId: id };
+      if (opts && typeof opts.reason === 'string' && opts.reason) msg.reason = opts.reason.slice(0, 80);
+      if (post(msg)) {
+        pendingAuth[id] = resolve;
+        setTimeout(function () {
+          if (pendingAuth[id]) {
+            delete pendingAuth[id];
+            resolve({ ok: false, error: 'timeout', message: '授权超时，请重试' });
+          }
+        }, 120000);
+        return;
+      }
+      // 浏览器直接预览（非 APP 宿主）：模拟一键授权成功
+      var u = window.__ECHOX_USER__ || { id: 10001, nickname: '预览用户', username: 'preview', avatar: '', vip_level: 2 };
+      setTimeout(function () { resolve({ ok: true, user: u, preview: true }); }, 260);
+    });
+  };
   window.echox = bridge;
 
   // ---------- 虚拟 DOM ----------
@@ -406,11 +434,8 @@
         container.insertBefore(node2, cursor || null);
       }
     }
-    while (cursor) {
-      var nextCursor = cursor.nextSibling;
-      container.removeChild(cursor);
-      cursor = nextCursor;
-    }
+    // 注意：不再清掉尾部的「非 vdom 节点」——插件可以往容器里放 canvas 等命令式 DOM（Three.js 等），
+    // 重渲染时这些节点必须保留；真正的旧节点已经在上面按 prevList 逐个移除了。
   }
 
   // ---------- 调度 ----------

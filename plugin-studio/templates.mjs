@@ -124,10 +124,27 @@ export default defineModule({
 export const TEMPLATE_LIST = [
   { id: 'starter', name: '入门模板 · 随手记', desc: '输入框 + 列表 + localStorage + toast，演示常用写法', icon: 'sparkles-outline' },
   { id: 'todo', name: '完整示例 · 待办清单', desc: 'useState / useEffect / useMemo、筛选、复制、本地保存', icon: 'checkbox-outline' },
+  { id: '3d', name: '3D 小游戏 · 霓虹疾跑（Three.js）', desc: 'TSX + Three.js 跑酷，含 APP 一键授权账号；自动启用内置 Three.js', icon: 'game-controller-outline' },
   { id: 'blank', name: '空白模块', desc: '最小可运行骨架，只留标题和说明', icon: 'document-outline' },
 ];
 
 export function getTemplate(id) {
+  if (id === '3d') {
+    const gamePath = path.join(SDK_DIR, 'examples', 'neon-rush.tsx');
+    const source = fs.readFileSync(gamePath, 'utf8');
+    return {
+      source,
+      meta: {
+        name: '霓虹疾跑 3D',
+        summary: 'Three.js 写的 3D 霓虹跑酷：变道、跳跃、吃能量块，APP 一键授权后把最高分存到账号。',
+        description: '全程 TypeScript + Three.js 的 3D 小游戏模板。内联 Three.js（全局 THREE），支持触屏左右变道 / 中间跳跃，登录用 echox.authorize() 走 APP 一键授权，成绩按账号存在本机。',
+        category: '游戏',
+        icon: 'game-controller-outline',
+        color: '#7c3aed',
+        libs: ['three'],
+      },
+    };
+  }
   if (id === 'blank') {
     return { source: BLANK, meta: { name: '新模块', summary: '', description: '', category: '工具', icon: 'extension-puzzle-outline', color: '#2563eb' } };
   }

@@ -39,7 +39,14 @@ export type EchoxBridge = {
   close: () => void;
   /** 修改顶部标题（不传则显示插件名称） */
   setTitle: (title: string) => void;
+  /** APP 一键授权登录：宿主弹出授权确认（同一插件授权过一次后自动通过），返回用户信息；未登录 / 拒绝 / 超时返回 ok:false */
+  authorize: (opts?: { reason?: string }) => Promise<AuthorizeResult>;
 };
+
+export type EchoxUser = { id: number; nickname: string; username: string; avatar?: string; vip_level?: number };
+export type AuthorizeResult =
+  | { ok: true; user: EchoxUser; preview?: boolean }
+  | { ok: false; error?: string; message?: string };
 
 declare global {
   interface Window {

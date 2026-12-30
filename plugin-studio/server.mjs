@@ -18,7 +18,8 @@ import path from 'node:path';
 import { spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 
-import { ROOT, compileTsx, readTypecheckDts } from './compile.mjs';
+import { BUILTIN_LIBS, ROOT, compileTsx, readTypecheckDts } from './compile.mjs';
+import { encryptPluginHtml } from './encrypt.mjs';
 import { TEMPLATE_LIST } from './templates.mjs';
 import {
   DIST_DIR,
@@ -132,7 +133,7 @@ function serveStatic(req, res, pathname) {
 
 function publish(key, html, meta) {
   fs.mkdirSync(DIST_DIR, { recursive: true });
-  writeDist(key, html);
+  writeDist(key, html, false);
   // 保证磁盘上的项目信息与发布内容一致
   writeSource(key, undefined, meta);
   const phpBin = process.env.ECHOX_PHP || 'php';
@@ -175,7 +176,8 @@ async function handleApi(req, res, url) {
     }
     return sendJson(res, 200, {
       templates: TEMPLATE_LIST,
-      monacoDts: readTypecheckDts(),
+      monacoDts: readTypecheckDts({ libs: ['three'] }),
+      libs: Object.keys(BUILTIN_LIBS).map((id) => ({ id, name: BUILTIN_LIBS[id].title, size: BUILTIN_LIBS[id].size })),
       tutorialAvailable,
       paths: {
         projects: 'plugin-studio/projects',
@@ -259,12 +261,14 @@ async function handleApi(req, res, url) {
     const result = compileTsx(String(body.source || ''), {
       title: String(body.title || body.name || 'Echox 插件'),
       filename: 'main.tsx',
+      libs: Array.isArray(body.libs) ? body.libs : [],
     });
     return sendJson(res, 200, {
       ok: result.ok,
       errors: result.errors,
       size: result.size,
       jsSize: result.jsSize,
+      libs: result.libs || [],
       html: result.html,
       ms: Date.now() - started,
     });
@@ -279,17 +283,26 @@ async function handleApi(req, res, url) {
     else if (body.meta) saveMeta(key, body.meta);
     const meta = readMeta(key);
     const source = readSource(key);
-    const result = compileTsx(source, { title: meta.name, filename: 'main.tsx' });
+    const result = compileTsx(source, { title: meta.name, filename: 'main.tsx', libs: meta.libs || [] });
     if (!result.ok) {
       return sendJson(res, 200, { ok: false, errors: result.errors, message: '编译未通过，先把错误改掉再导出' });
     }
-    const file = writeDist(key, result.html);
+    const encrypted = !!body.encrypted;
+    let outHtml = result.html;
+    let outSize = result.size;
+    if (encrypted) {
+      const enc = encryptPluginHtml(result.html, { title: meta.name });
+      outHtml = enc.html;
+      outSize = enc.size;
+    }
+    writeDist(key, outHtml, encrypted);
     return sendJson(res, 200, {
       ok: true,
-      path: `plugin-studio/dist/${key}.html`,
-      size: result.size,
-      html: result.html,
-      fileName: `${key}.html`,
+      encrypted,
+      path: `plugin-studio/dist/${key}${encrypted ? '.enc' : ''}.html`,
+      size: outSize,
+      html: outHtml,
+      fileName: `${key}${encrypted ? '.enc' : ''}.html`,
       meta,
     });
   }
@@ -303,7 +316,7 @@ async function handleApi(req, res, url) {
     else if (body.meta) saveMeta(key, body.meta);
     const meta = readMeta(key);
     const source = readSource(key);
-    const result = compileTsx(source, { title: meta.name, filename: 'main.tsx' });
+    const result = compileTsx(source, { title: meta.name, filename: 'main.tsx', libs: meta.libs || [] });
     if (!result.ok) {
       return sendJson(res, 200, { ok: false, errors: result.errors, message: '编译未通过，先把错误改掉再发布' });
     }

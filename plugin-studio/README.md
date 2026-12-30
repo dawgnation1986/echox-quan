@@ -22,7 +22,8 @@ node plugin-studio/server.mjs --port 5200
 | --- | --- |
 | 新建 / 切换 / 删除项目 | 侧边栏 + 「新建项目」「插件信息」 |
 | 编译 + 预览 | 输入时自动；`POST /api/compile` |
-| 导出 HTML（并下载） | 「导出 HTML」→ `POST /api/project/export` |
+| 导出 HTML（普通 / 加密） | 「导出 HTML」弹窗选普通或加密 → `POST /api/project/export`（`encrypted: true` 产出 `<key>.enc.html`：AES-256-GCM，仅 Echox APP 宿主内可解密运行） |
+| 内置库（Three.js） | 插件信息勾选「内置 Three.js」→ `plugin.json` 的 `libs: ["three"]`，编译时内联 `plugin-sdk/vendor/three.min.js`（608KB） |
 | 发布到本地插件商店 | 「发布到插件商店」→ `POST /api/project/publish` → `publish.php` 写 plugins 表并上架 |
 | 外部修改自动同步 | 每 2.5s 轮询，MCP 改了源码/元数据后工坊自动刷新（当前无未保存修改时） |
 | 编写教程 | 「编写教程」抽屉，渲染 `docs/plugin-development.md` |
@@ -38,7 +39,7 @@ node plugin-studio/server.mjs --port 5200
 }
 ```
 
-共 9 个工具：`plugin_list_templates`、`plugin_create_project`、`plugin_list_projects`、`plugin_read_project`、`plugin_write_source`、`plugin_compile`、`plugin_publish`、`plugin_tutorial`、`plugin_open_studio`。
+共 10 个工具：`plugin_list_templates`、`plugin_create_project`、`plugin_list_projects`、`plugin_read_project`、`plugin_write_source`、`plugin_compile`、`plugin_export`（普通 / 加密导出）、`plugin_publish`、`plugin_tutorial`、`plugin_open_studio`。
 写模块的标准顺序：`plugin_tutorial` 看教程 → `plugin_create_project` 建项目 → `plugin_write_source` 写/改源码（返回编译错误）→ `plugin_compile` 确认无错 → `plugin_publish` 发布（或让用户 `plugin_open_studio` 打开网页自己改）。
 
 ## 目录
@@ -47,7 +48,8 @@ node plugin-studio/server.mjs --port 5200
 plugin-studio/
   server.mjs        本地 HTTP 服务（零依赖）
   mcp-server.mjs    MCP stdio 服务（零依赖）
-  compile.mjs       TSX 编译 + 类型检查 → 单文件 HTML（server / MCP 共用）
+  compile.mjs       TSX 编译 + 类型检查 + 内置库内联 → 单文件 HTML（server / MCP 共用）
+  encrypt.mjs       加密导出：AES-256-GCM 加密 + 仅 Echox APP 宿主内解密的壳 HTML
   projects.mjs      项目文件读写
   templates.mjs     内置模板（starter / todo / blank）
   publish.php       写 plugins 表并上架（默认本地库，服务器上自动用生产配置）
@@ -58,5 +60,6 @@ plugin-studio/
 
 ## 测试
 
-- `node .cache/cdp-studio.mjs`：无头 Chrome 走完整流程（Monaco 加载、TS 类型提示、预览交互、写坏源码报错+标红、修好实时刷新、保存、新建项目、切换、教程、插件信息、外部同步、删除项目），32 项断言。
-- `node .cache/test-mcp-studio.mjs`：MCP 协议全流程（initialize/tools/list/9 个工具/错误分支），22 项断言。
+- `node .cache/cdp-studio.mjs`：无头 Chrome 走完整流程（Monaco 加载、TS 类型提示、预览交互、写坏源码报错+标红、修好实时刷新、保存、新建项目、切换、教程、插件信息、外部同步、删除项目），断言全过。
+- `node .cache/test-mcp-studio.mjs`：MCP 协议全流程（initialize/tools/list/10 个工具/导出/加密导出/错误分支），断言全过。
+- `node .cache/cdp-game.mjs`：示例 3D 小游戏（neon-rush）全流程 + 加密导出两种环境（普通环境锁住 / 带 Echox 宿主标记自动解密运行），18 项断言全过。

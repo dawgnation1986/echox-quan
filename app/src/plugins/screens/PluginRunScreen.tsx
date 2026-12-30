@@ -1,11 +1,12 @@
 import { Ionicons } from '@expo/vector-icons';
 import { RouteProp, useFocusEffect, useNavigation, useRoute } from '@react-navigation/native';
 import { NativeStackNavigationProp } from '@react-navigation/native-stack';
+import AsyncStorage from '@react-native-async-storage/async-storage';
 import * as Clipboard from 'expo-clipboard';
 import React, { useCallback, useRef, useState } from 'react';
-import { Platform, StyleSheet, Text, View } from 'react-native';
+import { Alert, Platform, StyleSheet, Text, View } from 'react-native';
 
-import { InAppWebView } from '../../shared/components/InAppWebView';
+import { InAppWebView, InAppWebViewHandle } from '../../shared/components/InAppWebView';
 import { Backdrop, Loader, Press, TopBar, useToast } from '../../shared/components/ui';
 import { useAuth } from '../../shared/lib/auth';
 import { RootStackParamList } from '../../shared/navigation';
@@ -15,6 +16,30 @@ import { getInstalledPlugin, InstalledPlugin, touchPlugin } from '../store';
 
 type Nav = NativeStackNavigationProp<RootStackParamList>;
 type Route = RouteProp<RootStackParamList, 'PluginRun'>;
+
+const PLUGIN_AUTH_KEY = 'echox:plugin:auth:v1';
+
+async function hasPluginAuth(key: string): Promise<boolean> {
+  try {
+    const raw = await AsyncStorage.getItem(PLUGIN_AUTH_KEY);
+    const map = raw ? JSON.parse(raw) : {};
+    return !!(map && map[key]);
+  } catch {
+    return false;
+  }
+}
+
+async function grantPluginAuth(key: string): Promise<void> {
+  try {
+    const raw = await AsyncStorage.getItem(PLUGIN_AUTH_KEY);
+    const parsed = raw ? JSON.parse(raw) : {};
+    const map = parsed && typeof parsed === 'object' ? parsed : {};
+    map[key] = Date.now();
+    await AsyncStorage.setItem(PLUGIN_AUTH_KEY, JSON.stringify(map));
+  } catch {
+    // 记录授权失败不影响本次授权
+  }
+}
 
 /**
  * 运行插件：把本机保存的模块（HTML 或 TSX 编译产物）直接热加载进 WebView。
@@ -33,6 +58,7 @@ export function PluginRunScreen() {
   const [reloadKey, setReloadKey] = useState(0);
   const [titleOverride, setTitleOverride] = useState('');
   const touchedRef = useRef(false);
+  const webRef = useRef<InAppWebViewHandle>(null);
 
   useFocusEffect(
     useCallback(() => {
@@ -82,9 +108,55 @@ export function PluginRunScreen() {
         navigation.goBack();
       } else if (msg.type === 'setTitle') {
         setTitleOverride(String(msg.title ?? '').slice(0, 20));
+      } else if (msg.type === 'auth') {
+        const requestId = String(msg.requestId ?? '');
+        const reply = (payload: Record<string, unknown>) => {
+          try {
+            webRef.current?.injectJavaScript(
+              `window.__echoxAuthResolve && window.__echoxAuthResolve(${JSON.stringify(requestId)}, ${JSON.stringify(payload)}); true;`,
+            );
+          } catch {
+            // WebView 已关闭，忽略
+          }
+        };
+        if (!user) {
+          reply({ ok: false, error: 'not_logged_in', message: '请先在 APP 登录账号后再授权' });
+          toast.show('请先在 APP 登录账号');
+        } else {
+          const publicUser = {
+            id: user.id,
+            nickname: user.nickname || user.username,
+            username: user.username,
+            avatar: user.avatar || '',
+            vip_level: user.vip_level || 0,
+          };
+          const pluginName = plugin?.name || '该插件';
+          hasPluginAuth(key).then((granted) => {
+            if (granted) {
+              reply({ ok: true, user: publicUser });
+              return;
+            }
+            Alert.alert(
+              '账号授权',
+              `「${pluginName}」申请使用你的账号：\n${publicUser.nickname}（ID ${publicUser.id}）\n仅用于显示昵称和保存你的记录。`,
+              [
+                { text: '拒绝', style: 'cancel', onPress: () => reply({ ok: false, error: 'denied', message: '已拒绝账号授权' }) },
+                {
+                  text: '一键授权',
+                  onPress: () => {
+                    grantPluginAuth(key)
+                      .then(() => reply({ ok: true, user: publicUser }))
+                      .catch(() => reply({ ok: true, user: publicUser }));
+                    toast.show('已授权');
+                  },
+                },
+              ],
+            );
+          });
+        }
       }
     },
-    [navigation, toast],
+    [navigation, toast, user, plugin, key],
   );
 
   const me = user
@@ -97,7 +169,7 @@ export function PluginRunScreen() {
       }
     : null;
   const injected =
-    '(function(){try{window.__ECHOX_USER__=' +
+    '(function(){try{window.__ECHOX_HOST__=1;window.__ECHOX_USER__=' +
     JSON.stringify(me) +
     ';window.__ECHOX_THEME__=' +
     JSON.stringify('light') +
@@ -130,6 +202,7 @@ export function PluginRunScreen() {
       ) : canRun ? (
         <View style={styles.webWrap}>
           <InAppWebView
+            ref={webRef}
             key={reloadKey}
             html={plugin!.html}
             injectedJavaScriptBeforeContentLoaded={injected}

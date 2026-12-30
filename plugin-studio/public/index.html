@@ -167,6 +167,13 @@
       <span class="field-label">详细说明</span>
       <textarea id="infoDescription" class="input textarea" rows="4"></textarea>
     </label>
+    <label class="check-row">
+      <input id="infoThree" type="checkbox" class="check-box">
+      <span class="check-text">
+        <span class="check-title">内置 Three.js（3D 游戏用，约 608KB）</span>
+        <span class="field-hint">编译时把 Three.js 内联进模块（全局 THREE）；导出 / 发布后不再依赖外部脚本</span>
+      </span>
+    </label>
     <div id="infoError" class="form-error"></div>
     <div class="dialog-actions dialog-actions-split">
       <button type="button" id="btnDeleteProject" class="btn btn-danger">删除项目</button>
@@ -175,6 +182,26 @@
       <button type="submit" class="btn btn-primary">保存信息</button>
     </div>
   </form>
+</dialog>
+
+<dialog id="dlgExport" class="dialog dialog-wide">
+  <div class="dialog-body">
+    <h2 class="dialog-title">导出 HTML</h2>
+    <p class="dialog-desc">都会写到 <code>plugin-studio/dist/</code> 并自动下载：</p>
+    <div class="export-options">
+      <button type="button" id="btnExportPlain" class="export-option">
+        <span class="export-option-title">普通导出 · &lt;key&gt;.html</span>
+        <span class="export-option-desc">明文单文件 HTML，任何浏览器和 WebView 都能打开，适合本地调试或直接上传到后台插件商店。</span>
+      </button>
+      <button type="button" id="btnExportEnc" class="export-option">
+        <span class="export-option-title">加密导出 · &lt;key&gt;.enc.html</span>
+        <span class="export-option-desc">模块内容用 AES-256-GCM 加密并绑定 Echox 宿主：普通浏览器 / 其他 App 只能看到锁提示，只有在 Echox APP 的插件 WebView 里才解密运行，防止被直接拷贝或改源码。</span>
+      </button>
+    </div>
+    <div class="dialog-actions">
+      <button type="button" id="btnExportCancel" class="btn">取消</button>
+    </div>
+  </div>
 </dialog>
 
 <dialog id="dlgConfirm" class="dialog">

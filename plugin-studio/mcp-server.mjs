@@ -19,6 +19,7 @@ import { spawn, spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 
 import { ROOT, compileTsx } from './compile.mjs';
+import { encryptPluginHtml } from './encrypt.mjs';
 import { TEMPLATE_LIST } from './templates.mjs';
 import {
   DIST_DIR,
@@ -69,7 +70,7 @@ function compileProject(key, sourceOverride) {
   if (!meta) throw new Error(`项目「${key}」不存在，先用 plugin_create_project 创建`);
   const source = typeof sourceOverride === 'string' ? sourceOverride : readSource(key);
   if (typeof sourceOverride === 'string') writeSource(key, sourceOverride);
-  const result = compileTsx(source, { title: meta.name, filename: 'main.tsx' });
+  const result = compileTsx(source, { title: meta.name, filename: 'main.tsx', libs: meta.libs || [] });
   return { meta, source, result };
 }
 
@@ -77,12 +78,12 @@ function publishProject(key) {
   const meta = readMeta(key);
   if (!meta) throw new Error(`项目「${key}」不存在`);
   const source = readSource(key);
-  const result = compileTsx(source, { title: meta.name, filename: 'main.tsx' });
+  const result = compileTsx(source, { title: meta.name, filename: 'main.tsx', libs: meta.libs || [] });
   if (!result.ok) {
     return { ok: false, message: '编译未通过，先把 errors 里的问题改掉', errors: result.errors };
   }
   fs.mkdirSync(DIST_DIR, { recursive: true });
-  const file = writeDist(key, result.html);
+  const file = writeDist(key, result.html, false);
   const phpBin = process.env.ECHOX_PHP || 'php';
   const r = spawnSync(phpBin, [PUBLISH_PHP, key], { cwd: ROOT, encoding: 'utf8', timeout: 60000 });
   const raw = `${r.stdout || ''}`.trim();
@@ -173,6 +174,7 @@ const TOOLS = [
         version: { type: 'string', description: '版本号，默认 1.0.0' },
         author: { type: 'string', description: '作者，默认 Echox Lab' },
         sort: { type: 'number', description: '商店排序，越小越靠前' },
+        libs: { type: 'array', items: { type: 'string', enum: ['three'] }, description: '要内联的内置库：three = Three.js（全局 THREE）' },
       },
       required: ['key'],
       additionalProperties: false,
@@ -215,6 +217,7 @@ const TOOLS = [
             version: { type: 'string' },
             author: { type: 'string' },
             sort: { type: 'number' },
+            libs: { type: 'array', items: { type: 'string', enum: ['three'] }, description: '内置库：three = Three.js' },
           },
           additionalProperties: false,
         },
@@ -234,9 +237,24 @@ const TOOLS = [
         key: { type: 'string', description: '项目标识（与 source 二选一；都没给时用 key 的磁盘源码）' },
         source: { type: 'string', description: '要编译的 TSX 源码（可选，不落盘）' },
         title: { type: 'string', description: 'HTML <title>（默认用项目名称）' },
+        libs: { type: 'array', items: { type: 'string', enum: ['three'] }, description: '内联内置库（传 key 时默认用项目 plugin.json 的 libs）' },
         write_dist: { type: 'boolean', description: '通过后是否写入 plugin-studio/dist/<key>.html' },
         include_html: { type: 'boolean', description: '是否在结果里返回完整 HTML（默认 false，体积较大）' },
       },
+      additionalProperties: false,
+    },
+  },
+  {
+    name: 'plugin_export',
+    description:
+      '把项目导出成单文件 HTML 写到 plugin-studio/dist/：encrypted=false 为普通版 <key>.html；encrypted=true 为加密版 <key>.enc.html（AES-256-GCM 加密 + 仅 Echox APP 宿主内可解密运行，防直接拷贝/改源码）。',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        key: { type: 'string', description: '项目标识' },
+        encrypted: { type: 'boolean', description: '是否加密导出，默认 false' },
+      },
+      required: ['key'],
       additionalProperties: false,
     },
   },
@@ -296,9 +314,10 @@ async function callTool(name, args) {
           ...(a.version != null ? { version: a.version } : {}),
           ...(a.author != null ? { author: a.author } : {}),
           ...(a.sort != null ? { sort: a.sort } : {}),
+          ...(Array.isArray(a.libs) ? { libs: a.libs } : {}),
         },
       });
-      const result = compileTsx(source, { title: meta.name, filename: 'main.tsx' });
+      const result = compileTsx(source, { title: meta.name, filename: 'main.tsx', libs: meta.libs || [] });
       return {
         ok: true,
         key,
@@ -326,7 +345,7 @@ async function callTool(name, args) {
       if (!metaIn) throw new Error(`项目「${key}」不存在，先用 plugin_create_project 创建`);
       if (typeof a.source !== 'string') throw new Error('source 必须是字符串');
       const meta = writeSource(key, a.source, a.meta && typeof a.meta === 'object' ? a.meta : undefined);
-      const result = compileTsx(a.source, { title: meta.name, filename: 'main.tsx' });
+      const result = compileTsx(a.source, { title: meta.name, filename: 'main.tsx', libs: meta.libs || [] });
       let distPathOut = null;
       if (a.write_dist && result.ok) {
         fs.mkdirSync(DIST_DIR, { recursive: true });
@@ -356,7 +375,12 @@ async function callTool(name, args) {
         if (!meta) throw new Error(`项目「${key}」不存在`);
         if (!title) title = meta.name;
       }
-      const result = compileTsx(source, { title: title || key || 'Echox 插件', filename: 'main.tsx' });
+      let libs = Array.isArray(a.libs) ? a.libs : null;
+      if (!libs && key) {
+        const km = readMeta(key);
+        libs = (km && km.libs) || [];
+      }
+      const result = compileTsx(source, { title: title || key || 'Echox 插件', filename: 'main.tsx', libs: libs || [] });
       let dist = null;
       if (a.write_dist && result.ok) {
         if (!key) throw new Error('write_dist=true 需要同时提供 key');
@@ -371,6 +395,25 @@ async function callTool(name, args) {
     case 'plugin_publish': {
       const key = requireKey(a.key);
       return publishProject(key);
+    }
+    case 'plugin_export': {
+      const key = requireKey(a.key);
+      const meta = readMeta(key);
+      if (!meta) throw new Error(`项目「${key}」不存在`);
+      const source = readSource(key);
+      const result = compileTsx(source, { title: meta.name, filename: 'main.tsx', libs: meta.libs || [] });
+      if (!result.ok) return { ok: false, message: '编译未通过，先把 errors 里的问题改掉', errors: result.errors };
+      const encrypted = !!a.encrypted;
+      const outHtml = encrypted ? encryptPluginHtml(result.html, { title: meta.name }).html : result.html;
+      fs.mkdirSync(DIST_DIR, { recursive: true });
+      const file = writeDist(key, outHtml, encrypted);
+      return {
+        ok: true,
+        encrypted,
+        path: path.relative(ROOT, file).replace(/\\/g, '/'),
+        size: Buffer.byteLength(outHtml, 'utf8'),
+        fileName: path.basename(file),
+      };
     }
     case 'plugin_tutorial': {
       let md = '';

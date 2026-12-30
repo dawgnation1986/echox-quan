@@ -19,6 +19,24 @@ export const SDK_DIR = path.join(ROOT, 'plugin-sdk');
 export const RUNTIME_PATH = path.join(SDK_DIR, 'runtime.js');
 export const SDK_DTS_PATH = path.join(SDK_DIR, 'echox-plugin.d.ts');
 
+/** 可内联的内置库（plugin.json 的 libs 字段）：three = 3D 引擎 Three.js（全局 THREE） */
+export const BUILTIN_LIBS = {
+  three: { file: path.join(SDK_DIR, 'vendor', 'three.min.js'), title: 'Three.js', size: '约 608KB' },
+};
+const libCache = new Map();
+export function readLib(name) {
+  const info = BUILTIN_LIBS[name];
+  if (!info) return null;
+  if (libCache.has(name)) return libCache.get(name);
+  try {
+    const code = fs.readFileSync(info.file, 'utf8');
+    libCache.set(name, code);
+    return code;
+  } catch {
+    return null;
+  }
+}
+
 const appRequire = createRequire(path.join(ROOT, 'app', 'package.json'));
 const ts = appRequire('typescript');
 const TS_LIB_DIR = path.dirname(ts.getDefaultLibFilePath({ target: ts.ScriptTarget.ES2019 }));
@@ -35,7 +53,9 @@ export function readSdkDts() {
  * 给编辑器/类型检查用的声明：在原始 d.ts 后补一段全局 JSX 命名空间，
  * 这样 TSX 里的 <div class="x"> 之类标签不会报 TS7026（原始文件里的 declare namespace JSX 在模块内是局部的）。
  */
-export function readTypecheckDts() {
+export function readTypecheckDts(opts = {}) {
+  const libs = Array.isArray(opts.libs) ? opts.libs : opts.three ? ['three'] : [];
+  const libDecl = libs.includes('three') ? '\n  const THREE: any;' : '';
   return (
     readSdkDts() +
     `
@@ -44,7 +64,7 @@ declare global {
     interface IntrinsicElements {
       [elem: string]: any;
     }
-  }
+  }${libDecl}
   /** 编译后的 JSX 会变成 __echox.h(...)，类型检查时需要这个全局变量在作用域里（运行时由插件 HTML 内联提供） */
   const __echox: {
     h: (type: any, props?: Record<string, any> | null, ...children: any[]) => any;
@@ -75,8 +95,15 @@ export function escapeTitle(title) {
 }
 
 /** 把编译后的模块 JS 包装成可直接上架的单文件 HTML（与 scripts/build-plugin.mjs 同款模板） */
-export function buildHtml(compiledJs, title, runtime) {
+export function buildHtml(compiledJs, title, runtime, libs) {
   const run = runtime || readRuntime();
+  const libsHtml = (Array.isArray(libs) ? libs : [])
+    .map((name) => {
+      const code = readLib(name);
+      return code ? '<script>\n' + code + '\n</script>' : '';
+    })
+    .filter(Boolean)
+    .join('\n');
   return `<!doctype html>
 <html lang="zh-CN">
 <head>
@@ -92,6 +119,7 @@ body{font-family:-apple-system,BlinkMacSystemFont,'PingFang SC','Microsoft YaHei
 </head>
 <body>
 <div id="app"></div>
+${libsHtml}
 <script>
 ${run}
 </script>
@@ -156,8 +184,8 @@ function formatDiagnostic(d, kind) {
 }
 
 /** 内存虚拟文件系统的类型检查 */
-function typecheck(source, filename) {
-  const dts = readTypecheckDts();
+function typecheck(source, filename, libs) {
+  const dts = readTypecheckDts({ libs });
   const vMain = '/echox-plugin-studio/plugin-sdk/examples/__main__.tsx';
   const vDts = '/echox-plugin-studio/plugin-sdk/echox-plugin.d.ts';
 
@@ -287,21 +315,35 @@ export function compileTsx(source, opts = {}) {
     return { ok: false, html: '', js: '', size: 0, jsSize: 0, errors: syntaxErrors };
   }
 
+  const libs = (Array.isArray(opts.libs) ? opts.libs : []).filter((x) => typeof x === 'string');
+  const libErrors = [];
+  const validLibs = [];
+  for (const name of libs) {
+    if (!BUILTIN_LIBS[name]) {
+      libErrors.push({ kind: 'type', line: 1, column: 1, endLine: 1, endColumn: 1, code: 0, message: '不支持的内置库：' + name + '（可选：' + Object.keys(BUILTIN_LIBS).join('、') + '）' });
+    } else if (!readLib(name)) {
+      libErrors.push({ kind: 'type', line: 1, column: 1, endLine: 1, endColumn: 1, code: 0, message: '内置库文件缺失：' + name });
+    } else {
+      validLibs.push(name);
+    }
+  }
+
   const compiledJs = result.outputText || '';
-  const html = buildHtml(compiledJs, title);
+  const html = buildHtml(compiledJs, title, undefined, validLibs);
   let typeErrors = [];
   try {
-    typeErrors = typecheck(code, filename);
+    typeErrors = typecheck(code, filename, validLibs);
   } catch {
     typeErrors = [];
   }
-  const errors = [...syntaxErrors, ...typeErrors];
+  const errors = [...syntaxErrors, ...libErrors, ...typeErrors];
   return {
     ok: errors.length === 0,
     html,
     js: compiledJs,
     size: Buffer.byteLength(html, 'utf8'),
     jsSize: Buffer.byteLength(compiledJs, 'utf8'),
+    libs: validLibs,
     errors,
   };
 }

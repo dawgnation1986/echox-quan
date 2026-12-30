@@ -22,7 +22,11 @@ export const META_DEFAULTS = {
   version: '1.0.0',
   author: 'Echox Lab',
   sort: 0,
+  libs: [],
 };
+
+/** 允许内联的内置库白名单（与 compile.mjs 的 BUILTIN_LIBS 一致） */
+export const LIB_WHITELIST = ['three'];
 
 export function isValidKey(key) {
   return KEY_RE.test(String(key || ''));
@@ -33,9 +37,9 @@ export function projectDir(key) {
   return path.join(PROJECTS_DIR, key);
 }
 
-export function distPath(key) {
+export function distPath(key, encrypted = false) {
   if (!isValidKey(key)) throw new Error('项目标识不合法');
-  return path.join(DIST_DIR, `${key}.html`);
+  return path.join(DIST_DIR, `${key}${encrypted ? '.enc' : ''}.html`);
 }
 
 function nowIso() {
@@ -57,6 +61,7 @@ export function normalizeMeta(key, raw = {}) {
     version: /^\d+(\.\d+){0,3}$/.test(version) ? version : META_DEFAULTS.version,
     author: String(src.author || META_DEFAULTS.author).trim().slice(0, 40) || META_DEFAULTS.author,
     sort: Math.max(0, Math.min(9999, parseInt(src.sort, 10) || 0)),
+    libs: Array.isArray(src.libs) ? src.libs.filter((x, i, arr) => typeof x === 'string' && LIB_WHITELIST.includes(x) && arr.indexOf(x) === i) : [],
   };
 }
 
@@ -118,6 +123,7 @@ export function writeSource(key, source, metaPatch) {
     version: cur.version,
     author: cur.author,
     sort: cur.sort,
+    libs: Array.isArray(cur.libs) ? cur.libs : [],
   };
   const merged = metaPatch ? normalizeMeta(key, { ...base, ...metaPatch }) : base;
   merged.updated_at = nowIso();
@@ -163,9 +169,9 @@ export function deleteProject(key) {
   return true;
 }
 
-export function writeDist(key, html) {
+export function writeDist(key, html, encrypted = false) {
   fs.mkdirSync(DIST_DIR, { recursive: true });
-  const file = distPath(key);
+  const file = distPath(key, encrypted);
   fs.writeFileSync(file, html, 'utf8');
   return file;
 }

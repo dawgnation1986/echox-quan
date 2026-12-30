@@ -403,7 +403,11 @@
     setBadge('编译中…', 'busy');
     return api('/api/compile', {
       method: 'POST',
-      body: { source: state.source, title: (state.meta && state.meta.name) || 'Echox 插件' },
+      body: {
+        source: state.source,
+        title: (state.meta && state.meta.name) || 'Echox 插件',
+        libs: (state.meta && Array.isArray(state.meta.libs) && state.meta.libs) || [],
+      },
     })
       .then(function (res) {
         if (seq !== state.compileSeq) return;
@@ -622,6 +626,7 @@
     $('infoSort').value = String(m.sort || 0);
     $('infoSummary').value = m.summary || '';
     $('infoDescription').value = m.description || '';
+    $('infoThree').checked = !!(m.libs || []).includes('three');
     $('infoError').textContent = '';
     $('dlgInfo').showModal();
   }
@@ -654,13 +659,18 @@
     });
   }
 
-  function exportHtml() {
+  function openExportDialog() {
+    if (!state.key) return;
+    $('dlgExport').showModal();
+  }
+
+  function exportHtml(encrypted) {
     if (!state.key) return;
     var btn = $('btnExport');
     btn.disabled = true;
     api('/api/project/export', {
       method: 'POST',
-      body: { key: state.key, source: state.source, meta: state.meta },
+      body: { key: state.key, source: state.source, meta: state.meta, encrypted: !!encrypted },
     })
       .then(function (res) {
         if (!res.ok) {
@@ -669,9 +679,9 @@
         }
         state.meta = res.meta || state.meta;
         setDirty(false);
-        addOutput('ok', '已导出 ' + res.path + '（' + fmtSize(res.size) + '），并已开始下载 ' + res.fileName);
+        addOutput('ok', (res.encrypted ? '已加密导出 ' : '已导出 ') + res.path + '（' + fmtSize(res.size) + '），并已开始下载 ' + res.fileName);
         triggerDownload(res.fileName || state.key + '.html', res.html);
-        toast('已导出 ' + res.fileName);
+        toast(res.encrypted ? '已加密导出 ' + res.fileName + '（仅 Echox APP 内可运行）' : '已导出 ' + res.fileName);
         refreshProjects();
       })
       .catch(function (e) {
@@ -976,7 +986,21 @@
     $('btnReload').addEventListener('click', function () {
       compileNow();
     });
-    $('btnExport').addEventListener('click', exportHtml);
+    $('btnExport').addEventListener('click', openExportDialog);
+    $('btnExportPlain').addEventListener('click', function () {
+      $('dlgExport').close();
+      exportHtml(false);
+    });
+    $('btnExportEnc').addEventListener('click', function () {
+      $('dlgExport').close();
+      exportHtml(true);
+    });
+    $('btnExportCancel').addEventListener('click', function () {
+      $('dlgExport').close();
+    });
+    $('dlgExport').addEventListener('cancel', function () {
+      $('dlgExport').close();
+    });
     $('btnPublish').addEventListener('click', publishProject);
     $('btnRefreshPreview').addEventListener('click', function () {
       if (state.lastHtml) updatePreview(state.lastHtml);
@@ -1057,6 +1081,7 @@
         sort: parseInt($('infoSort').value, 10) || 0,
         summary: $('infoSummary').value.trim(),
         description: $('infoDescription').value.trim(),
+        libs: $('infoThree').checked ? ['three'] : [],
       };
       if (!meta.name) {
         $('infoError').textContent = '名称不能为空';

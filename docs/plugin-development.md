@@ -15,7 +15,7 @@ Echox 的「插件商店」里的东西本质上是 **云端下发的单文件 H
 | 让 AI 帮你写 / 改 / 发布 | MCP 工具：`echox-plugin-studio`（`plugin_tutorial`、`plugin_write_source`、`plugin_publish` 等） |
 | 命令行编译单个 TSX 文件 | `node scripts/build-plugin.mjs plugin-sdk/examples/todo.tsx --out out.html` |
 
-模块工坊自带本地内置的 Monaco 编辑器（VS Code 的编辑核心），支持 TSX 高亮、`@echox/plugin` 类型提示与补全、左侧改代码右侧手机尺寸实时预览、错误列表点击跳行。
+模块工坊自带本地内置的 Monaco 编辑器（VS Code 的编辑核心），支持 TSX 高亮、`@echox/plugin` 类型提示与补全、左侧改代码右侧手机尺寸实时预览、错误列表点击跳行。导出支持「普通导出」和「加密导出」（仅 Echox APP 内可运行），需要 3D 能力时可以勾选内置 Three.js。
 
 ---
 
@@ -114,6 +114,7 @@ plugin-studio/dist/<key>.html    编译后的单文件模块（导出 / 发布�
 | version | 版本号 | 数字和点，例如 `1.0.0`；发新版改它 |
 | author | 作者署名 | 默认 `Echox Lab` |
 | sort | 商店排序 | 0-9999，越小越靠前 |
+| libs | 要内联的内置库数组，目前支持 `["three"]`（Three.js，全局 `THREE`） | 默认 `[]`；工坊「插件信息」里勾选「内置 Three.js」即可，3D 模板自动带上 |
 
 ---
 
@@ -193,6 +194,7 @@ return <div class={dark ? 'page dark' : 'page'}>...</div>;
 | `echox.getTheme()` | 宿主深浅色 | `'light'` / `'dark'` |
 | `echox.close()` | 关闭当前插件页面 | 等同点返回 |
 | `echox.setTitle(title)` | 改顶部标题 | 最多 20 个字；不传则显示插件名 |
+| `echox.authorize(opts?)` | APP 一键授权登录 | 返回 Promise：`{ ok: true, user }` 或 `{ ok: false, error, message }`；同一插件授权过一次后不再弹窗，直接通过 |
 
 示例：
 
@@ -211,7 +213,35 @@ echox.setTitle('喝水打卡');
 
 原理：APP 里 `echox.xxx` 通过 `window.ReactNativeWebView.postMessage({ type, ... })` 通知宿主处理；模块工坊的预览环境没有宿主，`toast` 用本地模拟，`getUser()` 返回一个预览用户（`预览用户 / id 10001`），`getTheme()` 跟随预览页右上角的浅色/深色开关。
 
-> 不要在模块里直接调用 `ReactNativeWebView.postMessage` 发自定义消息，宿主目前只识别 toast / copy / close / setTitle 这几种类型。
+> 不要在模块里直接调用 `ReactNativeWebView.postMessage` 发自定义消息，宿主目前只识别 toast / copy / close / setTitle / auth 这几种类型。
+
+### 7.1 APP 一键授权登录（echox.authorize）
+
+需要账号（显示昵称、按账号存成绩/记录）时调用 `echox.authorize()`，不要自己写账号密码表单：
+
+```tsx
+const [user, setUser] = useState<any>(null);
+
+const login = async () => {
+  const res = await echox.authorize({ reason: '保存你的昵称与最高分' });
+  if (res.ok) {
+    setUser(res.user); // { id, nickname, username, avatar, vip_level }
+    echox.toast('已授权登录：' + (res.user.nickname || res.user.username));
+  } else if (res.error === 'not_logged_in') {
+    echox.toast('请先在 APP 登录账号，再回来授权');
+  } else {
+    echox.toast(res.message || '未完成授权');
+  }
+};
+```
+
+流程：
+
+- APP 已登录且该插件首次申请授权 → 宿主弹出确认框「某插件申请使用你的账号：昵称（ID）」→ 点「一键授权」后返回用户信息；点「拒绝」返回 `error: 'denied'`。
+- 同一插件授权过一次后记在本机，之后再调用直接返回用户信息，不再打扰。
+- APP 未登录 → 返回 `error: 'not_logged_in'`，提示用户先去 APP 登录。
+- 浏览器 / 模块工坊预览没有宿主，会自动模拟成功（返回预览用户或注入的 `__ECHOX_USER__`），方便本地调试登录后的界面。
+- 用户信息只用于展示与按用户存本地数据（如 `localStorage` 按 `user.id` 分 key）；不要把它当密码或支付凭证。
 
 ---
 
@@ -237,8 +267,8 @@ const load = <T,>(key: string, fallback: T): T => {
 
 ## 9. 编译、体积与报错
 
-- 编译做的事：TypeScript 去类型 → JSX 转成 `__echox.h(...)` 调用 → 把模块 JS 和 `plugin-sdk/runtime.js`（约 17KB）内联进一个 HTML。
-- 典型模块产物 19-27KB；后台限制单个模块 HTML ≤ 1MB，超过会保存失败。
+- 编译做的事：TypeScript 去类型 → JSX 转成 `__echox.h(...)` 调用 → 把模块 JS 和 `plugin-sdk/runtime.js`（约 17KB）内联进一个 HTML；如果 `libs` 里有 `three`，还会在前面内联 Three.js（约 608KB）。
+- 典型模块产物 19-27KB；带 Three.js 的 3D 模块约 660KB；后台限制单个模块 HTML ≤ 1MB，超过会保存失败。
 - 模块工坊里有两种错误，输出面板会列出并标行号，点一下跳到对应位置：
   - **语法错误**（`语法错误：...`）：TSX 写坏了，无法编译，不刷新预览。
   - **类型错误**（`类型错误：...`）：类型对不上、引用了不存在的导出等。仍然会生成预览方便你边改边看，但**发布 / 导出会被拦住**，要先把错误清零。
@@ -276,7 +306,41 @@ php plugin-studio/publish.php <key>
 
 ---
 
-## 11. 常见坑清单
+## 11. 内置库与 3D 小游戏（Three.js）
+
+模块默认不带任何三方库，唯一允许的 `import` 是 `@echox/plugin`。需要 3D 时用内置的 Three.js：
+
+- **开启方式**：在模块工坊「插件信息」里勾选「内置 Three.js（3D 游戏用）」，或在项目模板里选「3D 小游戏 · 霓虹疾跑（Three.js）」。`plugin.json` 里对应 `"libs": ["three"]`。
+- **用法**：编译时会先内联 `plugin-sdk/vendor/three.min.js`（Three.js r149，UMD 版），页面里直接有全局 `THREE`，不用 `import`。
+- **类型**：开启 `libs: ["three"]` 后，`THREE` 在类型检查里是 `any`，不会报「找不到名称 THREE」；没开启就写 `THREE` 会报错，提醒你去勾选。
+- **体积**：内联 Three.js 约 608KB，加上模块 JS 和运行时，普通 3D 模块约 660KB，仍低于 1MB 上限；别额外内联大图或贴图数据。
+- **模式**：用 `useEffect(..., [])` 创建 renderer / scene / camera，把 canvas 挂到页面里一个有 `id` 的容器（比如 `<div id="stage"></div>`，在 effect 里 `document.getElementById` 拿到）；重渲染不会清掉你手动挂进去的 canvas。`requestAnimationFrame` 循环、事件监听、`renderer.dispose()` 都要在 effect 的清理函数里收尾。
+- **状态与 HUD**：游戏逻辑放 ref / 引擎对象里跑 60fps，React 状态只用于菜单 / 结算这类低频切换；HUD 分数建议每 80-100ms 节流更新一次，不要每帧 setState。
+- **输入**：WebView 里用 pointer 事件自己处理点击 / 滑动分区（左右变道、中间跳跃），同时监听 `keydown` 兼容桌面方向键；游戏区域加 `touch-action: none` 避免滚动干扰。
+- **示例**：`plugin-sdk/examples/neon-rush.tsx`（霓虹疾跑 3D）就是完整写法：3 车道跑酷 + 跳跃 + 能量块 + APP 一键授权 + 按账号存最高分，可作为自己写 3D 插件的起点。
+
+---
+
+## 12. 加密导出（防拷贝 / 绑定 Echox 宿主）
+
+模块工坊点「导出 HTML」会给出两种选择：
+
+| 导出方式 | 文件 | 说明 |
+| --- | --- | --- |
+| 普通导出 | `plugin-studio/dist/<key>.html` | 明文单文件 HTML，任何浏览器 / WebView 都能打开，适合本地调试或直接上传后台 |
+| 加密导出 | `plugin-studio/dist/<key>.enc.html` | 模块内容（运行时 + 你的 JS + 内联库）整体用 AES-256-GCM 加密，外壳只有解密器 |
+
+加密导出的行为：
+
+- 在普通浏览器、其他 App、或未授权的 WebView 里打开：只显示「此模块为加密导出，仅限在 Echox APP 内运行」，**看不到源码、也不执行**。
+- 在 Echox APP 的插件 WebView 里打开：宿主会注入 `window.__ECHOX_HOST__ = 1`，外壳用 WebCrypto（PBKDF2-SHA256 派生密钥 + AES-GCM）在本地解密，还原成正常模块直接运行，行为与普通版一致。
+- 每次导出随机生成口令，密文和口令都做混淆拆分；防的是直接拷贝文件、改源码、拿去别的平台用，属于「封装 + 宿主绑定」，不是不可破解的 DRM。
+- 加密版体积会变大约 1/3（明文 base64 编码），3D 模块加密后约 890KB，仍在 1MB 内。
+- 加密导出也可以走 MCP：`plugin_export({ key, encrypted: true })`；发布到插件商店仍走明文（云端下发时由商店内容本身管理），需要外发文件时再加密导出。
+
+---
+
+## 13. 常见坑清单
 
 1. **Hooks 写在条件里**：`if (x) { const [a] = useState(0); }` 会出问题，移到 `render` 顶层。
 2. **列表没加 key**：增删列表项时界面错位；用稳定 id（`Date.now()` 生成的 id 在插入时可行，编辑已有项要考虑唯一性）。
@@ -290,10 +354,14 @@ php plugin-studio/publish.php <key>
 10. **模块太大**：内联 base64 图片或大段 JSON 很容易超过 1MB 上限，尽量用代码/emoji/SVG 绘制。
 11. **`window.alert` / `confirm`**：WebView 里样式很丑且可能被拦截，提示统一用 `echox.toast`，确认用页面内自定义弹层。
 12. **页面底部被遮挡**：固定底栏记得留 `env(safe-area-inset-bottom)`。
+13. **3D 没开启 libs 就写 THREE**：类型检查会报找不到 `THREE`，去「插件信息」勾选「内置 Three.js」；别手动从 CDN 引 three 脚本（模块里没有网络加载壳）。
+14. **每帧 setState**：游戏循环里每帧更新 React 状态会拖慢帧率，分数用 80-100ms 节流，其他用 ref。
+15. **忘了清理 rAF / 事件监听 / renderer**：在 `useEffect` 的 cleanup 里 `cancelAnimationFrame`、`removeEventListener`、`renderer.dispose()`，否则关闭插件后还在后台跑。
+16. **加密导出当绝对 DRM**：加密导出只保证普通环境打不开、拷贝看不到源码；真正的账号授权仍在 APP 内（`echox.authorize`），不要把敏感密钥写进模块。
 
 ---
 
-## 12. 完整示例：待办清单（todo.tsx）
+## 14. 完整示例：待办清单（todo.tsx）
 
 完整源码在 `plugin-sdk/examples/todo.tsx`（约 7KB），模块工坊新建项目选「完整示例 · 待办清单」可直接打开。它演示了：
 
@@ -306,28 +374,34 @@ php plugin-studio/publish.php <key>
 
 读懂它之后，改一改文案、换一换颜色、加一个「置顶」字段，就是你的新模块了。
 
+3D 小游戏示例（`plugin-sdk/examples/neon-rush.tsx`，约 25KB）演示：TSX 外壳 + Three.js 场景（夜色网格地面、霓虹护栏、障碍/能量块对象池、镜头跟随/抖动）、`pointer` 分区与滑动操作、键盘方向键、菜单/游戏/结算三态切换、`echox.authorize()` 一键授权登录、按账号保存最高分，以及 `libs: ["three"]` 的用法。
+
 ---
 
-## 13. 速查表与发布前检查
+## 15. 速查表与发布前检查
 
 ```
 # 命令行编译（不打开网页也行）
 node scripts/build-plugin.mjs plugin-sdk/examples/todo.tsx --out .cache/plugins/todo.html --title 待办清单
 
-# 模块工坊（Monaco 编辑器 + 实时编译预览）
+# 编译 3D 游戏示例（内联 Three.js，约 660KB）
+node --input-type=module -e "import {compileTsx} from './plugin-studio/compile.mjs'; import fs from 'node:fs'; const r=compileTsx(fs.readFileSync('plugin-sdk/examples/neon-rush.tsx','utf8'),{title:'霓虹疾跑 3D',libs:['three']}); fs.writeFileSync('.cache/plugins/neon-rush.html', r.html); console.log(r.ok, r.size, r.errors)"
+
+# 模块工坊（Monaco 编辑器 + 实时编译预览 + 加密导出）
 node plugin-studio/server.mjs            # http://127.0.0.1:5190
 
 # MCP 工具入口（已配置到 ~/.workbuddy/mcp.json 的 echox-plugin-studio）
 node plugin-studio/mcp-server.mjs
 ```
 
-MCP 工具一览：`plugin_list_templates`、`plugin_create_project`、`plugin_list_projects`、`plugin_read_project`、`plugin_write_source`、`plugin_compile`、`plugin_publish`、`plugin_tutorial`、`plugin_open_studio`。
+MCP 工具一览：`plugin_list_templates`、`plugin_create_project`、`plugin_list_projects`、`plugin_read_project`、`plugin_write_source`、`plugin_compile`、`plugin_export`（普通 / 加密导出）、`plugin_publish`、`plugin_tutorial`、`plugin_open_studio`。
 
 发布前检查：
 
 - [ ] 模块工坊输出面板 0 个语法 / 类型错误，预览里点一遍主要流程没有报错
 - [ ] `plugin.json` 的 name、summary、version、icon、color 都填好了
-- [ ] 预览里 `echox.toast`、`echox.copy` 等桥接调用符合预期
-- [ ] 产物大小远小于 1MB（工坊顶部会显示 KB 数）
+- [ ] 预览里 `echox.toast`、`echox.copy`、`echox.authorize` 等桥接调用符合预期
+- [ ] 需要 3D 时已在「插件信息」勾选「内置 Three.js」，产物大小仍低于 1MB（工坊顶部会显示 KB 数）
+- [ ] 要外发的 HTML 用「加密导出」（`.enc.html`），普通导出只用于本地调试 / 上传后台
 - [ ] 新版本发布前改过 version
 - [ ] 真机上到插件商店下载后能正常运行（工坊预览通过不等于真机一定过，涉及 Android WebView 差异时以真机为准）
