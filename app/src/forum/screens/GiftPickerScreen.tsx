@@ -8,6 +8,7 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { Api, ApiError, goodsPriceText, Goods } from '../../shared/lib/api';
 import { useAuth } from '../../shared/lib/auth';
+import { useKeyboardHeight } from '../../shared/lib/useKeyboardHeight';
 import { RootStackParamList } from '../../shared/navigation';
 import { colors, shadow } from '../../shared/theme/theme';
 import { useTheme } from '../../shared/theme/theme-mode';
@@ -22,6 +23,7 @@ export function GiftPickerScreen() {
   const navigation = useNavigation<Nav>();
   const route = useRoute<Route>();
   const insets = useSafeAreaInsets();
+  const keyboardHeight = useKeyboardHeight();
   const toast = useToast();
   const { t } = useTheme();
   const { user } = useAuth();
@@ -175,7 +177,12 @@ export function GiftPickerScreen() {
       {picked ? (
         <View style={styles.mask}>
           <Pressable style={StyleSheet.absoluteFill} onPress={() => !sending && setPicked(null)} />
-          <View style={[styles.sheet, { backgroundColor: t.card, paddingBottom: insets.bottom + 16 }]}>
+          <View
+            style={[
+              styles.sheet,
+              { backgroundColor: t.card, paddingBottom: keyboardHeight > 0 ? keyboardHeight + 12 : insets.bottom + 16 },
+            ]}
+          >
             <Text style={[styles.sheetTitle, { color: t.text }]}>确认赠送</Text>
             <View style={styles.sheetGoods}>
               <Image source={{ uri: picked.cover }} style={[styles.sheetCover, { backgroundColor: t.sunken }]} contentFit="cover" />

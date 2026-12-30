@@ -54,6 +54,10 @@ import { PurchasesScreen } from '../source/screens/trade/PurchasesScreen';
 import { PublishScreen } from '../source/screens/publish/PublishScreen';
 import { RankScreen } from '../forum/screens/RankScreen';
 import { RechargeScreen } from './screens/wallet/RechargeScreen';
+import { PayCheckoutScreen } from './screens/wallet/PayCheckoutScreen';
+import { PluginStoreScreen } from '../plugins/screens/PluginStoreScreen';
+import { PluginDetailScreen } from '../plugins/screens/PluginDetailScreen';
+import { PluginRunScreen } from '../plugins/screens/PluginRunScreen';
 import { SecurityScreen } from './screens/account/SecurityScreen';
 import { PayPasswordScreen } from './screens/account/PayPasswordScreen';
 import { SettingsScreen } from './screens/account/SettingsScreen';
@@ -92,6 +96,10 @@ export type RootStackParamList = {
   ServiceSessions: undefined;
   Coin: undefined;
   Recharge: undefined;
+  PayCheckout: { url: string; orderNo?: string; subject?: string };
+  PluginStore: undefined;
+  PluginDetail: { key: string };
+  PluginRun: { key: string };
   Coupons: undefined;
   Addresses: undefined;
   AddressEdit: { id?: number } | undefined;
@@ -317,6 +325,10 @@ export function AppNavigator() {
         <Stack.Screen name="Coin" component={withFeature('wallet.coin', CoinScreen)} />
         <Stack.Screen name="Coupons" component={withFeature('shop.coupons', CouponScreen)} />
         <Stack.Screen name="Recharge" component={withFeature('wallet.recharge', RechargeScreen)} />
+        <Stack.Screen name="PayCheckout" component={withFeature('wallet.recharge', PayCheckoutScreen)} />
+        <Stack.Screen name="PluginStore" component={withFeature('tools.plugins', PluginStoreScreen)} />
+        <Stack.Screen name="PluginDetail" component={withFeature('tools.plugins', PluginDetailScreen)} />
+        <Stack.Screen name="PluginRun" component={withFeature('tools.plugins', PluginRunScreen)} />
         <Stack.Screen name="Addresses" component={AddressesScreen} />
         <Stack.Screen name="AddressEdit" component={AddressEditScreen} />
         <Stack.Screen name="Rank" component={withFeature('home.rank', RankScreen)} />

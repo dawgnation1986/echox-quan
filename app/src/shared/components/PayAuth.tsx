@@ -1,19 +1,50 @@
 import { Ionicons } from '@expo/vector-icons';
 import { Image } from 'expo-image';
 import React, { useCallback, useEffect, useRef, useState } from 'react';
-import { Modal, Pressable, StyleSheet, Text, View } from 'react-native';
+import { Modal, Platform, Pressable, StyleSheet, Text, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { Api, ApiError, PayAuth, apiBase } from '../lib/api';
 import { useAuth } from '../lib/auth';
 import { colors } from '../theme/theme';
 import { useTheme } from '../theme/theme-mode';
+import { DeviceRiskReport, scanDeviceSecurity } from '../lib/native';
 
 type Resolver = (value: PayAuth | null) => void;
 
-function payEnvSafe(): boolean {
-  const base = String(apiBase() || '');
-  return base.indexOf('https://') === 0 || base.indexOf('http://127.0.0.1') === 0 || base.indexOf('http://localhost') === 0;
+type SecInfo = { text: string; color: string; icon: 'shield-checkmark' | 'warning' };
+
+const RISK_LABELS: Record<string, string> = {
+  root: '已 root',
+  root_management_apps: 'root 管理应用',
+  frida: 'Frida 注入',
+  xposed: 'Xposed 钩子',
+  debugger: '调试器连接',
+  emulator: '模拟器',
+  mock_location: '模拟定位',
+};
+
+function buildSecurityInfo(base: string, risk: DeviceRiskReport): SecInfo {
+  const secureBase =
+    base.indexOf('https://') === 0 || base.indexOf('http://127.0.0.1') === 0 || base.indexOf('http://localhost') === 0;
+  if (Platform.OS === 'web') {
+    return secureBase
+      ? { text: '安全检测通过 · 加密连接 · 应用内安全键盘', color: '#15803d', icon: 'shield-checkmark' }
+      : { text: '安全检测提醒：当前连接未加密，请注意支付环境', color: '#b45309', icon: 'warning' };
+  }
+  if (risk.status === 'compromised') {
+    const names = risk.signals.filter((s) => !!RISK_LABELS[s]).map((s) => RISK_LABELS[s]).join(' / ') || '环境异常';
+    return { text: `安全检测提醒：检测到${names}，请确认支付环境安全`, color: '#d92d20', icon: 'warning' };
+  }
+  if (risk.status === 'clean') {
+    return secureBase
+      ? { text: '安全检测通过 · 环境完整 · 加密连接 · 应用内安全键盘', color: '#15803d', icon: 'shield-checkmark' }
+      : { text: '安全检测提醒：当前连接未加密，请注意支付环境', color: '#b45309', icon: 'warning' };
+  }
+  if (!secureBase) {
+    return { text: '安全检测提醒：当前连接未加密，请注意支付环境', color: '#b45309', icon: 'warning' };
+  }
+  return { text: '安全检测未完成 · 未读取到设备环境信息，请注意支付环境', color: '#b45309', icon: 'warning' };
 }
 type OpenOptions = { subject?: string; amount?: string };
 type Step = 'captcha' | 'set' | 'confirm' | 'password';
@@ -129,7 +160,11 @@ export function PayAuthHost() {
   const [err, setErr] = useState('');
   const [loadingCap, setLoadingCap] = useState(false);
   const [busy, setBusy] = useState(false);
-  const [envSafe, setEnvSafe] = useState(true);
+  const [secInfo, setSecInfo] = useState<SecInfo>({
+    text: '安全检测通过 · 加密连接 · 应用内安全键盘',
+    color: '#15803d',
+    icon: 'shield-checkmark',
+  });
   const resolverRef = useRef<Resolver | null>(null);
   const userRef = useRef(user);
   userRef.current = user;
@@ -164,7 +199,13 @@ export function PayAuthHost() {
       setPwd('');
       setErr('');
       setBusy(false);
-      setEnvSafe(payEnvSafe());
+      let risk: DeviceRiskReport = { status: 'unknown', signals: [] };
+      try {
+        risk = scanDeviceSecurity();
+      } catch {
+        risk = { status: 'unknown', signals: ['scan_failed'] };
+      }
+      setSecInfo(buildSecurityInfo(String(apiBase() || ''), risk));
       setVisible(true);
       loadCaptcha();
     };
@@ -203,7 +244,8 @@ export function PayAuthHost() {
       setNewPw2('');
       setPwd('');
       setErr('');
-      setStep('password');
+      // 支付密码设置好了：换一张新验证码，回到安全验证步骤重新输入后再进支付密码
+      setStep('captcha');
       await loadCaptcha();
     } catch (e: any) {
       const msg = e instanceof ApiError ? e.message : e?.message || '设置支付密码失败，请稍后再试';
@@ -221,6 +263,45 @@ export function PayAuthHost() {
     }
   };
 
+  /** 图形验证码输满 4 位先让服务端核验：错了直接在验证码处提示并刷新，不进入支付密码 */
+  const checkCaptcha = async (cap: { key: string; image: string }, c: string) => {
+    setBusy(true);
+    try {
+      await Api.verifyCaptcha(cap.key, c);
+      const cur = stateRef.current;
+      if (cur.needsPwd) {
+        setPwd('');
+        setStep('password');
+      } else {
+        setNewPw('');
+        setNewPw2('');
+        setStep('set');
+      }
+    } catch (e: any) {
+      const msg = e instanceof ApiError ? e.message : '验证码错误';
+      setErr(msg && msg !== '图形验证码错误或已过期' ? msg : '验证码错误');
+      setCode('');
+      await loadCaptcha();
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  /** 支付密码输满 6 位先核验：错了提示支付密码错误并清空重输，不离开支付密码步骤 */
+  const verifyPasswordAndFinish = async (p: string, cap: { key: string; image: string }, c: string) => {
+    setBusy(true);
+    try {
+      await Api.verifyPayPassword(p);
+      setBusy(false);
+      finish(cap, c, p);
+    } catch (e: any) {
+      const msg = e instanceof ApiError ? e.message : '支付密码错误';
+      setErr(msg || '支付密码错误');
+      setPwd('');
+      setBusy(false);
+    }
+  };
+
   const onKey = (digit: string) => {
     const cur = stateRef.current;
     if (cur.busy) return;
@@ -229,14 +310,7 @@ export function PayAuthHost() {
       const next = (cur.code + digit).slice(0, 4);
       setCode(next);
       if (next.length === 4 && cur.captcha) {
-        if (cur.needsPwd) {
-          setPwd('');
-          setStep('password');
-        } else {
-          setNewPw('');
-          setNewPw2('');
-          setStep('set');
-        }
+        checkCaptcha(cur.captcha, next);
       }
       return;
     }
@@ -267,7 +341,7 @@ export function PayAuthHost() {
     const next = (cur.pwd + digit).slice(0, 6);
     setPwd(next);
     if (next.length === 6 && cur.captcha) {
-      finish(cur.captcha, cur.code, next);
+      verifyPasswordAndFinish(next, cur.captcha, cur.code);
     }
   };
 
@@ -316,13 +390,22 @@ export function PayAuthHost() {
   const isConfirm = step === 'confirm';
   const isPwdStep = step === 'password';
   const title = isCaptcha ? '安全验证' : isSet ? '设置支付密码' : isConfirm ? '确认支付密码' : '请输入支付密码';
-  const sub = isCaptcha
+  const subBase = isCaptcha
     ? '请输入图片中的 4 位数字'
     : isSet
       ? '首次支付前要先设置 6 位数字支付密码'
       : isConfirm
         ? '请再输入一次刚才设置的支付密码'
         : '请输入 6 位支付密码，确认是本人操作';
+  const captchaErr = isCaptcha && !!err;
+  const sub = captchaErr ? '验证码错误，已刷新，请重新输入' : subBase;
+  const busyText = !busy
+    ? ''
+    : isSet || isConfirm
+      ? '正在设置支付密码…'
+      : isCaptcha
+        ? '正在校验验证码…'
+        : '正在验证支付密码…';
 
   return (
     <Modal visible={visible} transparent animationType="fade" statusBarTranslucent onRequestClose={() => close(null)}>
@@ -349,17 +432,13 @@ export function PayAuthHost() {
           {isPwdStep && options.subject ? (
             <Text style={[styles.subject, { color: t.muted }]}>{options.subject}</Text>
           ) : null}
-          <Text style={[styles.sub, { color: t.muted }]}>{sub}</Text>
+          <Text style={[styles.sub, { color: captchaErr ? '#d92d20' : t.muted, fontWeight: captchaErr ? '700' : '400' }]}>
+            {sub}
+          </Text>
 
           <View style={styles.security}>
-            <Ionicons
-              name={envSafe ? 'shield-checkmark' : 'warning-outline'}
-              size={13}
-              color={envSafe ? '#15803d' : '#b45309'}
-            />
-            <Text style={[styles.securityText, { color: envSafe ? '#15803d' : '#b45309' }]}>
-              {envSafe ? '安全检测通过 · 加密连接 · 应用内安全键盘' : '安全检测提醒：当前连接未加密，请注意支付环境'}
-            </Text>
+            <Ionicons name={secInfo.icon === 'shield-checkmark' ? 'shield-checkmark' : 'warning-outline'} size={13} color={secInfo.color} />
+            <Text style={[styles.securityText, { color: secInfo.color }]}>{secInfo.text}</Text>
           </View>
 
           {isCaptcha ? (
@@ -384,8 +463,8 @@ export function PayAuthHost() {
             <PayPinBoxes length={6} digits={pwd} masked />
           )}
 
-          {err ? <Text style={styles.err}>{err}</Text> : null}
-          {busy ? <Text style={[styles.hint, { color: t.muted }]}>正在设置支付密码…</Text> : null}
+          {err && !captchaErr ? <Text style={styles.err}>{err}</Text> : null}
+          {busy ? <Text style={[styles.hint, { color: t.muted }]}>{busyText}</Text> : null}
           {isPwdStep ? (
             <Text style={[styles.hint, { color: t.faint }]}>
               忘记支付密码？可到「我的 → 安全中心 → 支付密码」用原支付密码重新设置
@@ -441,7 +520,7 @@ const styles = StyleSheet.create({
   },
   dot: { width: 10, height: 10, borderRadius: 5 },
   boxDigit: { fontSize: 20, fontWeight: '800' },
-  err: { fontSize: 12, color: '#d92d20', textAlign: 'center', marginTop: 10, paddingHorizontal: 20 },
+  err: { fontSize: 13, fontWeight: '700', color: '#d92d20', textAlign: 'center', marginTop: 10, paddingHorizontal: 20 },
   hint: { fontSize: 10.5, lineHeight: 15, textAlign: 'center', marginTop: 10, paddingHorizontal: 24 },
   pad: { flexDirection: 'row', flexWrap: 'wrap', paddingHorizontal: 4, paddingTop: 10, marginTop: 8 },
   keyCell: { width: '33.333%', padding: 3 },

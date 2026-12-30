@@ -1041,6 +1041,20 @@ export function couponDiscount(c: Coupon | null, base: number): number {
 /* ------------------------------------------------------------------ api */
 
 /** 支付前置校验载荷：数字图像验证码 + 支付密码（已设置时必填） */
+export type PluginMeta = {
+  key: string;
+  name: string;
+  summary: string;
+  description: string;
+  category: string;
+  icon: string;
+  color: string;
+  version: string;
+  author: string;
+  size_label: string;
+  updated_at?: string;
+};
+
 export type PayAuth = {
   captcha_key: string;
   captcha_code: string;
@@ -1097,6 +1111,15 @@ export const Api = {
       method: 'POST',
       body: { pay_password, captcha_key: captchaKey, captcha_code: captchaCode },
     }),
+
+  verifyCaptcha: (captchaKey: string, captchaCode: string) =>
+    request<{ ok: boolean }>('/auth/captcha/verify', {
+      method: 'POST',
+      body: { captcha_key: captchaKey, captcha_code: captchaCode },
+    }),
+
+  verifyPayPassword: (pay_password: string) =>
+    request<{ ok: boolean }>('/me/pay-password/verify', { method: 'POST', body: { pay_password } }),
 
   signin: () =>
     request<{ coin: number; vip_bonus: number; week_bonus?: number; week_days?: number; streak: number; user: User }>(
@@ -1370,6 +1393,14 @@ export const Api = {
       method: 'POST',
       body: { ...payload, ...(pay || {}) },
     }),
+
+  plugins: () => request<{ list: PluginMeta[] }>('/plugins'),
+
+  pluginDetail: (key: string) =>
+    request<{ plugin: PluginMeta }>(`/plugins/detail?key=${encodeURIComponent(key)}`),
+
+  pluginBundle: (key: string) =>
+    request<{ plugin: PluginMeta; html: string }>(`/plugins/bundle?key=${encodeURIComponent(key)}`),
 
   coupons: () =>
     request<{ list: Coupon[]; usable: number; shop: Coupon[]; coin: number; balance: string }>('/coupons'),

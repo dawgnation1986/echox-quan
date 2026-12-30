@@ -954,4 +954,27 @@ CREATE TABLE `calls` (
   KEY `idx_room` (`room`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci COMMENT='语音视频通话记录';
 
+
+DROP TABLE IF EXISTS `plugins`;
+CREATE TABLE  `plugins` (
+  `id` int(10) unsigned NOT NULL AUTO_INCREMENT,
+  `key` varchar(40) COLLATE utf8mb4_unicode_ci NOT NULL COMMENT '插件唯一标识',
+  `name` varchar(60) COLLATE utf8mb4_unicode_ci NOT NULL,
+  `summary` varchar(160) COLLATE utf8mb4_unicode_ci NOT NULL DEFAULT '',
+  `description` text COLLATE utf8mb4_unicode_ci,
+  `category` varchar(20) COLLATE utf8mb4_unicode_ci NOT NULL DEFAULT '工具',
+  `icon` varchar(40) COLLATE utf8mb4_unicode_ci NOT NULL DEFAULT 'extension-puzzle-outline',
+  `color` varchar(20) COLLATE utf8mb4_unicode_ci NOT NULL DEFAULT '#2563eb',
+  `version` varchar(16) COLLATE utf8mb4_unicode_ci NOT NULL DEFAULT '1.0.0',
+  `author` varchar(40) COLLATE utf8mb4_unicode_ci NOT NULL DEFAULT 'Echox Lab',
+  `html` mediumtext COLLATE utf8mb4_unicode_ci NOT NULL,
+  `sort` int(11) NOT NULL DEFAULT '0',
+  `status` tinyint(4) NOT NULL DEFAULT '1',
+  `created_at` datetime NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  `updated_at` datetime NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+  PRIMARY KEY (`id`),
+  UNIQUE KEY `uk_plugin_key` (`key`),
+  KEY `idx_plugin_status` (`status`,`sort`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci COMMENT='插件商店目录（实验性）';
+
 SET FOREIGN_KEY_CHECKS = 1;

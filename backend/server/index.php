@@ -30,6 +30,7 @@ require __DIR__ . '/api/express.php';
 require __DIR__ . '/api/forum.php';
 require __DIR__ . '/api/redpacket.php';
 require __DIR__ . '/api/gift.php';
+require __DIR__ . '/api/plugins.php';
 
 header('Access-Control-Allow-Origin: *');
 header('Access-Control-Allow-Headers: Content-Type, Authorization, X-Requested-With');
@@ -60,6 +61,7 @@ $routes = [
     ['POST', '/auth/captcha', 'api_captcha'],
     ['POST', '/auth/register', 'api_register'],
     ['POST', '/auth/login', 'api_login'],
+    ['POST', '/auth/captcha/verify', 'api_captcha_verify'],
     ['POST', '/auth/logout', 'api_logout'],
     ['GET', '/auth/check', 'api_check'],
 
@@ -94,6 +96,7 @@ $routes = [
     ['POST', '/me/password', 'api_me_password'],
     ['POST', '/me/pay-password', 'api_pay_password_set'],
     ['POST', '/me/pay-password/init', 'api_pay_password_init'],
+    ['POST', '/me/pay-password/verify', 'api_pay_password_verify'],
     ['POST', '/me/signin', 'api_me_signin'],
     ['GET', '/vip', 'api_vip_info'],
 
@@ -168,6 +171,9 @@ $routes = [
     ['DELETE', '/websites/{id}', 'api_website_delete'],
     ['POST', '/websites/{id}/click', 'api_website_click'],
 
+    ['GET', '/plugins', 'api_plugin_list'],
+    ['GET', '/plugins/detail', 'api_plugin_detail'],
+    ['GET', '/plugins/bundle', 'api_plugin_bundle'],
     ['GET', '/goods', 'api_goods_list'],
     ['GET', '/goods/{id}', 'api_goods_detail'],
     ['POST', '/goods/{id}/buy', 'api_goods_buy'],

@@ -91,6 +91,7 @@ class FeatureController extends Controller
                 'tools.ssh' => ['SSH 终端', 'SSH 远程连接'],
                 'tools.terminal' => ['本地终端', '本地 sh 终端'],
                 'tools.express' => ['快递查询', '快递物流查询'],
+                'tools.plugins' => ['插件商店（实验）', '云端模块下载 / 启用停用 / 热加载'],
             ],
             '服务与其他' => [
                 'support.feedback' => ['意见反馈', '意见反馈提交'],

@@ -21,6 +21,7 @@ import android.widget.TextView
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
+import android.os.Debug
 import android.os.Environment
 import android.os.Handler
 import android.os.Looper
@@ -829,10 +830,133 @@ class EchoxNativeModule : Module() {
       }
     }
 
+    Function("securityScan") {
+      try {
+        scanSecurityInternal()
+      } catch (_: Exception) {
+        "{\"status\":\"unknown\",\"signals\":[\"scan_failed\"]}"
+      }
+    }
+
     OnDestroy {
       closeLocalShell()
       disconnectInternal()
     }
+  }
+
+  /** 本地支付环境体检（root / 越狱 / 模拟器 / Frida / Xposed / 调试器）：只做本地信号，异常一律 unknown，不当成 clean */
+  private fun scanSecurityInternal(): String {
+    val signals = LinkedHashSet<String>()
+    val ctx = context
+    // 调试器
+    try {
+      if (Debug.isDebuggerConnected() || Debug.waitingForDebugger()) signals.add("debugger")
+    } catch (_: Exception) {
+    }
+    // root 文件与 build 指纹
+    val suPaths = listOf(
+      "/system/app/Superuser.apk", "/sbin/su", "/system/bin/su", "/system/xbin/su",
+      "/data/local/xbin/su", "/data/local/bin/su", "/system/sd/xbin/su",
+      "/system/bin/failsafe/su", "/data/local/su", "/su/bin/su", "/system/xbin/daemonsu"
+    )
+    for (p in suPaths) {
+      try {
+        if (File(p).exists()) {
+          signals.add("root")
+          break
+        }
+      } catch (_: Exception) {
+      }
+    }
+    try {
+      val tags = Build.TAGS
+      if (tags != null && tags.contains("test-keys")) signals.add("root")
+    } catch (_: Exception) {
+    }
+    // root 管理类应用
+    val pm = ctx.packageManager
+    val rootPkgs = listOf(
+      "com.topjohnwu.magisk", "eu.chainfire.supersu", "com.noshufou.android.su",
+      "com.koushikdutta.superuser", "me.weishu.kernelsu", "io.github.vvb2060.magisk",
+      "com.kingroot.kinguser", "com.qihoo.root"
+    )
+    for (pkg in rootPkgs) {
+      try {
+        pm.getPackageInfo(pkg, 0)
+        signals.add("root_management_apps")
+        break
+      } catch (_: Exception) {
+      }
+    }
+    // Magisk / KernelSU / APatch 挂载痕迹
+    try {
+      val mounts = File("/proc/mounts").readText()
+      if (mounts.contains("magisk", true) || mounts.contains("KernelSU", true) || mounts.contains("APatch", true)) {
+        signals.add("root")
+      }
+    } catch (_: Exception) {
+    }
+    // Frida / Xposed 注入
+    try {
+      val maps = File("/proc/self/maps").readText()
+      if (maps.contains("frida", true) || maps.contains("gum-js-loop", true) || maps.contains("gmain", true) || maps.contains("linjector", true)) {
+        signals.add("frida")
+      }
+    } catch (_: Exception) {
+    }
+    try {
+      val sock = java.net.Socket()
+      sock.connect(java.net.InetSocketAddress("127.0.0.1", 27042), 120)
+      sock.close()
+      signals.add("frida")
+    } catch (_: Exception) {
+    }
+    for (cls in listOf("de.robv.android.xposed.XposedBridge", "de.robv.android.xposed.XC_MethodHook", "de.robv.android.xposed.XposedHelpers")) {
+      try {
+        Class.forName(cls)
+        signals.add("xposed")
+        break
+      } catch (_: Exception) {
+      }
+    }
+    // 模拟器
+    try {
+      val fp = Build.FINGERPRINT ?: ""
+      val model = Build.MODEL ?: ""
+      val hw = Build.HARDWARE ?: ""
+      val product = Build.PRODUCT ?: ""
+      if (fp.startsWith("generic") || fp.contains("emulator", true) || fp.contains("vbox", true) ||
+        model.contains("sdk", true) || model.contains("Emulator", true) ||
+        hw.contains("goldfish", true) || hw.contains("ranchu", true) || product.contains("sdk", true)
+      ) {
+        signals.add("emulator")
+      }
+    } catch (_: Exception) {
+    }
+    // 模拟定位
+    try {
+      if (Settings.Secure.getInt(ctx.contentResolver, Settings.Secure.ALLOW_MOCK_LOCATION, 0) == 1) {
+        signals.add("mock_location")
+      }
+    } catch (_: Exception) {
+    }
+    // 开发者选项 / USB 调试（仅记录，不算风险）
+    try {
+      if (Settings.Global.getInt(ctx.contentResolver, Settings.Global.DEVELOPMENT_SETTINGS_ENABLED, 0) == 1) {
+        signals.add("developer_options")
+      }
+    } catch (_: Exception) {
+    }
+    try {
+      if (Settings.Global.getInt(ctx.contentResolver, Settings.Global.ADB_ENABLED, 0) == 1) {
+        signals.add("adb_enabled")
+      }
+    } catch (_: Exception) {
+    }
+    val risky = listOf("root", "root_management_apps", "frida", "xposed", "debugger", "emulator", "mock_location")
+    val status = if (signals.any { risky.contains(it) }) "compromised" else "clean"
+    val arr = signals.joinToString(",") { "\"" + it + "\"" }
+    return "{\"status\":\"$status\",\"signals\":[$arr]}"
   }
 
   private fun closeLocalShell() {

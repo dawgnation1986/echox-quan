@@ -349,7 +349,14 @@ export function SettingsScreen() {
             <Row icon="ticket-outline" label="我的卡包" sub="优惠券与兑换" onPress={() => navigation.navigate('Coupons')} />
             <Row icon="wallet-outline" label="充值与余额" sub="余额、回生点与兑换" onPress={() => navigation.navigate('Recharge')} />
             <Row icon="receipt-outline" label="账单与订单" onPress={() => navigation.navigate('Orders')} />
-            <Row icon="headset-outline" label="联系客服" onPress={() => navigation.navigate('ServiceSessions')} last />
+            <Row icon="headset-outline" label="联系客服" onPress={() => navigation.navigate('ServiceSessions')} />
+            <Row
+              icon="extension-puzzle-outline"
+              label="插件商店（实验）"
+              sub="云端模块下载、启用停用与热加载"
+              onPress={() => navigation.navigate('PluginStore')}
+              last
+            />
           </View>
         </FadeIn>
 

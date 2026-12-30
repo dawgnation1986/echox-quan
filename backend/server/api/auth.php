@@ -42,6 +42,35 @@ function api_captcha(): void
     ]);
 }
 
+/** 只校验不消费（支付弹层预检验证码用，真正支付时 captcha_check 还会再校验并消费一次） */
+function captcha_peek(string $key, string $code): bool
+{
+    if ($key === '' || $code === '') {
+        return false;
+    }
+    $stmt = db()->prepare('SELECT code FROM captchas WHERE ckey = ? AND expires_at > NOW() LIMIT 1');
+    $stmt->execute([$key]);
+    $row = $stmt->fetch();
+    return $row && strcasecmp($row['code'], $code) === 0;
+}
+
+/** 支付弹层用：输完 4 位数字先在服务端核一次，错了直接让它刷新重输，不进入支付密码步骤 */
+function api_captcha_verify(): void
+{
+    if (!captcha_peek((string)input('captcha_key'), (string)input('captcha_code'))) {
+        json_fail('验证码错误');
+    }
+    json_ok(['ok' => true]);
+}
+
+/** 支付弹层用：支付密码先验一次，错了停留在支付密码页重输 */
+function api_pay_password_verify(): void
+{
+    $user = require_user();
+    pay_password_verify($user);
+    json_ok(['ok' => true]);
+}
+
 function captcha_check(string $key, string $code): bool
 {
     if ($key === '' || $code === '') {

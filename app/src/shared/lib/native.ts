@@ -68,7 +68,32 @@ type EchoxNativeModule = {
   minimizeApp(): void;
   showCallOverlay(name: string, video: boolean, elapsedSec: number): boolean;
   hideCallOverlay(): void;
+  securityScan?(): string;
 };
+
+export type DeviceRiskStatus = 'clean' | 'compromised' | 'unknown';
+export type DeviceRiskReport = {
+  status: DeviceRiskStatus;
+  signals: string[];
+};
+
+/** 本地支付环境体检（Android；Web / 旧包返回 unknown，不当 clean） */
+export function scanDeviceSecurity(): DeviceRiskReport {
+  if (Platform.OS === 'web') return { status: 'unknown', signals: ['web'] };
+  if (Platform.OS !== 'android' || !nativeModule || typeof nativeModule.securityScan !== 'function') {
+    return { status: 'unknown', signals: ['native_module_missing'] };
+  }
+  try {
+    const raw = nativeModule.securityScan();
+    const data = JSON.parse(String(raw || '{}'));
+    const status: DeviceRiskStatus =
+      data.status === 'clean' || data.status === 'compromised' ? data.status : 'unknown';
+    const signals: string[] = Array.isArray(data.signals) ? data.signals.map((x: any) => String(x)) : [];
+    return { status, signals };
+  } catch {
+    return { status: 'unknown', signals: ['scan_failed'] };
+  }
+}
 
 /**
  * EchoxNative（modules/echox-native，Android 本地原生模块）：

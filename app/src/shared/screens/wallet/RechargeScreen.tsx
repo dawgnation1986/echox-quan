@@ -19,7 +19,7 @@ import { Api, ApiError, RechargeConfig, RechargeOrder, apiBase } from '../../lib
 import { useAuth } from '../../lib/auth';
 import { useBalancePrivacy, useBalanceReveal } from '../../lib/balance-privacy';
 import { RootStackParamList } from '../../navigation';
-import { PAY_SUPPORTED, openCheckout, payPlatformHint, payStatus, retryPay } from '../../lib/pay';
+import { PAY_SUPPORTED, payPlatformHint, payStatus, retryPay } from '../../lib/pay';
 import { colors, radius, shadow } from '../../theme/theme';
 import { useTheme } from '../../theme/theme-mode';
 import { Btn, Empty, FadeIn, Loader, Press, TopBar, useToast } from '../../components/ui';
@@ -210,8 +210,8 @@ export function RechargeScreen() {
           toast.show(payPlatformHint());
           return;
         }
-        await openCheckout(data.pay_url);
-        await waitPaid(data.order.order_no);
+        navigation.navigate('PayCheckout', { url: data.pay_url, orderNo: data.order.order_no, subject: '账户充值' });
+        waitPaid(data.order.order_no).catch(() => undefined);
       }
     } catch (error) {
       toast.show(error instanceof ApiError ? error.message : '下单失败，请稍后再试');
@@ -225,8 +225,8 @@ export function RechargeScreen() {
     if (!PAY_SUPPORTED) return toast.show(payPlatformHint());
     try {
       const data = await retryPay(order.order_no);
-      await openCheckout(data.pay_url);
-      await waitPaid(order.order_no);
+      navigation.navigate('PayCheckout', { url: data.pay_url, orderNo: order.order_no, subject: '账户充值' });
+      waitPaid(order.order_no).catch(() => undefined);
     } catch (error) {
       toast.show(error instanceof ApiError ? error.message : '无法打开收银台');
     }

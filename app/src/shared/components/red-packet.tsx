@@ -295,7 +295,7 @@ export function RedPacketSendModal({
               keyboardType="decimal-pad"
               maxLength={6}
               autoFocus
-              style={styles.rpAmountInput}
+              style={[styles.rpAmountInput, overBalance && styles.rpAmountInputOver]}
             />
           </View>
         </View>
@@ -353,8 +353,9 @@ export function RedPacketSendModal({
         </Press>
 
         <View style={styles.rpBigWrap}>
-          <Text style={styles.rpBigYen}>¥</Text>
-          <Text style={styles.rpBigAmount}>{bigText}</Text>
+          <Text style={[styles.rpBigYen, overBalance && styles.rpBigOver]}>¥</Text>
+          <Text style={[styles.rpBigAmount, overBalance && styles.rpBigOver]}>{bigText}</Text>
+          {overBalance ? <Text style={styles.rpOverTag}>余额不足</Text> : null}
         </View>
 
         <Press onPress={submit} disabled={busy} hitSlop={6}>
@@ -367,7 +368,9 @@ export function RedPacketSendModal({
           </View>
         </Press>
 
-        <Text style={[styles.rpFoot, { bottom: Math.max(insets.bottom, 12) + 16 }]}>可直接使用余额发红包</Text>
+        <Text style={[styles.rpFoot, overBalance && styles.rpFootOver, { bottom: Math.max(insets.bottom, 12) + 16 }]}>
+          {overBalance ? `余额不足，可用余额 ¥${balance}` : '可直接使用余额发红包'}
+        </Text>
 
         {coverOpen ? (
           <View style={[styles.coverSheet, { paddingTop: insets.top }]}>
@@ -891,6 +894,10 @@ const styles = StyleSheet.create({
   rpBigWrap: { flexDirection: 'row', alignItems: 'baseline', justifyContent: 'center', marginTop: 64 },
   rpBigYen: { fontSize: 27, fontWeight: '800', color: '#191919', marginRight: 8 },
   rpBigAmount: { fontSize: 38, fontWeight: '800', color: '#191919', letterSpacing: 0.5 },
+  rpBigOver: { color: '#e5484d' },
+  rpAmountInputOver: { color: '#e5484d' },
+  rpOverTag: { fontSize: 13, fontWeight: '800', color: '#e5484d', marginLeft: 10 },
+  rpFootOver: { color: '#e5484d', fontWeight: '700' },
   rpSubmit: {
     alignSelf: 'center',
     marginTop: 24,

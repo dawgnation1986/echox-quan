@@ -481,6 +481,26 @@ export function ToolsScreen() {
           </>
         ) : null}
 
+        {/* 插件商店（实验性） */}
+        <View style={styles.sectionRow}>
+          <Text style={[styles.sectionLabel, { color: t.faint }]}>插件商店</Text>
+          <Text style={[styles.sectionHint, { color: t.faint }]}>实验性 · 云端模块</Text>
+        </View>
+        <View style={[styles.card, cardChrome]}>
+          <Press onPress={() => navigation.navigate('PluginStore')} hitSlop={4}>
+            <View style={styles.entryRow}>
+              <View style={[styles.entryIcon, { backgroundColor: t.accentSoft }]}>
+                <Ionicons name="extension-puzzle-outline" size={17} color={t.accent} />
+              </View>
+              <View style={{ flex: 1 }}>
+                <Text style={[styles.entryTitle, { color: t.text }]}>插件商店</Text>
+                <Text style={[styles.entrySub, { color: t.faint }]}>下载云端模块 · 启用停用删除 · 热加载不用重启</Text>
+              </View>
+              <Ionicons name="chevron-forward" size={16} color={t.faint} />
+            </View>
+          </Press>
+        </View>
+
         {/* Agent 入口（APP） */}
         {isApp ? (
           <>

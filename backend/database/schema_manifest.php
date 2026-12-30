@@ -46,6 +46,7 @@ return [
         'notes' => 'schema.sql',
         'notifications' => 'upgrade_20261212.sql',
         'orders' => 'schema.sql',
+        'plugins' => 'upgrade_20261230_plugins.sql',
         'recharge_orders' => 'upgrade_20261213_recharge.sql',
         'recharge_packages' => 'upgrade_20261213_recharge.sql',
         'red_packet_claims' => 'upgrade_20261217_red_packet.sql',

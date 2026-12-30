@@ -838,3 +838,38 @@ git -c http.proxy=http://127.0.0.1:7897 -c http.sslBackend=openssl push origin H
 - **实测 CDP**：源码详情点「购买源码 · 18 回生点」→ 购买弹窗 → 点「确认购买」→ 只剩「安全验证」+ 安全检测通过（`confirmBuyStillShown=false`）→ 点 X 取消 → 确认弹窗恢复、验证码层消失；截图 `pay-14-buy-modal / pay-15-payauth-over / pay-16-after-cancel`。`npx tsc --noEmit` 0 错；web 重建 11,527,572 字节并补传生产。
 
 - **最终上线**：最新 web.html(11,527,572) 与 gz 已分片传生产并核对；CI run 77（`ecf845a`）成功出包 **v1.1.77**（70.47MB，含 expo-image 图码修复、首次强制设支付密码、修改验原密码、叠层修复、安全检测）；v1.1.75/76 不含这些修复，以 v1.1.77 为准。
+
+
+## 安全检测选型 / 内置收银台 / 插件商店（实验）/ 支付预检 / 我的页入口补齐（2026-12-30）
+### 支付安全检测
+- 选型结论（用户列的库：react-native-device-integrity、@expo/app-integrity、fortress、security-suite、rs-native-kit-security、jail-monkey、freeRASP、ssl-manager；非全免费的 freeRASP 按要求 pass）：
+  - 本地信号检测：项目已有自己的 Kotlin 原生模块 `EchoxNative`，直接在模块内实现 `securityScan()`（不引入新依赖 / 不增加 CI 原生编译风险）：debugger（Debug.isDebuggerConnected/waitingForDebugger）、root（su 路径 + test-keys + /proc/mounts magisk/KernelSU/APatch）、root 管理应用（Magisk/SuperSU/KingRoot 等包名）、Frida（/proc/self/maps 关键字 + 127.0.0.1:27042 探测）、Xposed（XposedBridge 等类加载探测）、模拟器（FINGERPRINT/MODEL/HARDWARE/PRODUCT）、模拟定位（ALLOW_MOCK_LOCATION），另记录 developer_options / adb_enabled 仅作信息不算风险。任何异常一律返回 `unknown`（fail-closed，不会当 clean）。
+  - JS `native.ts` 的 `scanDeviceSecurity()` 解析 JSON，Web 返回 unknown（web 分支 UI 单独处理）。
+  - `PayAuth` 安全检测行改为真实结果：native clean + https → 绿色「安全检测通过 · 环境完整 · 加密连接 · 应用内安全键盘」；compromised → 红色「安全检测提醒：检测到 已 root / Frida 注入 / 模拟器 等，请确认支付环境安全」（只提醒不拦截，避免误伤开发机/模拟器；要强制拦截可后续加开关）；unknown → 琥珀「安全检测未完成…」；web 保持原 https/未加密两态。
+  - 未接平台证明（Play Integrity / App Attest）：国内机型普遍无 GMS，Play Integrity 不可用；App Attest 仅 iOS 且项目目前只交付 Android；需要时再作为下一步。
+- 真机效果需装新 APK 验证（本地只过了 tsc + CI 原生编译）；Web 上安全行为 web 分支（不含设备检测）。
+### 充值内置收银台（不再跳外部浏览器）
+- 新增 `shared/components/InAppWebView.tsx`（react-native-webview 已存在依赖；web 替身 `InAppWebView.web.tsx` 返回空 View 防 Web 构建引入原生模块）：`originWhitelist=['*']`、`mixedContentMode=always`、`domStorageEnabled`、`setSupportMultipleWindows=false`，`onShouldStartLoadWithRequest` 对非 http(s) 的 scheme（weixin/wechat/alipays/alipay/mqq/mqqapi/unionpay/bank scheme 等）调 `Linking.openURL` 拉起微信/支付宝等外部 App。
+- 新增 `screens/wallet/PayCheckoutScreen.tsx`（路由 `PayCheckout`，参数 `{url, orderNo?, subject?}`，`withFeature('wallet.recharge')`）：内置顶部「收银台」+ 提示条 + WebView；web 端显示说明文案。
+- `RechargeScreen` 的 `openCheckout` 改为 `navigation.navigate('PayCheckout', {url, orderNo, subject:'账户充值'})`，并异步 `waitPaid(orderNo)` 轮询到账；`retry` 同样走内置收银台。Web 仍 `PAY_SUPPORTED=false`（pay.web.ts 桩）。
+### 支付验证：输错当场提示 + 不推进
+- 后端 `auth.php` 新增：`captcha_peek()`（只校验不消费）、`api_captcha_verify()`（POST /auth/captcha/verify，错→「验证码错误」）、`api_pay_password_verify()`（POST /me/pay-password/verify，错→「支付密码错误」）；`index.php` 注册路由。
+- `api.ts` 加 `verifyCaptcha(key, code)`、`verifyPayPassword(pwd)`。
+- `PayAuth` 改造：4 位图码输满先 `verifyCaptcha` → 错：副标题变红「验证码错误，已刷新，请重新输入」+ 清空格子 + 换新图码 + 停在安全验证，不进支付密码；对：进 支付密码 / 首次强制设置。支付密码输满 6 位先 `verifyPayPassword` → 错：「支付密码错误」红字 + 清空 6 格 + 停在支付密码步骤重输（图码不消费可继续用）；对：resolve 给支付接口（接口侧 captcha_check 消费）。首次强制设置成功后回到安全验证用新图码再验，修复了此前设置完直接进支付密码但验证码为空的问题。
+### 发红包余额不足 & 礼物留言键盘
+- `red-packet.tsx`：红包金额 > 余额时输入框数字 + 大号 ¥ 金额变红（#e5484d），金额旁出现红字「余额不足」，底部提示变红「余额不足，可用余额 ¥X」。
+- `GiftPickerScreen`：确认赠送弹层改为 `useKeyboardHeight()`，`paddingBottom = keyboardHeight>0 ? keyboardHeight+12 : insets.bottom+16`，留言输入框跟随键盘抬起。
+### 插件商店（实验性，云端模块热加载）
+- 后端：`plugins` 表（key/name/summary/description/category/icon/color/version/author/html/sort/status，html 为独立 HTML+JS 模块包）；`upgrade_20261230_plugins.sql` 建表 + INSERT IGNORE 4 个种子插件（番茄专注钟/JSON 格式化/随手便签/今天吃什么，纯离线自包含）；`schema.sql` 已加表、`schema_manifest.php` 登记；新增 `server/api/plugins.php`：`GET /api/plugins`（目录）、`GET /api/plugins/detail?key=`、`GET /api/plugins/bundle?key=`（返回 html；路由只能是数字占位，故用查询参数）；`FeatureController` 加 `tools.plugins`（第 66 个开关）。
+- APP：`plugins/store.ts`（AsyncStorage `echox:plugins:installed:v1`：installPlugin 下载保存并默认启用、setPluginEnabled、removePlugin、useInstalledPlugins，跨页 listeners）；页面 `PluginStoreScreen`（插件商店/已安装两 tab、状态胶囊、下拉刷新、实验提示）、`PluginDetailScreen`（详情、下载并安装 / 打开插件 / 启用 / 停用 / 删除（Alert 确认）/ 有版本差异时可更新）、`PluginRunScreen`（`InAppWebView html` 直接渲染，右上刷新按钮只 remount WebView 重新加载=热重载，不提示重启；web 端提示仅支持 APP）。`InAppWebView` 支持 `html` 参数（`source={{html, baseUrl}}`）。
+- 入口：设置 → 常用入口「插件商店（实验）」；工具页新增「插件商店」卡片；社区我的页也加了入口。路由 `PluginStore` / `PluginDetail{key}` / `PluginRun{key}` 包 `withFeature('tools.plugins')`。
+### 我的页（社区外壳）补齐入口
+- `ForumMineTab` 从 4 项扩到 17 项：我的帖子/动态/购买 + 我的源码、我的收藏、我的卡包、回生点商城、下载记录、收货地址、会员中心、等级中心、邀请好友、我的网站、排行榜、客服消息、私信、插件商店（实验）、安全中心、设置。
+### 验证与上线
+- 本地接口：/auth/captcha/verify 错→验证码错误、对→ok 且不消费（连续 verify 两次再 login 成功）；/me/pay-password/verify 错→支付密码错误、对→ok；init 后重复 init 拒；修改旧密码规则之前已验。插件 `/api/plugins` 4 条、`/api/plugins/bundle?key=notepad` 1762 字节。
+- Web CDP（`.cache/cdp-pay.mjs`）：
+  - `preverify`：输错图码 → `pay-20-captcha-wrong.png`（红字「验证码错误，已刷新，请重新输入」+ 新图码，仍安全验证、未进支付密码）；输对 → 支付密码 ¥1.00；输错 000000 → `pay-21-pwd-wrong.png`（红字「支付密码错误」，仍在支付密码页 6 空框）；输对 123456 → 弹层关闭支付成功。
+  - `plugins`：工具页滚动到「插件商店」→ 商店列表 4 个插件 → 随手便签详情 → 下载并安装 → 详情变「已安装 · 已启用 / 打开插件 / 停用 / 删除」→ 打开插件在 web 端提示仅支持 APP。截图 `plugin-1..5*.png`。
+  - 之前 `stack` 叠层测试继续通过；`npx tsc --noEmit` 0 错。
+- 生产：上传 auth.php / index.php / api/plugins.php / upgrade SQL / schema.sql / schema_manifest / FeatureController，并在生产库执行升级（PLUGINS=4，pay_password 列存在）；生产 `/api/plugins` 返回 4 个插件、`/auth/captcha/verify` 返回验证码错误、`/me/pay-password/verify` 未登录 401；最新 web.html（11,552,484）与 gz 已分片上传。
+- 待验证（需 APK）：Kotlin securityScan 在真机的检测结果、内置收银台 WebView 与拉起微信/支付宝、插件 WebView 运行与热重载、红包标红与礼物键盘跟随。
