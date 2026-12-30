@@ -868,7 +868,7 @@ class EchoxNativeModule : Module() {
         val spec = javax.crypto.spec.OAEPParameterSpec(
           "SHA-1",
           "MGF1",
-          javax.crypto.spec.MGF1ParameterSpec.SHA1,
+          java.security.spec.MGF1ParameterSpec.SHA1,
           javax.crypto.spec.PSource.PSpecified.DEFAULT
         )
         cipher.init(javax.crypto.Cipher.DECRYPT_MODE, key, spec)
@@ -914,25 +914,20 @@ class EchoxNativeModule : Module() {
     }
   }
 
-  companion object {
-    /** 插件设备密钥别名（Android Keystore，私钥不可导出） */
-    private const val PLUGIN_KEY_ALIAS = "echox_plugin_device_key_v1"
-  }
-
   /** 取 / 建 Android Keystore 里的 RSA-2048 设备密钥：只用于解包服务端下发的插件内容密钥 */
   @Synchronized
   private fun ensurePluginKeystore(): java.security.KeyStore {
     val ks = java.security.KeyStore.getInstance("AndroidKeyStore")
     ks.load(null)
     if (!ks.containsAlias(PLUGIN_KEY_ALIAS)) {
-      val gen = java.security.KeyPairGenerator.getInstance(java.security.KeyProperties.KEY_ALGORITHM_RSA, "AndroidKeyStore")
-      val spec = java.security.spec.KeyGenParameterSpec.Builder(
+      val gen = java.security.KeyPairGenerator.getInstance(android.security.keystore.KeyProperties.KEY_ALGORITHM_RSA, "AndroidKeyStore")
+      val spec = android.security.keystore.KeyGenParameterSpec.Builder(
         PLUGIN_KEY_ALIAS,
-        java.security.KeyProperties.PURPOSE_ENCRYPT or java.security.KeyProperties.PURPOSE_DECRYPT
+        android.security.keystore.KeyProperties.PURPOSE_ENCRYPT or android.security.keystore.KeyProperties.PURPOSE_DECRYPT
       )
         .setKeySize(2048)
-        .setDigests(java.security.KeyProperties.DIGEST_SHA1, java.security.KeyProperties.DIGEST_SHA256)
-        .setEncryptionPaddings(java.security.KeyProperties.ENCRYPTION_PADDING_RSA_OAEP)
+        .setDigests(android.security.keystore.KeyProperties.DIGEST_SHA1, android.security.keystore.KeyProperties.DIGEST_SHA256)
+        .setEncryptionPaddings(android.security.keystore.KeyProperties.ENCRYPTION_PADDING_RSA_OAEP)
         .setUserAuthenticationRequired(false)
         .build()
       gen.initialize(spec)
@@ -1372,6 +1367,9 @@ class EchoxNativeModule : Module() {
 
   companion object {
     private const val TERMUX_PERMISSION = "com.termux.permission.RUN_COMMAND"
+
+    /** 插件设备密钥别名（Android Keystore，私钥不可导出） */
+    private const val PLUGIN_KEY_ALIAS = "echox_plugin_device_key_v1"
   }
 
   /** 系统级通话悬浮小窗（需要悬浮窗权限）：显示「语音/视频通话 · 姓名 00:12」，点按回到 APP */
