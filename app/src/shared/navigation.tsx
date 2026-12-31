@@ -291,6 +291,7 @@ function Tabs() {
   const { t } = useTheme();
   return (
     <Tab.Navigator
+      backBehavior="history"
       tabBar={(props) => <TabBar {...props} />}
       screenOptions={{
         headerShown: false,

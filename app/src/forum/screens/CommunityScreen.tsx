@@ -1,4 +1,4 @@
-import { useNavigation } from '@react-navigation/native';
+import { useIsFocused, useNavigation } from '@react-navigation/native';
 import { NativeStackNavigationProp } from '@react-navigation/native-stack';
 import React, { useEffect, useState } from 'react';
 import { BackHandler, View } from 'react-native';
@@ -26,6 +26,7 @@ export function CommunityScreen({
   onTabChange,
   showBar = true,
   topTabs,
+  onRootBack,
 }: {
   active?: boolean;
   /** 受控的底部 Tab（首页 / 节点 / 消息 / 我的）；不传时组件内部自己管 */
@@ -33,8 +34,11 @@ export function CommunityScreen({
   onTabChange?: (key: ForumTabKey) => void;
   showBar?: boolean;
   topTabs?: React.ReactNode;
+  /** 社区自身已在首页 Tab 时按系统返回：由外层决定是否退回源码广场（返回 true 表示已处理） */
+  onRootBack?: () => boolean;
 }) {
   const navigation = useNavigation<Nav>();
+  const isFocused = useIsFocused();
   const { t } = useTheme();
   const { user, refresh } = useAuth();
   const [skin] = useForumSkin();
@@ -52,19 +56,22 @@ export function CommunityScreen({
     refresh().catch(() => undefined);
   }, [active, userId, refresh]);
 
-  // 在论坛里按返回键：先回「首页」Tab，再按才退回源码广场
+  // 在论坛里按系统返回键：先回「首页」Tab，再按退回源码广场（交给外层 onRootBack）。
+  // 必须只在社区容器真正位于最上层（Home Tab 聚焦、上面没有压着帖子 / 私信 / 搜索等 Stack 页面）时才接管：
+  // 否则社区页一直挂载着，会把栈页面的系统返回键吃掉（表现为要按两次、还落回社区首页）。
   useEffect(() => {
-    if (!active) return undefined;
+    if (!active || !isFocused) return undefined;
     const sub = BackHandler.addEventListener('hardwareBackPress', () => {
       if (currentTab !== 'home') {
         setTab('home');
         return true;
       }
+      if (onRootBack && onRootBack()) return true;
       return false;
     });
     return () => sub.remove();
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [active, currentTab]);
+  }, [active, isFocused, currentTab, onRootBack]);
 
   return (
     <View style={{ flex: 1, backgroundColor: t.bg }}>

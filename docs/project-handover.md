@@ -1007,3 +1007,10 @@ git -c http.proxy=http://127.0.0.1:7897 -c http.sslBackend=openssl push origin H
 - `update.tsx`：删掉 SAF 选目录 + 复制（ensureDownloadDir / exportApkToDownloads / DOWNLOAD_DIR_KEY）；下载目标改为 `file:///storage/emulated/0/Download/EchoxDownload/Update/Echox-<versionName>.apk`（无公共目录权限时打开授权页并提示，不再下私有），下载前 `ensureStorageLayout()`；旧版私有目录断点记录自动清掉重下；`installApk` 优先走原生 `nativeInstallApk(path)`，非公共路径才回退 expo getContentUriAsync。下载完成文案显示 `Download/EchoxDownload/Update/Echox-x.y.z.apk`。
 - 存储页：`storage-usage.ts` 新增 `update` 分类与 `clearUpdatePackages()`、`cleanupLegacyPrivateApks()`；StorageScreen 新增「APP 更新安装包」卡片（数量 + 大小 + 清理确认）；`App.tsx` 启动 3.5s 后自动清掉旧版留在私有目录的 `*.apk`（不依赖自动清理开关）。ToolsScreen 文案补 Update。
 - 验证：`tsc --noEmit` 0 错；web 重建上传。原生下载到公共目录 + FileProvider 安装需真机实测（装新 APK 后点检查更新，确认包落在 EchoxDownload/Update 且能拉起安装器；如提示目录权限/安装被拦截再排查）。
+
+### 修安卓系统返回键异常：要按两次 / 直接回主页（2026-12-31 傍晚）
+- 现象：用安卓手势 / 导航箭头返回时，有些页面要按两次，而且落回主页而不是上一页；点页面里的 UI 返回箭头正常。
+- 原因 1（主因）：`CommunityScreen` 为了「论坛里返回先回社区首页 Tab」注册了全局 `BackHandler`，但 CommunityScreen 在 Home tab 里一直挂载；它用 `[active, currentTab]` 做依赖，每次切论坛 Tab 都重新注册监听（BackHandler 后注册的先触发），压在下面的栈页面（帖子 / 私信 / 搜索等）按系统返回时被它先吃掉：第一次只是把被遮住的论坛 Tab 悄悄切回「首页」（看起来没反应），第二次才 pop 栈，落回去自然就是社区首页而不是原来的消息页。修：`useIsFocused()` 守卫，只有社区容器真正在最上层（Home tab 聚焦、栈顶没有别的页面）才注册监听；并在社区首页时通过新 prop `onRootBack` 交给 HomeScreen 处理（社区外壳 → 退回源码社区外壳 / 社区内容 → 退回源码内容），不再直接退出 APP。
+- 原因 2：底部 Tab 默认 `backBehavior='firstRoute'`：在非首页 Tab 根页面按系统返回会直接跳回主页 Tab，而不是上一个访问过的 Tab。修：`Tab.Navigator` 加 `backBehavior="history"`，按访问历史回上一个 Tab，没有历史才退出。
+- 另：键盘弹出时第一次系统返回是收起键盘（Android 标准行为），和 UI 返回不同，属正常。
+- 验证：`tsc --noEmit` 0 错；web 重建上传；真机需装新 APK（v1.1.90）验证：社区消息 Tab → 私信页 → 返回应一次回到消息 Tab；消息 Tab 根页返回回社区首页，再返回回源码社区外壳；首页 → 工具 → 我的 在 Tab 根页返回按历史回上一个 Tab。

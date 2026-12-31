@@ -181,7 +181,7 @@ export function HomeScreen() {
   const changeContentRef = useRef(changeContent);
   changeContentRef.current = changeContent;
 
-  const switchMode = () => {
+  const switchMode = useCallback(() => {
     const nextShell = shell === 'source' ? 'community' : 'source';
     setShell(nextShell);
     setCommunityTab('home');
@@ -192,7 +192,18 @@ export function HomeScreen() {
       useNativeDriver: true,
     }).start();
     changeContent(nextShell);
-  };
+  }, [shell, shellAnim, contentAnim, changeContent]);
+
+  // 社区容器在最上层按系统返回且已在社区首页：退回源码广场，而不是把 APP 直接退到桌面
+  const handleCommunityRootBack = useCallback(() => {
+    if (contentRef.current !== 'community') return false;
+    if (shell === 'community') {
+      switchMode();
+      return true;
+    }
+    changeContentRef.current('source');
+    return true;
+  }, [shell, switchMode]);
 
   // 左右滑动内容区直接切换：从社区向右滑回「源码社区」，从源码向左滑到「社区」
   const panResponder = useRef(
@@ -775,6 +786,7 @@ export function HomeScreen() {
               onTabChange={setCommunityTab}
               showBar={false}
               topTabs={<HomeModeTabs value="community" onChange={changeContent} />}
+              onRootBack={handleCommunityRootBack}
             />
           ) : (
             <View style={styles.blockedWrap}>
