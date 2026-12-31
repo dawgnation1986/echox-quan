@@ -43,6 +43,8 @@ type Props = {
   onRedPacket?: () => void;
   /** 私信：点 ＋ 面板里的「礼物」入口（不传则不显示礼物格子） */
   onGift?: () => void;
+  /** 群聊：点 ＋ 面板里的「文件」入口（上传群附件，不传则不显示文件格子） */
+  onPickFile?: () => void;
   /** wechat：语音录完并上传成功后的回调；不传则麦克风保持旧提示 */
   onSendVoice?: (voice: { path: string; url: string; duration: number }) => Promise<void> | void;
   /**
@@ -73,6 +75,7 @@ export function MessageComposer({
   autoFocus,
   onRedPacket,
   onGift,
+  onPickFile,
   onSendVoice,
   variant = 'simple',
 }: Props) {
@@ -463,6 +466,22 @@ export function MessageComposer({
           <Text style={[styles.plusLabel, { color: t.muted }]}>相册</Text>
         </View>
       </Press>
+      {isWechat && onPickFile ? (
+        <Press
+          onPress={() => {
+            setPanel(null);
+            onPickFile();
+          }}
+          hitSlop={4}
+        >
+          <View style={styles.plusTileWrap}>
+            <View style={[styles.plusTile, { backgroundColor: soft ? t.sunken : '#ffffff' }]}>
+              <Ionicons name="folder-open-outline" size={26} color="#2563eb" />
+            </View>
+            <Text style={[styles.plusLabel, { color: t.muted }]}>文件</Text>
+          </View>
+        </Press>
+      ) : null}
       {isWechat && onRedPacket ? (
         <Press
           onPress={() => {

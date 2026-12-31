@@ -63,6 +63,12 @@ import { PluginRunScreen } from '../plugins/screens/PluginRunScreen';
 import { SecurityScreen } from './screens/account/SecurityScreen';
 import { StorageScreen } from './screens/account/StorageScreen';
 import { StorageAppDataScreen } from './screens/account/StorageAppDataScreen';
+import { QrScanScreen } from './screens/QrScanScreen';
+import { GroupListScreen } from '../forum/screens/groups/GroupListScreen';
+import { CreateGroupScreen } from '../forum/screens/groups/CreateGroupScreen';
+import { GroupChatScreen } from '../forum/screens/groups/GroupChatScreen';
+import { GroupInfoScreen } from '../forum/screens/groups/GroupInfoScreen';
+import { GroupJoinScreen } from '../forum/screens/groups/GroupJoinScreen';
 import { PayPasswordScreen } from './screens/account/PayPasswordScreen';
 import { SettingsScreen } from './screens/account/SettingsScreen';
 import { ShopScreen } from '../source/screens/trade/ShopScreen';
@@ -142,6 +148,12 @@ export type RootStackParamList = {
   ForumMyTopics: { tab?: 'posts' | 'favorites' | 'replies' | 'following' | 'fans' } | undefined;
   ForumDynamics: undefined;
   DownloadSettings: undefined;
+  QrScan: undefined;
+  ChatGroups: undefined;
+  CreateGroup: undefined;
+  GroupChat: { id: number };
+  GroupInfo: { id: number };
+  GroupJoin: { id?: number; code?: string };
   AgentSettings: undefined;
   AgentSkills: undefined;
   AgentFile: { path: string };
@@ -387,6 +399,12 @@ export function AppNavigator() {
         <Stack.Screen name="ForumMyTopics" component={withFeature('forum.my', ForumMyTopicsScreen)} />
         <Stack.Screen name="ForumDynamics" component={withFeature('forum.dynamics', ForumDynamicsScreen)} />
         <Stack.Screen name="DownloadSettings" component={withFeature('tools.download', DownloadSettingsScreen)} />
+        <Stack.Screen name="QrScan" component={QrScanScreen} options={{ animation: 'fade_from_bottom' }} />
+        <Stack.Screen name="ChatGroups" component={GroupListScreen} />
+        <Stack.Screen name="CreateGroup" component={CreateGroupScreen} />
+        <Stack.Screen name="GroupChat" component={GroupChatScreen} />
+        <Stack.Screen name="GroupInfo" component={GroupInfoScreen} />
+        <Stack.Screen name="GroupJoin" component={GroupJoinScreen} />
         <Stack.Screen name="AgentSettings" component={withFeature('tools.agent', AgentSettingsScreen)} />
         <Stack.Screen name="AgentSkills" component={withFeature('tools.agent_skills', AgentSkillsScreen)} />
         <Stack.Screen name="AgentFile" component={withFeature('tools.agent', AgentFileScreen)} />

@@ -1061,7 +1061,83 @@ export type PayAuth = {
   pay_password?: string;
 };
 
+export type GroupInfo = {
+  id: number;
+  name: string;
+  avatar: string;
+  description: string;
+  notice: string;
+  owner_id: number;
+  join_mode: number;
+  invite_code: string;
+  muted_all: number;
+  member_count: number;
+  max_members: number;
+  file_quota_mb: number;
+  file_quota_own: number;
+  file_quota_global: number;
+  my_role: number;
+  my_status: number;
+  my_nickname: string;
+  muted: boolean;
+  muted_until_text: string;
+  created_at: string;
+};
+
+export type GroupListItem = GroupInfo & {
+  last_message: string;
+  last_time: string;
+  unread: number;
+};
+
+export type GroupMember = {
+  id: number;
+  username: string;
+  nickname: string;
+  group_nickname: string;
+  avatar: string;
+  vip_level: number;
+  level: number;
+  role: number;
+  status: number;
+  muted: boolean;
+  muted_until: string;
+  joined_at: string;
+};
+
+export type GroupFile = {
+  id: number;
+  name: string;
+  ext: string;
+  size: number;
+  url: string;
+  created_at?: string;
+};
+
+export type GroupMessage = {
+  id: number;
+  group_id: number;
+  user_id: number;
+  content: string;
+  type: string;
+  images?: string[];
+  voice?: VoiceMessage | null;
+  file?: GroupFile | null;
+  created_at: string;
+  sender?: User | null;
+  sender_group_nickname?: string;
+  sender_role?: number;
+};
+
+export type GroupPreview = {
+  group: GroupInfo;
+  owner: User | null;
+  my_status: number;
+  can_join: boolean;
+};
+
 export const Api = {
+
   wallet: () => request<WalletInfo>('/wallet'),
 
   exchange: (amount: number, pay?: PayAuth) =>
@@ -1205,6 +1281,101 @@ export const Api = {
 
   dmSend: (userId: number, content: string, images: string[] = [], voice: VoicePayload | null = null) =>
     request<{ id: number }>(`/dm/${userId}/messages`, { method: 'POST', body: { content, images, voice } }),
+
+  /* ------------------------------------------------------------ 群聊 */
+  groups: () => request<{ list: GroupListItem[] }>('/groups'),
+
+  createGroup: (payload: { name: string; description?: string; join_mode?: number; member_ids?: number[] }) =>
+    request<{ group: GroupInfo }>('/groups', { method: 'POST', body: payload }),
+
+  groupDetail: (id: number) =>
+    request<{ group: GroupInfo; members: GroupMember[]; pending: GroupMember[] }>(`/groups/${id}`),
+
+  groupMembers: (id: number) =>
+    request<{ members: GroupMember[]; pending: GroupMember[] }>(`/groups/${id}/members`),
+
+  groupUpdate: (id: number, payload: Record<string, unknown>) =>
+    request<{ group: GroupInfo }>(`/groups/${id}/update`, { method: 'POST', body: payload }),
+
+  groupResetInvite: (id: number) =>
+    request<{ group: GroupInfo }>(`/groups/${id}/invite-reset`, { method: 'POST', body: {} }),
+
+  groupAddMembers: (id: number, memberIds: number[]) =>
+    request<{ added: number; pending: number; group: GroupInfo }>(`/groups/${id}/members`, {
+      method: 'POST',
+      body: { member_ids: memberIds },
+    }),
+
+  groupJoin: (id: number, code = '') =>
+    request<{ group: GroupInfo; joined: boolean; pending?: boolean }>(`/groups/${id}/join`, {
+      method: 'POST',
+      body: { code },
+    }),
+
+  groupPreview: (payload: { id?: number; code?: string }) =>
+    request<GroupPreview>('/groups/preview', { method: 'POST', body: payload }),
+
+  groupMessages: (id: number, afterId = 0) =>
+    request<{ list: GroupMessage[]; group: GroupInfo; mine: { role: number; nickname: string } }>(
+      `/groups/${id}/messages?after_id=${afterId}`,
+    ),
+
+  groupSend: (
+    id: number,
+    content: string,
+    images: string[] = [],
+    voice: VoicePayload | null = null,
+  ) =>
+    request<{ id: number }>(`/groups/${id}/messages`, {
+      method: 'POST',
+      body: { content, images, voice },
+    }),
+
+  groupUploadFile: (id: number, file: { uri: string; name: string; mimeType?: string }) => {
+    const form = new FormData();
+    form.append('file', {
+      uri: file.uri,
+      name: file.name,
+      type: file.mimeType || 'application/octet-stream',
+    } as any);
+    return request<{ id: number; file: GroupFile }>(`/groups/${id}/files`, {
+      method: 'POST',
+      form,
+      timeout: 180000,
+    });
+  },
+
+  groupSetRole: (id: number, uid: number, role: number) =>
+    request<{ role: number }>(`/groups/${id}/members/${uid}/role`, { method: 'POST', body: { role } }),
+
+  groupMuteMember: (id: number, uid: number, minutes: number) =>
+    request<{ muted: boolean; minutes?: number }>(`/groups/${id}/members/${uid}/mute`, {
+      method: 'POST',
+      body: { minutes },
+    }),
+
+  groupMuteAll: (id: number, mutedAll: number) =>
+    request<{ muted_all: number; group: GroupInfo }>(`/groups/${id}/mute-all`, {
+      method: 'POST',
+      body: { muted_all: mutedAll },
+    }),
+
+  groupKick: (id: number, uid: number) =>
+    request<{ removed: boolean }>(`/groups/${id}/members/${uid}/kick`, { method: 'POST', body: {} }),
+
+  groupSetNickname: (id: number, uid: number, nickname: string) =>
+    request<{ nickname: string }>(`/groups/${id}/members/${uid}/nickname`, {
+      method: 'POST',
+      body: { nickname },
+    }),
+
+  groupApprove: (id: number, uid: number, action: 'approve' | 'reject') =>
+    request<{ approved: boolean }>(`/groups/${id}/approve/${uid}`, { method: 'POST', body: { action } }),
+
+  groupLeave: (id: number) => request<{ left: boolean }>(`/groups/${id}/leave`, { method: 'POST', body: {} }),
+
+  groupDissolve: (id: number) =>
+    request<{ dissolved: boolean }>(`/groups/${id}/dissolve`, { method: 'POST', body: {} }),
 
   callConfig: () => request<{ enabled: boolean; url: string; ring_timeout: number }>('/call/config'),
   callCreate: (to: number, type: 1 | 2) =>

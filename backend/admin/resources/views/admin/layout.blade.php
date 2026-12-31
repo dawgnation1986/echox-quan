@@ -168,6 +168,9 @@
             <a class="nav-item {{ request()->is('admin/plugins*') ? 'active' : '' }}" href="/admin/plugins">
                 <span class="nav-dot"></span>插件商店
             </a>
+            <a class="nav-item {{ request()->is('admin/groups*') ? 'active' : '' }}" href="/admin/groups">
+                <span class="nav-dot"></span>群聊管理
+            </a>
             <a class="nav-item {{ request()->is('admin/settings*') ? 'active' : '' }}" href="/admin/settings">
                 <span class="nav-dot"></span>更新与镜像
             </a>

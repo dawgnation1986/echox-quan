@@ -14,6 +14,7 @@ use App\Http\Controllers\Admin\DashboardController;
 use App\Http\Controllers\Admin\FeatureController;
 use App\Http\Controllers\Admin\PayController;
 use App\Http\Controllers\Admin\PluginController;
+use App\Http\Controllers\Admin\GroupController;
 use App\Http\Controllers\Admin\RechargeController;
 use App\Http\Controllers\Admin\ServiceController;
 use App\Http\Controllers\Admin\ShopController;
@@ -153,6 +154,16 @@ Route::prefix('admin')->middleware('admin.auth')->name('admin.')->group(function
     Route::post('/plugins/save', [PluginController::class, 'save'])->name('plugins.save');
     Route::post('/plugins/{id}/toggle', [PluginController::class, 'toggle'])->name('plugins.toggle')->whereNumber('id');
     Route::post('/plugins/{id}/delete', [PluginController::class, 'destroy'])->name('plugins.delete')->whereNumber('id');
+
+    // 群聊管理（实时生效：APP 2-4 秒轮询同步）
+    Route::get('/groups', [GroupController::class, 'index'])->name('groups');
+    Route::post('/groups/settings', [GroupController::class, 'settings'])->name('groups.settings');
+    Route::get('/groups/{id}', [GroupController::class, 'show'])->name('groups.show')->whereNumber('id');
+    Route::post('/groups/{id}/update', [GroupController::class, 'update'])->name('groups.update')->whereNumber('id');
+    Route::post('/groups/{id}/mute-member', [GroupController::class, 'muteMember'])->name('groups.mute_member')->whereNumber('id');
+    Route::post('/groups/{id}/remove-member', [GroupController::class, 'removeMember'])->name('groups.remove_member')->whereNumber('id');
+    Route::post('/groups/{id}/approve', [GroupController::class, 'approve'])->name('groups.approve')->whereNumber('id');
+    Route::post('/groups/{id}/messages/{messageId}/delete', [GroupController::class, 'deleteMessage'])->name('groups.message.delete')->whereNumber('id')->whereNumber('messageId');
 
     Route::get('/settings', [SystemController::class, 'settings'])->name('settings');
     Route::post('/settings', [SystemController::class, 'settingsSave'])->name('settings.save');

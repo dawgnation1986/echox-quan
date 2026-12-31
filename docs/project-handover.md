@@ -1014,3 +1014,22 @@ git -c http.proxy=http://127.0.0.1:7897 -c http.sslBackend=openssl push origin H
 - 原因 2：底部 Tab 默认 `backBehavior='firstRoute'`：在非首页 Tab 根页面按系统返回会直接跳回主页 Tab，而不是上一个访问过的 Tab。修：`Tab.Navigator` 加 `backBehavior="history"`，按访问历史回上一个 Tab，没有历史才退出。
 - 另：键盘弹出时第一次系统返回是收起键盘（Android 标准行为），和 UI 返回不同，属正常。
 - 验证：`tsc --noEmit` 0 错；web 重建上传；真机需装新 APK（v1.1.90）验证：社区消息 Tab → 私信页 → 返回应一次回到消息 Tab；消息 Tab 根页返回回社区首页，再返回回源码社区外壳；首页 → 工具 → 我的 在 Tab 根页返回按历史回上一个 Tab。
+
+### 二维码体系（我的二维码 / 扫一扫）+ 完整群聊（微信 UI + QQ 管理）+ 后台群聊管理（2026-12-31）
+- **二维码**：新增 `expo-camera`（~17.0.10，`barcodeScannerTypes: qr`，app.json 加插件并 `recordAudioAndroid:false`）与 `qrcode-generator`（纯 JS + View 逐行绘制，无原生 SVG 依赖）。
+  - `app/src/shared/lib/qr.ts`：统一 `echox://` 协议 —— `user/<id>` 身份码、`topic/<id>`、`node/<id>`、`group/<id>?code=xxx`、`source/<id>`、`activity/<id>`；`parseEchoxQr` 同时识别 http(s) 链接与文本。
+  - `components/qr-code.tsx`（QrCode）+ `components/share-qr.tsx`（微信风格二维码名片弹层：头像 + 昵称 + 二维码 + 说明）。
+  - `screens/QrScanScreen.tsx`（路由 `QrScan`）：相机扫码（权限引导、闪光灯、取景框），识别到 echox:// 目标直接跳转（用户→UserProfile、帖子→ForumTopic、节点→ForumNode、群→GroupJoin、源码→SourceDetail、活动→ActivityDetail）；网址/文本显示结果卡（打开/复制/继续扫描）；底部手动粘贴解析（Web 端也提示不支持相机并可用粘贴）。
+  - 入口：我的页面右上角二维码图标 + 菜单「我的二维码」（ShareQrModal，`echox://user/<id>`）；首页签到左侧新增扫码按钮；群资料页「群二维码」（`echox://group/<id>?code=<invite_code>`，管理员可刷新使旧码失效）；首页快捷入口「群聊」与我的页「群聊」进 GroupListScreen。
+- **群聊后端**：`backend/database/upgrade_20261231_groups.sql`（+ schema.sql 追加）新建 `chat_groups / chat_group_members / chat_group_messages / chat_group_files`，`app_config` 增 `group_file_quota_mb`(默认20) / `group_max_members`(默认200)；已在本地与生产库建表。
+  - `backend/server/api/groups.php` + `index.php` 路由（20 个）：群列表、建群（可带 member_ids 拉人）、群详情、改群资料/公告/加入方式/附件上限（群主）、刷新邀请码、成员列表、拉人（管理员直入；普通成员按 join_mode 直入/审批）、预览（不泄露邀请码）、加入、消息列表/发送（禁言与全员禁言拦截）、文件上传（`save_upload('groups')`，单文件 ≤ 生效额度，常见类型白名单）、设/取消管理员（群主）、单人禁言（管理员，分钟数 0=解除，最长 30 天，管理员不可禁言其他管理员/群主）、全员禁言、移出、改群昵称、审批入群、退群（群主不可退）、解散（群主）。全部写 system 消息提示。
+  - 本地 + 生产端到端测试通过：建群/列表/详情/发消息/入群/禁言拦截/解禁/设管理员/全员禁言下管理员可发/公告与额度（权限校验：管理员不能改额度、不能禁群主）/匿名预览不泄露邀请码/刷新邀请码/移出/群主不可退/解散；生产测试群与临时 token 已清。
+- **群聊前端**（`app/src/forum/screens/groups/`，路由 `ChatGroups / CreateGroup / GroupChat / GroupInfo / GroupJoin`）：
+  - GroupListScreen：群列表（群头像首字色块、名称、人数、静音标、最后消息、时间、未读）、+ 建群、扫一扫加入；5s 轮询。
+  - CreateGroupScreen：群名称/介绍、加入方式三选、搜索用户多选拉人、创建后跳群聊。
+  - GroupJoinScreen：扫码/预览群资料 + 加入（已加入→进入群聊、待审核提示、仅邀请无码提示）。
+  - GroupChatScreen：微信风格气泡（群昵称 + 群主/管理员/已禁言标识、RichText 表情、图片、语音 VoiceBubble、文件卡片点击下载、system 居中提示）；`MessageComposer` 加 `onPickFile`（＋面板「文件」：expo-document-picker 选文件上传群附件，客户端先按群额度拦截）；2.5s 增量轮询 + 每 15s 全量刷新（后台删消息也能同步）；被禁言/全员禁言替换输入栏为提示条；顶栏「…」进群资料。
+  - GroupInfoScreen（4s 轮询）：群头卡、群二维码（ShareQrModal + 刷新二维码）、群公告/群名称/我的群昵称编辑弹窗、加入方式、附件额度（群主可设 0-200，0=跟随全局）、全员禁言开关；成员列表「管理」模式内联：设/取消管理员（群主）、禁言（分钟弹窗，0=解除）、移出群聊；待审核入群申请 同意/拒绝；退出群聊 / 解散群聊（群主）。
+- **后台管理**：`backend/admin/app/Http/Controllers/Admin/GroupController.php` + `routes/admin.php`（8 条路由）+ `views/admin/groups.blade.php`（总览统计、全局附件默认/上限与最大成员设置、搜索群、列表快捷全员禁言/解散恢复）+ `group-show.blade.php`（群公告/附件上限/全员禁言/解散恢复、成员表内联禁言(分钟)/移出/审批、最近消息删除、群文件列表）+ layout 侧栏「群聊管理」。
+- **返回键**：用户反馈「不止社区，论坛页面也一样」——根因是同一处：`CommunityScreen` 的 BackHandler 在 Home tab 下常驻，压在帖子/私信等论坛 Stack 页面时抢走系统返回键。v1.1.90 已用 `useIsFocused` 只在社区容器位于最上层时注册监听 + `onRootBack` 交回源码社区，Tab 返回改 `backBehavior='history'`（论坛页面同属被抢的栈页面，一并通过）；本版继续保留。
+- 验证：`tsc --noEmit` 0 错；web 重建上传（约 11.1MB）；生产后端/群聊接口实测通过；真机需装新 APK 验证相机扫码、群聊附件上传、后台管理实时同步（轮询 2.5-4s）。

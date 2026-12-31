@@ -16,6 +16,7 @@ require __DIR__ . '/api/voice.php';
 require __DIR__ . '/api/call.php';
 require __DIR__ . '/api/features.php';
 require __DIR__ . '/api/service_chat.php';
+require __DIR__ . '/api/groups.php';
 require __DIR__ . '/api/misc.php';
 require __DIR__ . '/api/pay.php';
 require __DIR__ . '/api/wallet.php';
@@ -152,6 +153,28 @@ $routes = [
     ['GET', '/dm/conversations', 'api_dm_conversations'],
     ['GET', '/dm/{user_id}/messages', 'api_dm_messages'],
     ['POST', '/dm/{user_id}/messages', 'api_dm_send'],
+
+    // 群聊：多群 / 成员 / 管理员 / 禁言 / 附件 / 群二维码
+    ['GET', '/groups', 'api_groups_list'],
+    ['POST', '/groups', 'api_group_create'],
+    ['POST', '/groups/preview', 'api_group_preview'],
+    ['GET', '/groups/{id}', 'api_group_detail'],
+    ['POST', '/groups/{id}/update', 'api_group_update'],
+    ['POST', '/groups/{id}/invite-reset', 'api_group_invite_reset'],
+    ['GET', '/groups/{id}/members', 'api_group_members'],
+    ['POST', '/groups/{id}/members', 'api_group_add_members'],
+    ['POST', '/groups/{id}/join', 'api_group_join'],
+    ['GET', '/groups/{id}/messages', 'api_group_messages'],
+    ['POST', '/groups/{id}/messages', 'api_group_send'],
+    ['POST', '/groups/{id}/files', 'api_group_upload_file'],
+    ['POST', '/groups/{id}/members/{uid}/role', 'api_group_set_role'],
+    ['POST', '/groups/{id}/members/{uid}/mute', 'api_group_mute_member'],
+    ['POST', '/groups/{id}/members/{uid}/kick', 'api_group_kick'],
+    ['POST', '/groups/{id}/members/{uid}/nickname', 'api_group_set_nickname'],
+    ['POST', '/groups/{id}/mute-all', 'api_group_mute_all'],
+    ['POST', '/groups/{id}/approve/{uid}', 'api_group_approve'],
+    ['POST', '/groups/{id}/leave', 'api_group_leave'],
+    ['POST', '/groups/{id}/dissolve', 'api_group_dissolve'],
 
     // 私信 / 群聊红包
     ['POST', '/redpackets', 'api_red_packet_create'],

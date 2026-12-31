@@ -15,6 +15,8 @@ import { Avatar, Backdrop, Btn, FadeIn, Press, useToast } from '../../components
 import { LevelBadge } from '../../components/level-badge';
 import { checkAppUpdate, currentVersionName, UpdateModal } from '../../lib/update';
 import { formatCount } from '../../lib/utils';
+import { ShareQrModal } from '../../components/share-qr';
+import { userQr } from '../../lib/qr';
 
 type Nav = NativeStackNavigationProp<RootStackParamList>;
 type IconName = keyof typeof Ionicons.glyphMap;
@@ -29,6 +31,7 @@ const menuGroups: { title: string; items: { key: string; label: string; icon: Ic
       { key: 'Invite', label: '邀请好友', icon: 'person-add-outline' },
       { key: 'MySources', label: '我的源码', icon: 'cube-outline' },
       { key: 'myhome', label: '我的主页', icon: 'globe-outline' },
+      { key: 'qr', label: '我的二维码', icon: 'qr-code-outline' },
       { key: 'Follows', label: '关注与粉丝', icon: 'people-outline' },
       { key: 'Favorites', label: '我的收藏', icon: 'heart-outline' },
       { key: 'Purchases', label: '我的购买', icon: 'bag-handle-outline' },
@@ -48,7 +51,7 @@ const menuGroups: { title: string; items: { key: string; label: string; icon: Ic
       { key: 'ServiceSessions', label: '客服消息', icon: 'headset-outline' },
       { key: 'Conversations', label: '私信', icon: 'mail-outline' },
       { key: 'Express', label: '快递查询', icon: 'cube-outline' },
-      { key: 'Chat', label: '加入群聊', icon: 'chatbubbles-outline' },
+      { key: 'ChatGroups', label: '群聊', icon: 'chatbubbles-outline' },
       { key: 'Feedback', label: '意见反馈', icon: 'chatbox-ellipses-outline' },
       { key: 'Security', label: '安全中心', icon: 'shield-checkmark-outline' },
       { key: 'Settings', label: '设置', icon: 'settings-outline' },
@@ -77,6 +80,7 @@ export function ProfileScreen() {
   const [updateInfo, setUpdateInfo] = useState<AppVersion | null>(null);
   const [query, setQuery] = useState('');
   const [couponCount, setCouponCount] = useState(0);
+  const [qrOpen, setQrOpen] = useState(false);
   const [weekBonus, setWeekBonus] = useState(50);
   const [weekDays, setWeekDays] = useState(7);
 
@@ -171,6 +175,7 @@ export function ProfileScreen() {
 
   const openMenu = (key: string) => {
     if (!user) return navigation.navigate('Login');
+    if (key === 'qr') return setQrOpen(true);
     if (key === 'myhome') return navigation.navigate('UserProfile', { id: user.id });
     return navigation.navigate(key as any);
   };
@@ -216,9 +221,18 @@ export function ProfileScreen() {
       >
         <View style={styles.topRow}>
           <Text style={[styles.pageTitle, { color: t.text }]}>我的</Text>
-          <Press onPress={() => navigation.navigate('Settings')} hitSlop={12}>
-            <Ionicons name="settings-outline" size={20} color={t.text} />
-          </Press>
+          <View style={{ flexDirection: 'row', alignItems: 'center', gap: 16 }}>
+            <Press
+              onPress={() => (user ? setQrOpen(true) : navigation.navigate('Login'))}
+              hitSlop={12}
+              accessibilityLabel="我的二维码"
+            >
+              <Ionicons name="qr-code-outline" size={20} color={t.text} />
+            </Press>
+            <Press onPress={() => navigation.navigate('Settings')} hitSlop={12} accessibilityLabel="设置">
+              <Ionicons name="settings-outline" size={20} color={t.text} />
+            </Press>
+          </View>
         </View>
 
         {banned ? (
@@ -565,6 +579,16 @@ export function ProfileScreen() {
         <Text style={[styles.version, { color: t.faint }]}>Echox 源码社区 v{currentVersionName()}</Text>
         <UpdateModal info={updateInfo} onClose={() => setUpdateInfo(null)} />
       </ScrollView>
+      <ShareQrModal
+        visible={qrOpen}
+        onClose={() => setQrOpen(false)}
+        qrValue={user ? userQr(user.id) : ''}
+        name={user?.nickname || user?.username || '我的二维码'}
+        sub={user ? `@${user.username} · ID ${user.id}` : ''}
+        avatar={user?.avatar}
+        avatarText={user?.nickname || user?.username}
+        tip="扫一扫上面的二维码，在 Echox 里查看我的主页"
+      />
     </View>
   );
 }

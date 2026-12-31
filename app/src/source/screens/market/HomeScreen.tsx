@@ -62,7 +62,7 @@ const shortcuts: { key: string; label: string; icon: keyof typeof Ionicons.glyph
   { key: 'shop', label: '回生点商城', icon: 'gift-outline' },
   { key: 'activities', label: '活动', icon: 'sparkles-outline' },
   { key: 'websites', label: '我的网站', icon: 'globe-outline' },
-  { key: 'chat', label: '加入群聊', icon: 'chatbubbles-outline' },
+  { key: 'chat', label: '群聊', icon: 'chatbubbles-outline' },
 ];
 
 export function HomeScreen() {
@@ -407,7 +407,7 @@ export function HomeScreen() {
       return navigation.navigate('Websites');
     }
     if (key === 'activities') return navigation.navigate('Activities');
-    return navigation.navigate('Chat');
+    return navigation.navigate('ChatGroups');
   };
 
   const signin = async () => {
@@ -478,6 +478,11 @@ export function HomeScreen() {
               <Text style={[styles.brandSub, { color: t.faint }]} numberOfLines={1}>
                 {user ? `${greeting()}，${user.nickname}` : '发现好源码 · 一起造点东西'}
               </Text>
+            </View>
+          </Press>
+          <Press onPress={() => navigation.navigate('QrScan')} hitSlop={8} accessibilityLabel="扫一扫">
+            <View style={styles.headerIcon}>
+              <Ionicons name="scan-outline" size={21} color={t.text} />
             </View>
           </Press>
           <Press onPress={signin} disabled={signing} hitSlop={8}>

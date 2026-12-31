@@ -91,6 +91,13 @@
       ],
       "expo-audio",
       [
+        "expo-camera",
+        {
+          "cameraPermission": "允许 Echox 使用相机扫描二维码。",
+          "recordAudioAndroid": false
+        }
+      ],
+      [
         "expo-speech-recognition",
         {
           "microphonePermission": "允许 Echox 使用麦克风进行语音输入。",
