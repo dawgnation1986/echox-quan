@@ -283,6 +283,7 @@ function api_dm_send(int $userId): void
         0,
         $uid
     );
+    ws_emit([$uid, $userId], ['type' => 'dm_update', 'a' => $uid, 'b' => $userId]);
     json_ok(['id' => $messageId], '已发送');
 }
 

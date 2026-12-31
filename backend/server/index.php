@@ -17,6 +17,8 @@ require __DIR__ . '/api/call.php';
 require __DIR__ . '/api/features.php';
 require __DIR__ . '/api/service_chat.php';
 require __DIR__ . '/api/groups.php';
+require __DIR__ . '/api/conversations.php';
+require __DIR__ . '/api/ws.php';
 require __DIR__ . '/api/misc.php';
 require __DIR__ . '/api/pay.php';
 require __DIR__ . '/api/wallet.php';
@@ -57,6 +59,7 @@ if ($path === '') {
 /** @var array<int, array{0:string,1:string,2:callable}> $routes */
 $routes = [
     ['GET', '/health', fn() => json_ok(['status' => 'ok', 'time' => date('c')])],
+    ['GET', '/ws/verify', 'api_ws_verify'],
     ['GET', '/', fn() => json_ok(['name' => cfg('app.name'), 'version' => '1.0.0'])],
 
     ['POST', '/auth/captcha', 'api_captcha'],
@@ -151,6 +154,8 @@ $routes = [
     ['POST', '/users/{id}/unfollow', 'api_user_unfollow'],
 
     ['GET', '/dm/conversations', 'api_dm_conversations'],
+    ['GET', '/conversations/prefs', 'api_conversation_prefs_list'],
+    ['POST', '/conversations/prefs', 'api_conversation_prefs_set'],
     ['GET', '/dm/{user_id}/messages', 'api_dm_messages'],
     ['POST', '/dm/{user_id}/messages', 'api_dm_send'],
 
@@ -160,6 +165,7 @@ $routes = [
     ['POST', '/groups/preview', 'api_group_preview'],
     ['GET', '/groups/{id}', 'api_group_detail'],
     ['POST', '/groups/{id}/update', 'api_group_update'],
+    ['POST', '/groups/{id}/avatar', 'api_group_avatar'],
     ['POST', '/groups/{id}/invite-reset', 'api_group_invite_reset'],
     ['GET', '/groups/{id}/members', 'api_group_members'],
     ['POST', '/groups/{id}/members', 'api_group_add_members'],

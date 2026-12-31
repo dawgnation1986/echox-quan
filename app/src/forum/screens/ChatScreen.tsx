@@ -24,6 +24,7 @@ import { VoiceBubble } from '../../shared/components/voice-bubble';
 import { RedPacketBubble, RedPacketModal, RedPacketSendModal, RedPacketTip } from '../../shared/components/red-packet';
 import { askPayAuth } from '../../shared/components/PayAuth';
 import { timeAgo } from '../../shared/lib/utils';
+import { addRealtimeListener } from '../../shared/lib/realtime';
 
 type Nav = NativeStackNavigationProp<RootStackParamList>;
 
@@ -64,6 +65,14 @@ export function ChatScreen() {
 
   useEffect(() => {
     load();
+  }, [load]);
+
+  // WebSocket 实时：公共群聊有新消息 / 点赞 / 删除时立刻刷新
+  useEffect(() => {
+    const unsub = addRealtimeListener((ev) => {
+      if (ev.type === 'public_update') load();
+    });
+    return () => unsub();
   }, [load]);
 
   // 键盘弹出后消息列表少了一块可视区域，重新贴到最后一条

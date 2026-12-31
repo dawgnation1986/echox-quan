@@ -48,3 +48,4 @@ backend/web.html.gz
 # 模块工坊：个人项目与编译产物不入库（Monaco 编辑器资源 vendor 需要入库，保证离线可用）
 plugin-studio/projects/
 plugin-studio/dist/
+backend/ws/ws-secret.txt

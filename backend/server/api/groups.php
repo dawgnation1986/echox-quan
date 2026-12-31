@@ -418,17 +418,8 @@ function api_group_update(int $id): void
         $fields[] = 'join_mode = ?';
         $args[] = max(0, min(2, (int)$joinMode));
     }
-    $quota = input('file_quota_mb', null);
-    if ($quota !== null) {
-        if ((int)$member['role'] !== 2) {
-            json_fail('只有群主可以调整附件额度');
-        }
-        $q = (int)$quota;
-        if ($q !== 0 && ($q < 1 || $q > 200)) {
-            json_fail('附件上限需在 1-200MB 之间（0 表示跟随全局）');
-        }
-        $fields[] = 'file_quota_mb = ?';
-        $args[] = $q;
+    if (input('file_quota_mb', null) !== null) {
+        json_fail('群附件额度只允许在管理后台统一设置', 403, 403);
     }
     if (!$fields) {
         json_fail('没有需要修改的内容');
@@ -441,6 +432,7 @@ function api_group_update(int $id): void
     if (input('notice', null) !== null && trim((string)input('notice', '')) !== (string)$group['notice']) {
         group_system_message($id, '群公告已更新');
     }
+    ws_emit(group_active_member_ids($id), ['type' => 'group_update', 'group_id' => $id]);
     json_ok(['group' => group_public(group_find($id), $uid)], '已保存');
 }
 
@@ -451,6 +443,31 @@ function api_group_invite_reset(int $id): void
     $code = group_generate_code();
     db()->prepare('UPDATE chat_groups SET invite_code = ?, updated_at = NOW() WHERE id = ?')->execute([$code, $id]);
     json_ok(['group' => group_public(group_find($id), (int)$user['id'])], '群二维码已更新');
+}
+
+function api_group_avatar(int $id): void
+{
+    $user = require_user();
+    $uid = (int)$user['id'];
+    [$group] = group_require_admin($id, $uid);
+    $file = $_FILES['avatar'] ?? $_FILES['image'] ?? $_FILES['file'] ?? null;
+    if (!is_array($file) || ($file['error'] ?? UPLOAD_ERR_NO_FILE) !== UPLOAD_ERR_OK) {
+        json_fail('请选择要上传的群头像');
+    }
+    if ((int)($file['size'] ?? 0) > 6 * 1024 * 1024) {
+        json_fail('群头像不能超过 6MB');
+    }
+    if (function_exists('getimagesize')) {
+        $info = @getimagesize((string)$file['tmp_name']);
+        if (!$info) {
+            json_fail('群头像只支持 jpg / png / webp 图片');
+        }
+    }
+    $path = save_upload($file, 'group_avatar', ['jpg', 'jpeg', 'png', 'webp'], 6 * 1024 * 1024);
+    db()->prepare('UPDATE chat_groups SET avatar = ?, updated_at = NOW() WHERE id = ?')->execute([$path, $id]);
+    group_system_message($id, ($user['nickname'] ?: $user['username']) . ' 更新了群头像');
+    ws_emit(group_active_member_ids($id), ['type' => 'group_update', 'group_id' => $id]);
+    json_ok(['group' => group_public(group_find($id), $uid)], '群头像已更新');
 }
 
 function api_group_add_members(int $id): void
@@ -505,6 +522,7 @@ function api_group_add_members(int $id): void
         }
     }
     db()->prepare('UPDATE chat_groups SET updated_at = NOW() WHERE id = ?')->execute([$id]);
+    ws_emit(array_merge(group_active_member_ids($id), $ids), ['type' => 'group_update', 'group_id' => $id]);
     json_ok(['added' => $added, 'pending' => $pending, 'group' => group_public(group_find($id), $uid)], $added ? '已加入群聊' : ($pending ? '已提交入群申请，等待管理员审核' : '没有可邀请的成员'));
 }
 
@@ -575,6 +593,7 @@ function api_group_join(int $id): void
     if ($status === 1) {
         group_system_message($id, ($user['nickname'] ?: $user['username']) . ' 加入了群聊');
         db()->prepare('UPDATE chat_groups SET updated_at = NOW() WHERE id = ?')->execute([$id]);
+        ws_emit(group_active_member_ids($id), ['type' => 'group_update', 'group_id' => $id]);
         json_ok(['group' => group_public(group_find($id), $uid), 'joined' => true], '已加入群聊');
     }
     json_ok(['group' => group_public($group, $uid), 'joined' => false, 'pending' => true], '已提交入群申请，等待管理员审核');
@@ -686,7 +705,9 @@ function api_group_send(int $id): void
     $st = db()->prepare('INSERT INTO chat_group_messages (group_id, user_id, content, images, voice, type, created_at) VALUES (?, ?, ?, ?, ?, ?, NOW())');
     $st->execute([$id, $uid, $content, content_images_store($images), content_voice_store($voice), $type]);
     db()->prepare('UPDATE chat_groups SET updated_at = NOW() WHERE id = ?')->execute([$id]);
-    json_ok(['id' => (int)db()->lastInsertId()], '已发送');
+    $msgId = (int)db()->lastInsertId();
+    ws_emit(group_active_member_ids($id), ['type' => 'group_update', 'group_id' => $id]);
+    json_ok(['id' => $msgId], '已发送');
 }
 
 function api_group_upload_file(int $id): void
@@ -721,6 +742,7 @@ function api_group_upload_file(int $id): void
         ->execute([$id, $uid, $name, $fileId]);
     $msgId = (int)db()->lastInsertId();
     db()->prepare('UPDATE chat_groups SET updated_at = NOW() WHERE id = ?')->execute([$id]);
+    ws_emit(group_active_member_ids($id), ['type' => 'group_update', 'group_id' => $id]);
     json_ok([
         'id' => $msgId,
         'file' => [
@@ -752,6 +774,7 @@ function api_group_set_role(int $id, int $memberUserId): void
     $owner = $user['nickname'] ?: $user['username'];
     $who = $target['nickname'] ?: ('用户' . $memberUserId);
     group_system_message($id, $role === 1 ? "{$owner} 将 {$who} 设为管理员" : "{$owner} 取消了 {$who} 的管理员身份");
+    ws_emit(group_active_member_ids($id), ['type' => 'group_update', 'group_id' => $id]);
     json_ok(['role' => $role], $role === 1 ? '已设为管理员' : '已取消管理员');
 }
 
@@ -774,6 +797,7 @@ function api_group_mute_member(int $id, int $memberUserId): void
     $minutes = int_input('minutes', 0);
     if ($minutes <= 0) {
         db()->prepare('UPDATE chat_group_members SET muted_until = NULL WHERE group_id = ? AND user_id = ?')->execute([$id, $memberUserId]);
+        ws_emit(group_active_member_ids($id), ['type' => 'group_update', 'group_id' => $id]);
         json_ok(['muted' => false], '已解除禁言');
     }
     $minutes = min($minutes, 43200);
@@ -783,6 +807,7 @@ function api_group_mute_member(int $id, int $memberUserId): void
     $owner = $user['nickname'] ?: $user['username'];
     $who = $target['nickname'] ?: ('用户' . $memberUserId);
     group_system_message($id, "{$owner} 将 {$who} 禁言 {$label}");
+    ws_emit(group_active_member_ids($id), ['type' => 'group_update', 'group_id' => $id]);
     json_ok(['muted' => true, 'minutes' => $minutes], "已禁言 {$label}");
 }
 
@@ -794,6 +819,7 @@ function api_group_mute_all(int $id): void
     db()->prepare('UPDATE chat_groups SET muted_all = ?, updated_at = NOW() WHERE id = ?')->execute([$on, $id]);
     $owner = $user['nickname'] ?: $user['username'];
     group_system_message($id, $on ? "{$owner} 开启了全员禁言" : "{$owner} 关闭了全员禁言");
+    ws_emit(group_active_member_ids($id), ['type' => 'group_update', 'group_id' => $id]);
     json_ok(['muted_all' => $on, 'group' => group_public(group_find($id), (int)$user['id'])], $on ? '已开启全员禁言' : '已关闭全员禁言');
 }
 
@@ -820,6 +846,7 @@ function api_group_kick(int $id, int $memberUserId): void
     $owner = $user['nickname'] ?: $user['username'];
     $who = $target['nickname'] ?: ('用户' . $memberUserId);
     group_system_message($id, "{$owner} 将 {$who} 移出了群聊");
+    ws_emit(array_merge(group_active_member_ids($id), [$memberUserId]), ['type' => 'group_update', 'group_id' => $id]);
     json_ok(['removed' => true], '已移出群聊');
 }
 
@@ -840,6 +867,7 @@ function api_group_set_nickname(int $id, int $memberUserId): void
         json_fail('群昵称最多 20 个字');
     }
     db()->prepare('UPDATE chat_group_members SET nickname = ? WHERE group_id = ? AND user_id = ?')->execute([$nick, $id, $memberUserId]);
+    ws_emit(group_active_member_ids($id), ['type' => 'group_update', 'group_id' => $id]);
     json_ok(['nickname' => $nick], '已保存群昵称');
 }
 
@@ -862,6 +890,7 @@ function api_group_approve(int $id, int $memberUserId): void
     }
     db()->prepare('UPDATE chat_group_members SET status = 1 WHERE group_id = ? AND user_id = ?')->execute([$id, $memberUserId]);
     group_system_message($id, ($target['nickname'] ?: ('用户' . $memberUserId)) . ' 加入了群聊');
+    ws_emit(array_merge(group_active_member_ids($id), [$memberUserId]), ['type' => 'group_update', 'group_id' => $id]);
     json_ok(['approved' => true], '已同意入群');
 }
 
@@ -876,6 +905,7 @@ function api_group_leave(int $id): void
     db()->prepare('UPDATE chat_group_members SET status = 0, role = 0, muted_until = NULL WHERE group_id = ? AND user_id = ?')
         ->execute([$id, $uid]);
     group_system_message($id, ($user['nickname'] ?: $user['username']) . ' 退出了群聊');
+    ws_emit(group_active_member_ids($id), ['type' => 'group_update', 'group_id' => $id]);
     json_ok(['left' => true], '已退出群聊');
 }
 
@@ -886,5 +916,6 @@ function api_group_dissolve(int $id): void
     group_require_owner($id, $uid);
     db()->prepare('UPDATE chat_groups SET status = 0, updated_at = NOW() WHERE id = ?')->execute([$id]);
     group_system_message($id, '群主已解散群聊');
+    ws_emit(group_active_member_ids($id), ['type' => 'group_update', 'group_id' => $id]);
     json_ok(['dissolved' => true], '群聊已解散');
 }

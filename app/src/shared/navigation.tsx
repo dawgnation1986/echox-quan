@@ -69,6 +69,12 @@ import { CreateGroupScreen } from '../forum/screens/groups/CreateGroupScreen';
 import { GroupChatScreen } from '../forum/screens/groups/GroupChatScreen';
 import { GroupInfoScreen } from '../forum/screens/groups/GroupInfoScreen';
 import { GroupJoinScreen } from '../forum/screens/groups/GroupJoinScreen';
+import { MessagesScreen } from '../forum/screens/MessagesScreen';
+import { AddFriendScreen } from '../forum/screens/groups/AddFriendScreen';
+import { GroupEditScreen } from '../forum/screens/groups/GroupEditScreen';
+import { GroupNoticeScreen } from '../forum/screens/groups/GroupNoticeScreen';
+import { GroupMembersScreen } from '../forum/screens/groups/GroupMembersScreen';
+import { GroupAddMembersScreen } from '../forum/screens/groups/GroupAddMembersScreen';
 import { PayPasswordScreen } from './screens/account/PayPasswordScreen';
 import { SettingsScreen } from './screens/account/SettingsScreen';
 import { ShopScreen } from '../source/screens/trade/ShopScreen';
@@ -154,6 +160,11 @@ export type RootStackParamList = {
   GroupChat: { id: number };
   GroupInfo: { id: number };
   GroupJoin: { id?: number; code?: string };
+  AddFriend: undefined;
+  GroupEdit: { id: number; field: 'name' | 'notice' | 'nickname' | 'mute'; uid?: number; title: string; value?: string; hint?: string; multiline?: boolean };
+  GroupNotice: { id: number };
+  GroupMembers: { id: number };
+  GroupAddMembers: { id: number };
   AgentSettings: undefined;
   AgentSkills: undefined;
   AgentFile: { path: string };
@@ -363,7 +374,7 @@ export function AppNavigator() {
         <Stack.Screen name="Rank" component={withFeature('home.rank', RankScreen)} />
         <Stack.Screen name="Feedback" component={withFeature('support.feedback', FeedbackScreen)} />
         <Stack.Screen name="Chat" component={withFeature('home.chat', ChatScreen)} />
-        <Stack.Screen name="Conversations" component={withFeature('msg.dm', ConversationsScreen)} />
+        <Stack.Screen name="Conversations" component={withFeature('msg.dm', MessagesScreen)} />
         <Stack.Screen
           name="DM"
           component={withFeature('msg.dm', DMScreen)}
@@ -405,6 +416,11 @@ export function AppNavigator() {
         <Stack.Screen name="GroupChat" component={GroupChatScreen} />
         <Stack.Screen name="GroupInfo" component={GroupInfoScreen} />
         <Stack.Screen name="GroupJoin" component={GroupJoinScreen} />
+        <Stack.Screen name="AddFriend" component={AddFriendScreen} />
+        <Stack.Screen name="GroupEdit" component={GroupEditScreen} />
+        <Stack.Screen name="GroupNotice" component={GroupNoticeScreen} />
+        <Stack.Screen name="GroupMembers" component={GroupMembersScreen} />
+        <Stack.Screen name="GroupAddMembers" component={GroupAddMembersScreen} />
         <Stack.Screen name="AgentSettings" component={withFeature('tools.agent', AgentSettingsScreen)} />
         <Stack.Screen name="AgentSkills" component={withFeature('tools.agent_skills', AgentSkillsScreen)} />
         <Stack.Screen name="AgentFile" component={withFeature('tools.agent', AgentFileScreen)} />

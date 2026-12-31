@@ -1,75 +1,111 @@
 import { Ionicons } from '@expo/vector-icons';
 import { useNavigation } from '@react-navigation/native';
 import { NativeStackNavigationProp } from '@react-navigation/native-stack';
-import React, { useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
-import { Api, ApiError, User } from '../../../shared/lib/api';
+import { Api, ApiError, GroupListItem, User } from '../../../shared/lib/api';
 import { useAuth } from '../../../shared/lib/auth';
-import { Avatar, Backdrop, Btn, Empty, Press, TopBar, useToast } from '../../../shared/components/ui';
+import { loadContacts, searchContacts } from '../../../shared/lib/contacts';
+import { Avatar, Backdrop, Empty, Press, TopBar, useToast } from '../../../shared/components/ui';
 import { RootStackParamList } from '../../../shared/navigation';
 import { colors } from '../../../shared/theme/theme';
 import { useTheme } from '../../../shared/theme/theme-mode';
 
 type Nav = NativeStackNavigationProp<RootStackParamList>;
 
-const JOIN_MODES: { value: number; label: string; desc: string }[] = [
-  { value: 0, label: '自由加入', desc: '扫码或群号可直接加入' },
-  { value: 1, label: '需审批', desc: '申请后由群主 / 管理员同意' },
-  { value: 2, label: '仅邀请', desc: '只有群二维码 / 邀请链接能加入' },
-];
-
-/** 发起群聊：填群资料 + 搜索拉人 */
+/** 发起群聊（微信风）：搜索 + 勾选联系人 + 右上角完成；顶部可选已有群；创建后自动用前几位成员昵称命名 */
 export function CreateGroupScreen() {
   const navigation = useNavigation<Nav>();
   const insets = useSafeAreaInsets();
   const { t } = useTheme();
   const toast = useToast();
   const { user } = useAuth();
-  const [name, setName] = useState('');
-  const [description, setDescription] = useState('');
-  const [joinMode, setJoinMode] = useState(0);
-  const [keyword, setKeyword] = useState('');
-  const [results, setResults] = useState<User[]>([]);
-  const [searching, setSearching] = useState(false);
-  const [selected, setSelected] = useState<User[]>([]);
+  const [contacts, setContacts] = useState<User[]>([]);
+  const [remote, setRemote] = useState<User[]>([]);
+  const [groups, setGroups] = useState<GroupListItem[]>([]);
+  const [query, setQuery] = useState('');
+  const [picked, setPicked] = useState<Record<number, User>>({});
+  const [loading, setLoading] = useState(true);
   const [creating, setCreating] = useState(false);
+  const timerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
-  const search = async () => {
-    const kw = keyword.trim();
-    if (!kw) return;
-    setSearching(true);
-    try {
-      const data = await Api.searchUsers(kw);
-      setResults((data.list || []).filter((u) => u.id !== user?.id));
-    } catch (error) {
-      toast.show(error instanceof ApiError ? error.message : '搜索失败');
-    } finally {
-      setSearching(false);
+  useEffect(() => {
+    let alive = true;
+    (async () => {
+      if (!user) {
+        setLoading(false);
+        return;
+      }
+      try {
+        const [list, gr] = await Promise.all([loadContacts(user.id), Api.groups().catch(() => ({ list: [] as GroupListItem[] }))]);
+        if (!alive) return;
+        setContacts(list);
+        setGroups((gr.list || []).slice(0, 8));
+      } finally {
+        if (alive) setLoading(false);
+      }
+    })();
+    return () => {
+      alive = false;
+    };
+  }, [user]);
+
+  useEffect(() => {
+    if (timerRef.current) clearTimeout(timerRef.current);
+    const kw = query.trim();
+    if (!kw) {
+      setRemote([]);
+      return undefined;
     }
-  };
+    timerRef.current = setTimeout(async () => {
+      const list = await searchContacts(kw);
+      setRemote(list.filter((u) => u.id !== user?.id));
+    }, 400);
+    return () => {
+      if (timerRef.current) clearTimeout(timerRef.current);
+    };
+  }, [query, user?.id]);
+
+  const shown = useMemo(() => {
+    const map = new Map<number, User>();
+    for (const c of contacts) map.set(c.id, c);
+    for (const r of remote) if (!map.has(r.id)) map.set(r.id, r);
+    const kw = query.trim().toLowerCase();
+    const list = Array.from(map.values()).filter((u) => u.id !== user?.id);
+    if (!kw) return list;
+    return list.filter(
+      (u) =>
+        String(u.nickname || '').toLowerCase().includes(kw) ||
+        String(u.username || '').toLowerCase().includes(kw),
+    );
+  }, [contacts, remote, query, user?.id]);
+
+  const pickedList = useMemo(() => Object.values(picked), [picked]);
 
   const toggle = (u: User) => {
-    setSelected((prev) => (prev.some((p) => p.id === u.id) ? prev.filter((p) => p.id !== u.id) : [...prev, u]));
+    setPicked((prev) => {
+      const next = { ...prev };
+      if (next[u.id]) delete next[u.id];
+      else next[u.id] = u;
+      return next;
+    });
   };
 
-  const create = async () => {
-    const trimmed = name.trim();
-    if (trimmed.length < 2) {
-      toast.show('群名称至少 2 个字');
+  const finish = async () => {
+    if (creating) return;
+    const list = pickedList;
+    if (list.length === 0) {
+      toast.show('请先选择要拉进群的联系人');
       return;
     }
-    if (creating) return;
+    const names = list.slice(0, 3).map((u) => u.nickname || u.username).join('、');
+    const name = names.length >= 2 ? `${names}${list.length > 3 ? '等' : ''}`.slice(0, 30) : '群聊';
     setCreating(true);
     try {
-      const data = await Api.createGroup({
-        name: trimmed,
-        description: description.trim(),
-        join_mode: joinMode,
-        member_ids: selected.map((u) => u.id),
-      });
-      toast.show('群聊已创建');
+      const data = await Api.createGroup({ name, member_ids: list.map((u) => u.id) });
+      toast.show('群聊已创建，可在群资料里改名称 / 传头像 / 发群二维码');
       navigation.replace('GroupChat', { id: data.group.id });
     } catch (error) {
       toast.show(error instanceof ApiError ? error.message : '创建失败，请稍后再试');
@@ -91,117 +127,104 @@ export function CreateGroupScreen() {
   return (
     <View style={[styles.root, { backgroundColor: t.bg }]}>
       <Backdrop />
-      <TopBar title="发起群聊" subtitle="建群后可用群二维码拉人" onBack={() => navigation.goBack()} />
-      <ScrollView
-        contentContainerStyle={{ padding: 16, paddingBottom: insets.bottom + 40 }}
-        keyboardShouldPersistTaps="handled"
-        showsVerticalScrollIndicator={false}
-      >
-        <View style={[styles.card, { backgroundColor: t.card, borderColor: t.line }]}>
-          <Text style={[styles.label, { color: t.muted }]}>群名称</Text>
-          <TextInput
-            value={name}
-            onChangeText={setName}
-            placeholder="给群聊起个名字（2-30 字）"
-            placeholderTextColor={t.faint}
-            maxLength={30}
-            style={[styles.input, { backgroundColor: t.sunken, color: t.text }]}
+      <TopBar
+        title="发起群聊"
+        onBack={() => navigation.goBack()}
+        right={
+          <Press onPress={finish} disabled={creating} hitSlop={8}>
+            <Text style={[styles.doneText, { color: pickedList.length > 0 ? t.accent : t.faint }]}>
+              {creating ? '创建中' : `完成${pickedList.length ? `(${pickedList.length})` : ''}`}
+            </Text>
+          </Press>
+        }
+      />
+      <View style={[styles.searchRow, { backgroundColor: t.sunken, borderColor: t.line }]}>
+        <Ionicons name="search-outline" size={16} color={t.faint} />
+        <TextInput
+          value={query}
+          onChangeText={setQuery}
+          placeholder="搜索联系人昵称 / 账号"
+          placeholderTextColor={t.faint}
+          autoCorrect={false}
+          style={[styles.searchInput, { color: t.text }]}
+        />
+      </View>
+      <ScrollView contentContainerStyle={{ paddingBottom: insets.bottom + 40 }} keyboardShouldPersistTaps="handled" showsVerticalScrollIndicator={false}>
+        {pickedList.length > 0 ? (
+          <View style={[styles.pickedRow, { backgroundColor: t.card, borderBottomColor: t.line }]}>
+            {pickedList.map((u) => (
+              <Press key={u.id} onPress={() => toggle(u)} hitSlop={4}>
+                <View style={styles.pickedItem}>
+                  <Avatar uri={u.avatar} name={u.nickname || u.username} size={40} />
+                  <Text style={[styles.pickedName, { color: t.muted }]} numberOfLines={1}>
+                    {(u.nickname || u.username).slice(0, 4)}
+                  </Text>
+                </View>
+              </Press>
+            ))}
+          </View>
+        ) : null}
+
+        {!query.trim() && groups.length > 0 ? (
+          <>
+            <Text style={[styles.sectionTitle, { color: t.muted, backgroundColor: t.bg }]}>选择一个已有的群</Text>
+            <View style={[styles.block, { backgroundColor: t.card, borderColor: t.line }]}>
+              {groups.map((g, idx) => (
+                <Press key={g.id} onPress={() => navigation.navigate('GroupChat', { id: g.id })}>
+                  <View style={[styles.row, idx < groups.length - 1 && { borderBottomWidth: StyleSheet.hairlineWidth, borderBottomColor: t.line }]}>
+                    <View style={[styles.groupTile, { backgroundColor: '#07c160' }]}>
+                      <Text style={styles.groupTileText}>{String(g.name || '群').slice(0, 1)}</Text>
+                    </View>
+                    <Text style={[styles.rowName, { color: t.text }]} numberOfLines={1}>
+                      {g.name}（{g.member_count}）
+                    </Text>
+                    <Ionicons name="chevron-forward" size={15} color={t.faint} />
+                  </View>
+                </Press>
+              ))}
+            </View>
+          </>
+        ) : null}
+
+        <Text style={[styles.sectionTitle, { color: t.muted, backgroundColor: t.bg }]}>选择联系人</Text>
+        {loading ? (
+          <Text style={[styles.emptyLine, { color: t.faint }]}>加载联系人…</Text>
+        ) : shown.length === 0 ? (
+          <Empty
+            icon="people-outline"
+            title={query.trim() ? '没有找到联系人' : '还没有可拉的联系人'}
+            desc="可以先去添加朋友或关注用户，也可以直接搜索昵称 / 账号"
           />
-          <Text style={[styles.label, { color: t.muted, marginTop: 14 }]}>群介绍（选填）</Text>
-          <TextInput
-            value={description}
-            onChangeText={setDescription}
-            placeholder="介绍一下这个群"
-            placeholderTextColor={t.faint}
-            maxLength={200}
-            multiline
-            style={[styles.input, styles.multiline, { backgroundColor: t.sunken, color: t.text }]}
-          />
-          <Text style={[styles.label, { color: t.muted, marginTop: 14 }]}>加入方式</Text>
-          <View style={styles.modeRow}>
-            {JOIN_MODES.map((m) => {
-              const active = joinMode === m.value;
+        ) : (
+          <View style={[styles.block, { backgroundColor: t.card, borderColor: t.line }]}>
+            {shown.map((u, idx) => {
+              const on = !!picked[u.id];
               return (
-                <Press key={m.value} onPress={() => setJoinMode(m.value)} style={{ flex: 1 }}>
-                  <View
-                    style={[
-                      styles.modeChip,
-                      {
-                        backgroundColor: active ? t.accentSoft : t.sunken,
-                        borderColor: active ? t.accent : 'transparent',
-                      },
-                    ]}
-                  >
-                    <Text style={[styles.modeLabel, { color: active ? t.accent : t.text }]}>{m.label}</Text>
+                <Press key={u.id} onPress={() => toggle(u)}>
+                  <View style={[styles.row, idx < shown.length - 1 && { borderBottomWidth: StyleSheet.hairlineWidth, borderBottomColor: t.line }]}>
+                    <View
+                      style={[
+                        styles.check,
+                        { borderColor: on ? t.accent : t.faint, backgroundColor: on ? t.accent : 'transparent' },
+                      ]}
+                    >
+                      {on ? <Ionicons name="checkmark" size={13} color="#ffffff" /> : null}
+                    </View>
+                    <Avatar uri={u.avatar} name={u.nickname || u.username} size={40} />
+                    <View style={{ flex: 1 }}>
+                      <Text style={[styles.rowName, { color: t.text }]} numberOfLines={1}>
+                        {u.nickname || u.username}
+                      </Text>
+                      <Text style={[styles.rowSub, { color: t.faint }]} numberOfLines={1}>
+                        @{u.username}
+                      </Text>
+                    </View>
                   </View>
                 </Press>
               );
             })}
           </View>
-          <Text style={[styles.modeDesc, { color: t.faint }]}>
-            {JOIN_MODES.find((m) => m.value === joinMode)?.desc}
-          </Text>
-        </View>
-
-        <View style={[styles.card, { backgroundColor: t.card, borderColor: t.line }]}>
-          <Text style={[styles.label, { color: t.muted }]}>邀请成员（{selected.length}）</Text>
-          {selected.length > 0 ? (
-            <View style={styles.selectedWrap}>
-              {selected.map((u) => (
-                <Press key={u.id} onPress={() => toggle(u)} hitSlop={4}>
-                  <View style={[styles.selectedChip, { backgroundColor: t.accentSoft }]}>
-                    <Avatar uri={u.avatar} name={u.nickname || u.username} size={22} />
-                    <Text style={[styles.selectedName, { color: t.accent }]} numberOfLines={1}>
-                      {u.nickname || u.username}
-                    </Text>
-                    <Ionicons name="close" size={12} color={t.accent} />
-                  </View>
-                </Press>
-              ))}
-            </View>
-          ) : null}
-          <View style={styles.searchRow}>
-            <TextInput
-              value={keyword}
-              onChangeText={setKeyword}
-              placeholder="搜索昵称 / 用户名 / ID"
-              placeholderTextColor={t.faint}
-              onSubmitEditing={search}
-              returnKeyType="search"
-              style={[styles.input, { flex: 1, backgroundColor: t.sunken, color: t.text, marginTop: 10 }]}
-            />
-            <Press onPress={search} disabled={searching} hitSlop={4}>
-              <View style={[styles.searchBtn, { backgroundColor: t.accent }]}>
-                <Text style={styles.searchBtnText}>{searching ? '搜索中' : '搜索'}</Text>
-              </View>
-            </Press>
-          </View>
-          {results.length === 0 ? (
-            <Text style={[styles.modeDesc, { color: t.faint }]}>搜索并点选要拉进群的好友</Text>
-          ) : (
-            results.map((u) => {
-              const on = selected.some((s) => s.id === u.id);
-              return (
-                <Press key={u.id} onPress={() => toggle(u)}>
-                  <View style={[styles.userRow, { borderBottomColor: t.line }]}>
-                    <Avatar uri={u.avatar} name={u.nickname || u.username} size={34} />
-                    <View style={{ flex: 1 }}>
-                      <Text style={[styles.userName, { color: t.text }]}>{u.nickname || u.username}</Text>
-                      <Text style={[styles.userSub, { color: t.faint }]}>@{u.username} · ID {u.id}</Text>
-                    </View>
-                    <Ionicons
-                      name={on ? 'checkmark-circle' : 'ellipse-outline'}
-                      size={22}
-                      color={on ? t.accent : t.faint}
-                    />
-                  </View>
-                </Press>
-              );
-            })
-          )}
-        </View>
-
-        <Btn label={selected.length ? `创建群聊并拉入 ${selected.length} 人` : '创建群聊'} loading={creating} onPress={create} />
+        )}
       </ScrollView>
     </View>
   );
@@ -209,21 +232,30 @@ export function CreateGroupScreen() {
 
 const styles = StyleSheet.create({
   root: { flex: 1, backgroundColor: colors.bg },
-  card: { padding: 16, borderRadius: 16, borderWidth: StyleSheet.hairlineWidth, marginBottom: 12 },
-  label: { fontSize: 11.5, fontWeight: '700', marginBottom: 6 },
-  input: { height: 44, borderRadius: 12, paddingHorizontal: 12, fontSize: 13.5 },
-  multiline: { height: 76, paddingTop: 10, textAlignVertical: 'top' },
-  modeRow: { flexDirection: 'row', gap: 8 },
-  modeChip: { height: 40, borderRadius: 11, borderWidth: 1.5, alignItems: 'center', justifyContent: 'center' },
-  modeLabel: { fontSize: 12.5, fontWeight: '700' },
-  modeDesc: { fontSize: 11, marginTop: 8, lineHeight: 16 },
-  selectedWrap: { flexDirection: 'row', flexWrap: 'wrap', gap: 8, marginTop: 4 },
-  selectedChip: { flexDirection: 'row', alignItems: 'center', gap: 5, paddingLeft: 4, paddingRight: 8, paddingVertical: 4, borderRadius: 999 },
-  selectedName: { fontSize: 11.5, fontWeight: '600', maxWidth: 80 },
-  searchRow: { flexDirection: 'row', alignItems: 'center', gap: 8 },
-  searchBtn: { height: 44, marginTop: 10, paddingHorizontal: 14, borderRadius: 12, alignItems: 'center', justifyContent: 'center' },
-  searchBtnText: { color: '#ffffff', fontSize: 12.5, fontWeight: '700' },
-  userRow: { flexDirection: 'row', alignItems: 'center', gap: 10, paddingVertical: 10, borderBottomWidth: StyleSheet.hairlineWidth },
-  userName: { fontSize: 13.5, fontWeight: '600' },
-  userSub: { fontSize: 10.5, marginTop: 2 },
+  doneText: { fontSize: 14.5, fontWeight: '700' },
+  searchRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+    height: 40,
+    marginHorizontal: 12,
+    marginTop: 6,
+    marginBottom: 4,
+    borderRadius: 10,
+    borderWidth: StyleSheet.hairlineWidth,
+    paddingHorizontal: 10,
+  },
+  searchInput: { flex: 1, fontSize: 13.5, height: 40 },
+  pickedRow: { flexDirection: 'row', flexWrap: 'wrap', gap: 12, paddingHorizontal: 14, paddingVertical: 10, borderBottomWidth: StyleSheet.hairlineWidth },
+  pickedItem: { alignItems: 'center', width: 52 },
+  pickedName: { fontSize: 10, marginTop: 4 },
+  sectionTitle: { fontSize: 11.5, fontWeight: '700', paddingHorizontal: 14, paddingTop: 12, paddingBottom: 6 },
+  block: { borderTopWidth: StyleSheet.hairlineWidth, borderBottomWidth: StyleSheet.hairlineWidth },
+  row: { flexDirection: 'row', alignItems: 'center', gap: 10, paddingHorizontal: 14, paddingVertical: 11 },
+  check: { width: 21, height: 21, borderRadius: 11, borderWidth: 1.5, alignItems: 'center', justifyContent: 'center' },
+  groupTile: { width: 40, height: 40, borderRadius: 10, alignItems: 'center', justifyContent: 'center' },
+  groupTileText: { color: '#ffffff', fontSize: 16, fontWeight: '800' },
+  rowName: { fontSize: 14, fontWeight: '600', flex: 1 },
+  rowSub: { fontSize: 10.5, marginTop: 2 },
+  emptyLine: { fontSize: 12.5, textAlign: 'center', paddingVertical: 24 },
 });

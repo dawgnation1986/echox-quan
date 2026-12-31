@@ -1136,7 +1136,18 @@ export type GroupPreview = {
   can_join: boolean;
 };
 
+export type ConversationPref = {
+  scene: 'dm' | 'group';
+  target_id: number;
+  pinned: number;
+  muted: number;
+  hidden: number;
+  unread_mark: number;
+  updated_at: string;
+};
+
 export const Api = {
+
 
   wallet: () => request<WalletInfo>('/wallet'),
 
@@ -1282,6 +1293,18 @@ export const Api = {
   dmSend: (userId: number, content: string, images: string[] = [], voice: VoicePayload | null = null) =>
     request<{ id: number }>(`/dm/${userId}/messages`, { method: 'POST', body: { content, images, voice } }),
 
+  /* ------------------------------------------------------------ 消息页会话偏好 */
+  conversationPrefs: () => request<{ list: ConversationPref[] }>('/conversations/prefs'),
+
+  setConversationPref: (payload: {
+    scene: 'dm' | 'group';
+    target_id: number;
+    pinned?: number;
+    muted?: number;
+    hidden?: number;
+    unread_mark?: number;
+  }) => request<{ pref: ConversationPref }>('/conversations/prefs', { method: 'POST', body: payload }),
+
   /* ------------------------------------------------------------ 群聊 */
   groups: () => request<{ list: GroupListItem[] }>('/groups'),
 
@@ -1299,6 +1322,20 @@ export const Api = {
 
   groupResetInvite: (id: number) =>
     request<{ group: GroupInfo }>(`/groups/${id}/invite-reset`, { method: 'POST', body: {} }),
+
+  groupUploadAvatar: (id: number, file: { uri: string; name: string; mimeType?: string }) => {
+    const form = new FormData();
+    form.append('avatar', {
+      uri: file.uri,
+      name: file.name,
+      type: file.mimeType || 'image/jpeg',
+    } as any);
+    return request<{ group: GroupInfo }>(`/groups/${id}/avatar`, {
+      method: 'POST',
+      form,
+      timeout: 120000,
+    });
+  },
 
   groupAddMembers: (id: number, memberIds: number[]) =>
     request<{ added: number; pending: number; group: GroupInfo }>(`/groups/${id}/members`, {

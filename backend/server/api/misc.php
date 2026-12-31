@@ -119,6 +119,7 @@ function api_message_like(int $messageId): void
     }
     $countStmt = db()->prepare('SELECT COUNT(*) AS c FROM message_likes WHERE message_id = ?');
     $countStmt->execute([$messageId]);
+    ws_emit([], ['type' => 'public_update'], true);
     json_ok(['liked' => $liked, 'likes' => (int)($countStmt->fetch()['c'] ?? 0)], $message);
 }
 
@@ -136,6 +137,7 @@ function api_message_delete(int $messageId): void
     }
     db()->prepare('DELETE FROM message_likes WHERE message_id = ?')->execute([$messageId]);
     db()->prepare('DELETE FROM messages WHERE id = ?')->execute([$messageId]);
+    ws_emit([], ['type' => 'public_update'], true);
     json_ok(['id' => $messageId], '已删除');
 }
 
@@ -160,6 +162,7 @@ function api_message_send(): void
         ->execute([(int)$user['id'], $content, content_images_store($images), content_voice_store($voice), $voice ? 'voice' : 'text']);
     $messageId = (int)db()->lastInsertId();
     db()->prepare('UPDATE users SET heat = heat + 1 WHERE id = ?')->execute([(int)$user['id']]);
+    ws_emit([], ['type' => 'public_update'], true);
     json_ok(['id' => $messageId], '已发送');
 }
 

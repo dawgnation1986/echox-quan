@@ -2,6 +2,7 @@ import { Ionicons } from '@expo/vector-icons';
 import { useNavigation } from '@react-navigation/native';
 import { NativeStackNavigationProp } from '@react-navigation/native-stack';
 import * as Clipboard from 'expo-clipboard';
+import * as ImagePicker from 'expo-image-picker';
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { Linking, Platform, StyleSheet, Text, TextInput, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
@@ -44,6 +45,7 @@ export function QrScanScreen() {
   const [torch, setTorch] = useState(false);
   const [result, setResult] = useState<ScanResult | null>(null);
   const [manual, setManual] = useState('');
+  const [albumBusy, setAlbumBusy] = useState(false);
   const lockRef = useRef(false);
 
   useEffect(() => {
@@ -107,6 +109,36 @@ export function QrScanScreen() {
   const scanAgain = () => {
     lockRef.current = false;
     setResult(null);
+  };
+
+  // 从相册选图识别二维码（expo-camera 的 scanFromURLAsync，原生本地识别）
+  const pickAlbum = async () => {
+    if (albumBusy) return;
+    if (Platform.OS === 'web') {
+      toast.show('网页端暂不支持从相册识别二维码，请在 APP 里使用');
+      return;
+    }
+    try {
+      const res = await ImagePicker.launchImageLibraryAsync({ mediaTypes: ['images'], quality: 1 });
+      if (res.canceled || !res.assets?.length) return;
+      setAlbumBusy(true);
+      const cam = require('expo-camera');
+      if (!cam || typeof cam.scanFromURLAsync !== 'function') {
+        toast.show('当前安装包不支持相册识别，请安装新版 Echox APP');
+        return;
+      }
+      const found = await cam.scanFromURLAsync(res.assets[0].uri, ['qr']);
+      if (found && found.length && found[0].data) {
+        lockRef.current = true;
+        handleCode(String(found[0].data));
+      } else {
+        toast.show('这张图片里没有识别到二维码');
+      }
+    } catch {
+      toast.show('相册图片识别失败，换一张清晰点的试试');
+    } finally {
+      setAlbumBusy(false);
+    }
   };
 
   const submitManual = () => {
@@ -216,6 +248,11 @@ export function QrScanScreen() {
       )}
 
       <View style={[styles.manualBar, { paddingBottom: Math.max(insets.bottom, 12), backgroundColor: t.bg }]}>
+        <Press onPress={pickAlbum} disabled={albumBusy} hitSlop={6} accessibilityLabel="从相册识别二维码">
+          <View style={[styles.albumBtn, { backgroundColor: t.sunken }]}>
+            <Ionicons name={albumBusy ? 'hourglass-outline' : 'images-outline'} size={20} color={t.text} />
+          </View>
+        </Press>
         <TextInput
           value={manual}
           onChangeText={setManual}
@@ -273,6 +310,7 @@ const styles = StyleSheet.create({
     paddingHorizontal: 14,
     paddingTop: 10,
   },
+  albumBtn: { width: 42, height: 42, borderRadius: 12, alignItems: 'center', justifyContent: 'center' },
   manualInput: { flex: 1, height: 42, borderRadius: 12, paddingHorizontal: 12, fontSize: 12.5 },
   manualBtn: { height: 42, paddingHorizontal: 16, borderRadius: 12, alignItems: 'center', justifyContent: 'center' },
   manualBtnText: { color: '#ffffff', fontSize: 13, fontWeight: '700' },

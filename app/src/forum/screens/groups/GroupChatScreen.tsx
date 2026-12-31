@@ -10,6 +10,7 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Api, ApiError, GroupInfo, GroupMessage } from '../../../shared/lib/api';
 import { useAuth } from '../../../shared/lib/auth';
 import { useKeyboardHeight } from '../../../shared/lib/keyboard';
+import { addRealtimeListener } from '../../../shared/lib/realtime';
 import { timeAgo } from '../../../shared/lib/utils';
 import { Avatar, Backdrop, Empty, Loader, Press, TopBar, useToast } from '../../../shared/components/ui';
 import { RichText } from '../../../shared/components/rich-text';
@@ -99,7 +100,7 @@ export function GroupChatScreen() {
     if (!user || !aliveRef.current) return;
     tickRef.current += 1;
     // 每 6 次（约 15 秒）整页重拉一次：后台删消息 / 改群设置也能同步过来
-    const full = tickRef.current % 6 === 0;
+    const full = tickRef.current % 4 === 0;
     try {
       const data = await Api.groupMessages(id, full ? 0 : lastIdRef.current);
       if (!aliveRef.current) return;
@@ -123,13 +124,22 @@ export function GroupChatScreen() {
     useCallback(() => {
       aliveRef.current = true;
       initialLoad();
-      const timer = setInterval(poll, 2500);
+      // WS 为主，12 秒轮询只做断线兜底
+      const timer = setInterval(poll, 12000);
       return () => {
         aliveRef.current = false;
         clearInterval(timer);
       };
     }, [initialLoad, poll]),
   );
+
+  // WebSocket 实时：新消息 / 成员变更 / 管理员操作（禁言、改公告等）→ 立即拉增量
+  useEffect(() => {
+    const unsub = addRealtimeListener((ev) => {
+      if (ev.type === 'group_update' && ev.group_id === id) poll();
+    });
+    return () => unsub();
+  }, [id, poll]);
 
   useEffect(() => {
     if (keyboardHeight <= 0) return;
@@ -211,6 +221,17 @@ export function GroupChatScreen() {
           </Press>
         }
       />
+      {group?.notice ? (
+        <Press onPress={() => navigation.navigate('GroupNotice', { id })}>
+          <View style={[styles.noticeBar, { backgroundColor: t.card, borderBottomColor: t.line }]}>
+            <Ionicons name="megaphone-outline" size={15} color={t.accent} />
+            <Text style={[styles.noticeText, { color: t.body }]} numberOfLines={1}>
+              {group.notice}
+            </Text>
+            <Ionicons name="chevron-forward" size={14} color={t.faint} />
+          </View>
+        </Press>
+      ) : null}
       <KeyboardAvoidingView behavior="padding" style={{ flex: 1 }}>
         {!user ? (
           <Empty icon="lock-closed-outline" title="登录后加入群聊" actionLabel="去登录" onAction={() => navigation.navigate('Login')} />
@@ -393,4 +414,6 @@ const styles = StyleSheet.create({
     borderTopColor: colors.line,
   },
   muteText: { fontSize: 12.5, fontWeight: '600' },
+  noticeBar: { flexDirection: 'row', alignItems: 'center', gap: 7, paddingHorizontal: 14, paddingVertical: 9, borderBottomWidth: StyleSheet.hairlineWidth },
+  noticeText: { flex: 1, fontSize: 12, lineHeight: 17 },
 });

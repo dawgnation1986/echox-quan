@@ -16,7 +16,26 @@ import { FeatureBootstrap } from './src/shared/components/FeatureGate';
 import { PayAuthHost } from './src/shared/components/PayAuth';
 import { VoiceLayerHost } from './src/shared/voice/voice-layer';
 import { UpdateGate } from './src/shared/lib/update';
+import { useAuth } from './src/shared/lib/auth';
+import { addRealtimeListener, canUseRealtime, connectRealtime, disconnectRealtime } from './src/shared/lib/realtime';
 import { cleanupLegacyPrivateApks, runAutoCleanIfNeeded } from './src/shared/lib/storage-usage';
+
+function RealtimeGate() {
+  const { user } = useAuth();
+  useEffect(() => {
+    if (!canUseRealtime()) return undefined;
+    if (!user) {
+      disconnectRealtime();
+      return undefined;
+    }
+    const noop = addRealtimeListener(() => undefined);
+    connectRealtime();
+    return () => {
+      noop();
+    };
+  }, [user?.id]);
+  return null;
+}
 
 export default function App() {
   useEffect(() => {
@@ -37,6 +56,7 @@ export default function App() {
             <ToastProvider>
               <StatusBar style="dark" />
               <FeatureBootstrap />
+              <RealtimeGate />
               <CallProvider>
                 <AgreementGate>
                   <AppNavigator />

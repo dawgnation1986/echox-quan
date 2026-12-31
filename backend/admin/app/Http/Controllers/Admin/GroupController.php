@@ -38,6 +38,32 @@ class GroupController extends Controller
         ]);
     }
 
+    /** 后台操作后推一条 WS 事件（group_update），APP 端 2.5 秒内即时同步；失败静默忽略（前端还有轮询兜底） */
+    private function emitGroup(int $groupId): void
+    {
+        try {
+            $root = dirname(base_path());
+            $secretFile = $root . '/ws/ws-secret.txt';
+            $secret = is_file($secretFile) ? trim((string)file_get_contents($secretFile)) : '';
+            if (strlen($secret) < 16) {
+                return;
+            }
+            $body = json_encode(['uids' => [], 'broadcast' => true, 'payload' => ['type' => 'group_update', 'group_id' => $groupId]], JSON_UNESCAPED_UNICODE);
+            $ctx = stream_context_create([
+                'http' => [
+                    'method' => 'POST',
+                    'header' => "Content-Type: application/json\r\nX-Echox-Ws-Secret: {$secret}\r\n",
+                    'content' => $body,
+                    'timeout' => 0.35,
+                    'ignore_errors' => true,
+                ],
+            ]);
+            @file_get_contents('http://127.0.0.1:7890/emit', false, $ctx);
+        } catch (\Throwable $e) {
+            // 忽略
+        }
+    }
+
     public function index(Request $request)
     {
         $keyword = trim((string)$request->query('q', ''));
@@ -137,6 +163,7 @@ class GroupController extends Controller
             $on = (int)$request->input('value', 0) ? 1 : 0;
             DB::table('chat_groups')->where('id', (int)$id)->update(['muted_all' => $on, 'updated_at' => now()]);
             $this->systemMessage((int)$id, $on ? '管理员在后台开启了全员禁言' : '管理员在后台关闭了全员禁言');
+            $this->emitGroup((int)$id);
             $this->logAction($request, '群聊全员禁言', '#' . $id . ' ' . $group->name . ' → ' . ($on ? '开启' : '关闭'));
             return back()->with('ok', $on ? '已开启全员禁言' : '已关闭全员禁言');
         }
@@ -157,6 +184,7 @@ class GroupController extends Controller
             $notice = mb_substr(trim((string)$request->input('value', '')), 0, 500);
             DB::table('chat_groups')->where('id', (int)$id)->update(['notice' => $notice, 'updated_at' => now()]);
             $this->systemMessage((int)$id, '管理员更新了群公告');
+            $this->emitGroup((int)$id);
             return back()->with('ok', '群公告已更新');
         }
         return back()->with('err', '未知操作');
@@ -181,6 +209,7 @@ class GroupController extends Controller
         $until = date('Y-m-d H:i:s', time() + $minutes * 60);
         DB::table('chat_group_members')->where('group_id', (int)$id)->where('user_id', $uid)->update(['muted_until' => $until]);
         $this->systemMessage((int)$id, '管理员在后台禁言了一位成员 ' . $minutes . ' 分钟');
+        $this->emitGroup((int)$id);
         $this->logAction($request, '后台禁言群成员', '群 #' . $id . ' 用户 #' . $uid . ' ' . $minutes . ' 分钟');
         return back()->with('ok', '已禁言 ' . $minutes . ' 分钟（至 ' . $until . '）');
     }
@@ -198,6 +227,7 @@ class GroupController extends Controller
         DB::table('chat_group_members')->where('group_id', (int)$id)->where('user_id', $uid)
             ->update(['status' => 0, 'role' => 0, 'muted_until' => null]);
         $this->systemMessage((int)$id, '管理员在后台移出了一位成员');
+        $this->emitGroup((int)$id);
         $this->logAction($request, '后台移出群成员', '群 #' . $id . ' 用户 #' . $uid);
         return back()->with('ok', '已移出群聊');
     }
@@ -215,6 +245,7 @@ class GroupController extends Controller
         }
         DB::table('chat_group_members')->where('group_id', (int)$id)->where('user_id', $uid)->update(['status' => 1]);
         $this->systemMessage((int)$id, '管理员在后台同意了一位成员的入群申请');
+        $this->emitGroup((int)$id);
         return back()->with('ok', '已同意入群');
     }
 
@@ -225,6 +256,7 @@ class GroupController extends Controller
             return back()->with('err', '消息不存在');
         }
         DB::table('chat_group_messages')->where('id', (int)$messageId)->delete();
+        $this->emitGroup((int)$id);
         $this->logAction($request, '删除群消息', '群 #' . $id . ' 消息 #' . $messageId);
         return back()->with('ok', '消息已删除（成员端下一轮同步后消失）');
     }

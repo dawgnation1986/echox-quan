@@ -8,7 +8,7 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Api, ApiError, GroupListItem } from '../../../shared/lib/api';
 import { useAuth } from '../../../shared/lib/auth';
 import { timeAgo } from '../../../shared/lib/utils';
-import { Backdrop, Empty, Loader, Press, TopBar, useToast } from '../../../shared/components/ui';
+import { Avatar, Backdrop, Empty, Loader, Press, TopBar, useToast } from '../../../shared/components/ui';
 import { RootStackParamList } from '../../../shared/navigation';
 import { colors } from '../../../shared/theme/theme';
 import { useTheme } from '../../../shared/theme/theme-mode';
@@ -96,9 +96,13 @@ export function GroupListScreen() {
           {list.map((g) => (
             <Press key={g.id} onPress={() => navigation.navigate('GroupChat', { id: g.id })}>
               <View style={[styles.row, { backgroundColor: t.card, borderColor: t.line }]}>
-                <View style={[styles.avatar, { backgroundColor: groupColor(g.id) }]}>
-                  <Text style={styles.avatarText}>{String(g.name || '群').slice(0, 1)}</Text>
-                </View>
+                {g.avatar ? (
+                  <Avatar uri={g.avatar} name={g.name} size={46} />
+                ) : (
+                  <View style={[styles.avatar, { backgroundColor: groupColor(g.id) }]}>
+                    <Text style={styles.avatarText}>{String(g.name || '群').slice(0, 1)}</Text>
+                  </View>
+                )}
                 <View style={{ flex: 1 }}>
                   <View style={styles.titleRow}>
                     <Text style={[styles.name, { color: t.text }]} numberOfLines={1}>

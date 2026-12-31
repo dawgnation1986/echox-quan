@@ -478,6 +478,53 @@ function save_upload(array $file, string $subDir, array $allowExt, int $maxBytes
     return $subDir . '/' . $name;
 }
 
+/** WebSocket 网关共享密钥：首次用到时随机生成，落到 <root>/ws/ws-secret.txt，WS 服务与 PHP 同文件读取 */
+function ws_secret(): string
+{
+    $file = ROOT_PATH . '/ws/ws-secret.txt';
+    if (is_file($file)) {
+        $saved = trim((string)file_get_contents($file));
+        if (strlen($saved) >= 16) {
+            return $saved;
+        }
+    }
+    $secret = bin2hex(random_bytes(24));
+    @mkdir(dirname($file), 0755, true);
+    @file_put_contents($file, $secret);
+    return $secret;
+}
+
+/**
+ * 给指定用户（或全员广播）推一条 WebSocket 事件：POST 到本机 WS 网关 /emit。
+ * 短超时 + 忽略失败：WS 只是加速实时性，挂了也不影响接口本身（APP 端还有轮询兜底）。
+ */
+function ws_emit(array $uids, array $payload, bool $broadcast = false): void
+{
+    $uids = array_values(array_unique(array_filter(array_map('intval', $uids), static fn($v) => $v > 0)));
+    if (!$uids && !$broadcast) {
+        return;
+    }
+    $port = (int)(getenv('ECHOX_WS_PORT') ?: 7890);
+    $body = json_encode(['uids' => $uids, 'broadcast' => $broadcast, 'payload' => $payload], JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES);
+    if ($body === false) {
+        return;
+    }
+    try {
+        $ctx = stream_context_create([
+            'http' => [
+                'method' => 'POST',
+                'header' => "Content-Type: application/json\r\nX-Echox-Ws-Secret: " . ws_secret() . "\r\n",
+                'content' => $body,
+                'timeout' => 0.35,
+                'ignore_errors' => true,
+            ],
+        ]);
+        @file_get_contents('http://127.0.0.1:' . $port . '/emit', false, $ctx);
+    } catch (Throwable $e) {
+        // WS 网关不可用时静默忽略
+    }
+}
+
 /** 站内通知：给某个用户写一条消息 */
 function notify(
     int $userId,

@@ -25,6 +25,7 @@ import { askPayAuth } from '../../shared/components/PayAuth';
 import { GiftBubble } from '../../shared/components/gift';
 import { VoiceBubble } from '../../shared/components/voice-bubble';
 import { timeAgo } from '../../shared/lib/utils';
+import { addRealtimeListener } from '../../shared/lib/realtime';
 
 type Nav = NativeStackNavigationProp<RootStackParamList>;
 type DMRoute = RouteProp<RootStackParamList, 'DM'>;
@@ -66,6 +67,15 @@ export function DMScreen() {
       setLoading(false);
     }
   }, [id, toast, user]);
+
+  // WebSocket 实时：对方 / 自己发来新私信时立刻刷新（轮询兜底不需要）
+  useEffect(() => {
+    if (!user) return undefined;
+    const unsub = addRealtimeListener((ev) => {
+      if (ev.type === 'dm_update' && (ev.a === user.id || ev.b === user.id)) load();
+    });
+    return () => unsub();
+  }, [load, user]);
 
   // 从选礼物页 / 地址页返回时重新拉消息，礼物状态与气泡能及时更新
   useFocusEffect(
